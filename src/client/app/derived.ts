@@ -39,7 +39,7 @@ export function getLatestToolIds(messages: HydratedTranscriptMessage[]) {
 }
 
 export function canCancelStatus(status?: string) {
-  // Esc while stopping retries a stop that has not been confirmed yet.
+  // Stop while stopping retries a stop that has not been confirmed yet.
   return status === "starting" || status === "running" || status === "waiting_for_user" || isStoppingStatus(status)
 }
 

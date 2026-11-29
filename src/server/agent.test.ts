@@ -1521,7 +1521,7 @@ async function enqueue(coordinator: AgentCoordinator, content: string) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
 
 describe("AgentCoordinator stop and queued-message override (#126)", () => {
-  test("Esc stops the run and keeps the queue parked", async () => {
+  test("Stopping interrupts the run and keeps the queue parked", async () => {
     const { manager, runs } = createFakeCodexRuns()
     const store = createFakeStore()
     const coordinator = new AgentCoordinator({ store: store as never, onStateChange: () => {}, codexManager: manager as never })
@@ -1557,7 +1557,7 @@ describe("AgentCoordinator stop and queued-message override (#126)", () => {
     expect(interrupted).toHaveLength(1)
   })
 
-  test("Esc during ↑ cleanup cancels the automatic restart and keeps the message", async () => {
+  test("Stop during ↑ cleanup cancels the automatic restart and keeps the message", async () => {
     const stop = gate()
     const { manager, runs } = createFakeCodexRuns({ interrupt: () => stop.opened })
     const store = createFakeStore()
@@ -1606,7 +1606,7 @@ describe("AgentCoordinator stop and queued-message override (#126)", () => {
     expect(runs).toHaveLength(1)
     expect(store.queuedMessages.map((message) => message.content)).toEqual(["message-B"])
 
-    // Esc again retries the stop; once it is confirmed the chat is free.
+    // Stop again retries the stop; once it is confirmed the chat is free.
     await coordinator.cancel("chat-1")
     expect(coordinator.getActiveStatuses().has("chat-1")).toBe(false)
     expect(runs).toHaveLength(1)
@@ -1713,7 +1713,7 @@ describe("AgentCoordinator stop and queued-message override (#126)", () => {
     expect(store.queuedMessages).toHaveLength(0)
   })
 
-  test("enqueue after Esc stays parked until the user continues", async () => {
+  test("enqueue after Stop stays parked until the user continues", async () => {
     const { manager, runs } = createFakeCodexRuns()
     const store = createFakeStore()
     const coordinator = new AgentCoordinator({ store: store as never, onStateChange: () => {}, codexManager: manager as never })

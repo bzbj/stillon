@@ -871,13 +871,13 @@ interface RunBarrier {
   error: Error | null
 }
 
-/** Per-chat run lifecycle shared by send, Esc, ↑ and natural completion. */
+/** Per-chat run lifecycle shared by send, Stop, ↑ and natural completion. */
 interface ChatRunControl {
   /** Bumped by every stop and ↑; a start that waited on cleanup launches only if it still matches. */
   generation: number
   /** The previous run, until its process is confirmed gone. */
   barrier: RunBarrier | null
-  /** Esc parks the queue until the user sends or presses ↑. */
+  /** Stop parks the queue until the user sends or presses ↑. */
   paused: boolean
   /** A start is past its final checks and has not registered its turn yet. */
   launching: Promise<void> | null
@@ -927,7 +927,7 @@ function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<"fu
 
 function stopFailedMessage(error: Error | null) {
   const detail = error?.message ? ` ${error.message.replace(/\.$/, "")}.` : ""
-  return `The previous run could not be confirmed stopped.${detail} Press Esc to try again.`
+  return `The previous run could not be confirmed stopped.${detail} Click Stop to try again.`
 }
 
 function toAsyncAnswerResult(response: AsyncQuestionResponse, duplicate = false): AsyncQuestionAnswerResult {
@@ -1985,7 +1985,7 @@ export class AgentCoordinator {
         chatId,
         stillActive: this.activeTurns.has(chatId),
       })
-      // Esc or a newer ↑ during cleanup cancels this handoff; the message stays queued.
+      // Stop or a newer ↑ during cleanup cancels this handoff; the message stays queued.
       if (control.generation !== generation) return { status: "superseded" }
       if (control.claimedQueuedMessageIds.has(queuedMessageId) || control.startedQueuedMessageIds.includes(queuedMessageId)) {
         return { status: "already_started" }
@@ -2322,7 +2322,7 @@ export class AgentCoordinator {
 
   /**
    * Stop the chat's run and wait until its processes are confirmed gone.
-   * Esc (the default) also cancels a pending ↑ handoff and parks the queue;
+   * Stop (the default) also cancels a pending ↑ handoff and parks the queue;
    * `handoff` is ↑'s own stop, which keeps its pending action.
    */
   getActiveRunId(chatId: string): string | null {
