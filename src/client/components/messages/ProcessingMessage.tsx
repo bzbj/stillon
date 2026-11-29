@@ -10,7 +10,7 @@ const STATUS_LABELS: Record<string, string> = {
   running: "Running...",
   waiting_for_user: "Waiting...",
   stopping: "Stopping...",
-  stop_failed: "Could not stop. Press Esc to retry.",
+  stop_failed: "Could not stop. Click Stop to retry.",
   failed: "Failed",
 }
 
