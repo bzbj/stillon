@@ -281,10 +281,10 @@ export class StillOnSocket {
       try { payload = decodeSidebarEnvelope(payload) }
       catch { this.retire(connection); return }
 
-      if (this.phase === "verifying") {
-        if (payload.type === "ack" && payload.id === probeId) ready()
-        return
-      }
+      const verifying = this.phase === "verifying"
+      if (verifying && (payload.type !== "ack" || payload.id !== probeId)) return
+
+      // The server attaches model policies to its first response, including the Connect probe ACK.
 
       if (payload.claudeModelPolicy) {
         try { receiveClaudeModelPolicy(payload.claudeModelPolicy) }
@@ -297,6 +297,11 @@ export class StillOnSocket {
           console.error(LOG_PREFIX, "Rejected server model catalog", error)
           return
         }
+      }
+
+      if (verifying) {
+        ready()
+        return
       }
 
       const payloadBytes = isSendToStartingProfilingEnabled()
