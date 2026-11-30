@@ -278,6 +278,42 @@ describe("StillOnSocket", () => {
     socket.dispose()
   })
 
+  test("installs the device model policy from the Connect probe before subscribing on each connection", () => {
+    Object.assign(window.location, { hostname: "h-" + "a".repeat(32) + ".stillon.example.com" })
+    const socket = new StillOnSocket("wss://stillon.example.com/ws")
+    const seen: string[] = []
+    socket.subscribe({ type: "app-settings" }, () => seen.push(normalizeCodexModelId("device-codex")))
+    const policy = {
+      models: [{ ...BUNDLED_CODEX_MODEL_POLICY.models[0]!, id: "device-codex" }],
+      roles: { conversation: "device-codex", background: "device-codex" },
+    }
+    const devicePolicy = { schemaVersion: 1, revision: "device", policy, source: "local",
+      filePath: "/models.json", warning: null, canRestore: true }
+    try {
+      socket.start()
+      const first = FakeWebSocket.instances[0]!
+      first.open()
+      first.receive({ v: 1, type: "ack", id: "unrelated", codexModelPolicy: devicePolicy })
+      expect(useCodexModelPolicyStore.getState().snapshot).toBeNull()
+      first.receive({ v: 1, type: "ack", id: first.sent[0]!.id, codexModelPolicy: devicePolicy })
+      expect(normalizeCodexModelId("device-codex")).toBe("device-codex")
+      const subscription = first.sent.find((entry) => entry.type === "subscribe")!
+      const settings = { v: 1, type: "snapshot", id: subscription.id, snapshot: { type: "app-settings", data: {} } }
+      first.receive(settings)
+
+      first.close()
+      for (const id of [...timers.timeouts.keys()]) timers.runTimeout(id)
+      const reconnected = FakeWebSocket.instances[1]!
+      reconnected.open()
+      reconnected.receive({ v: 1, type: "ack", id: reconnected.sent[0]!.id,
+        codexModelPolicy: { ...devicePolicy, revision: "bundled", policy: BUNDLED_CODEX_MODEL_POLICY, source: "builtin" } })
+      reconnected.receive(settings)
+      expect(seen).toEqual(["device-codex", "gpt-6.1-sol"])
+    } finally {
+      socket.dispose()
+    }
+  })
+
   test("negotiates deltas, resynchronizes once on a gap, rejects old epochs and accepts legacy servers", () => {
     const socket = new StillOnSocket("ws://localhost/ws")
     const seen: any[] = []
