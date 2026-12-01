@@ -177,6 +177,7 @@ function getForkedChatTitle(title: string) {
 }
 
 export class EventStore {
+  onTranscriptAppend?: (workspace: string, chat: string, entry: TranscriptEntry) => void
   readonly dataDir: string
   readonly state: StoreState = createEmptyState()
   private statisticsWriteChain = Promise.resolve()
@@ -1389,6 +1390,7 @@ export class EventStore {
       await appendFile(transcriptPath, payload, "utf8")
       const afterAppendAt = performance.now()
       this.applyMessageMetadata(chatId, entry)
+      this.onTranscriptAppend?.(this.requireChat(chatId).projectId,chatId,entry)
       await this.restoreScheduledChat(chatId, entry)
       if (entry.kind === "user_prompt") {
         await this.persistTranscriptMetadata(chatId, await this.getTranscriptSize(chatId))

@@ -1911,7 +1911,7 @@ export class AgentCoordinator {
       model: settings.model,
     })
 
-    return { chatId }
+    return { chatId, runId: this.runIds.get(chatId) ?? null }
   }
 
   async enqueue(command: Extract<ClientCommand, { type: "message.enqueue" }>, access?: { schedules: boolean }) {
@@ -2631,6 +2631,30 @@ export class AgentCoordinator {
       this.scheduleQueuedMessages(command.chatId)
       return toAsyncAnswerResult(response)
     })
+  }
+
+  async answerConversationQuestion(command:Extract<ClientCommand,{type:"chat.answerConversationQuestion"}>,submissionId:string) {
+    const {chatId,messageId,values}=command
+    if (!Array.isArray(values) || !values.length || values.length>32 || values.some(v=>typeof v!=="string" || !v.trim() || v.length>4000)) {
+      throw new Error("Provide an answer for each question.")
+    }
+    for await (const entry of this.store.iterateMessages(chatId)) {
+      if (entry._id!==messageId) continue
+      if (entry.kind==="assistant_text" && entry.asyncQuestion) {
+        const response=await this.answerAsyncQuestion({type:"chat.answerAsyncQuestion",chatId,submissionId,
+          questionKey:asyncQuestionKey(entry.asyncQuestion),answers:values.map((value,index)=>({index,value}))})
+        return {chatId,status:response.status}
+      }
+      if (entry.kind==="tool_call" && entry.tool.toolKind==="ask_user_question") {
+        const questions=entry.tool.input.questions
+        if (values.length!==questions.length) throw new Error("Answer count does not match the question.")
+        const answers=Object.fromEntries(questions.map((q,i)=>[q.id || q.question,[values[i]!]]))
+        await this.respondTool({type:"chat.respondTool",chatId,toolUseId:entry.tool.toolId,result:{questions,answers}})
+        return {chatId,status:"accepted"}
+      }
+      break
+    }
+    throw new Error("Question unavailable")
   }
 
   async respondTool(command: Extract<ClientCommand, { type: "chat.respondTool" }>) {

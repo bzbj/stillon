@@ -342,3 +342,12 @@ describe("AgentCoordinator.answerAsyncQuestion", () => {
   })
 
 })
+
+test("workspace question replies resolve a transcript entry and reuse its submission receipt",async () => {
+  const {store,chatId,coordinator} = await createHarness()
+  const command = {type:"chat.answerConversationQuestion" as const,chatId,messageId:"question-entry",values:["HTML"]}
+  expect(await coordinator.answerConversationQuestion(command,"submission-1")).toEqual({chatId,status:"queued"})
+  await coordinator.answerConversationQuestion(command,"submission-1")
+  expect(store.getQueuedMessages(chatId)).toHaveLength(1)
+  await expect(coordinator.answerConversationQuestion({...command,messageId:"missing"},"submission-2")).rejects.toThrow("Question unavailable")
+})

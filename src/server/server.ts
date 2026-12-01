@@ -1,3 +1,5 @@
+import { WorkspaceEvents } from "./workspace-events"
+import { normalizeQuickCommands } from "../shared/quick-commands"
 import { handleWorkspaceSharing } from "./workspace-sharing"
 import { workspaceHttpAllowed } from "./workspace-access"
 import { ClaudeModelPolicyManager, type ClaudeModelDiscoveryOptions } from "./claude-model-policy-manager"
@@ -160,6 +162,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const store = new EventStore(options.dataDir, () => appSettings.getStatisticsEpoch())
   const providerCliSettings = new ProviderCliSettings(store.dataDir)
   const remoteOperations = new RemoteOperations(store.dataDir)
+  const workspaceEvents = new WorkspaceEvents(store.dataDir)
   const codexModelPolicy = new CodexModelPolicyManager(store.dataDir, {
     ...options.codexModelDiscovery,
     getEnvironment: () => getAgentEnvironment(),
@@ -302,6 +305,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       router.scheduleBroadcast()
     },
   })
+  store.onTranscriptAppend = (workspace,chat,entry) => workspaceEvents.record(workspace,chat,entry,agent.getActiveRunId(chat))
   try {
     schedules = new ScheduleService(new ScheduleStore(store.dataDir), { events: store, start: (schedule, run) => agent.tryStartScheduledTurn(schedule, run), changed: () => router?.scheduleBroadcast() })
     scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId))
@@ -551,6 +555,36 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             if (!schedules) return Response.json({ error: "Scheduler unavailable" }, { status: 503 })
             try { return Response.json(schedules.snapshot(decodeURIComponent(scheduleList[1]!)), { headers: { "Cache-Control": "no-store" } }) }
             catch { return Response.json({ error: "Schedules unavailable for this workspace" }, { status: 404 }) }
+          }
+
+          if (url.pathname === "/api/workspace-catalog" && req.method === "GET") {
+            return Response.json(store.listProjects().map(project => ({
+              id: project.id, title: project.sidebarTitle || project.title,
+            })), { headers: { "Cache-Control": "no-store" } })
+          }
+          const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets|events)$/.exec(url.pathname)
+          if (workspaceRead && req.method === "GET") {
+            const projectId = decodeURIComponent(workspaceRead[1]!)
+            if (!store.getProject(projectId)) return new Response(null, { status: 404 })
+            const response = (data: unknown) => Response.json(data, { headers: { "Cache-Control": "no-store" } })
+            if (workspaceRead[2] === "events") {
+              const raw = url.searchParams.get("after")
+              if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) return new Response(null,{status:400})
+              return response(workspaceEvents.page(projectId,raw === null ? null : Number(raw)))
+            }
+            if (workspaceRead[2] === "conversations") {
+              return response(store.listChatsByProject(projectId).map(({ id, title, provider, updatedAt }) =>
+                ({ id, title, provider, updatedAt })))
+            }
+            if (workspaceRead[2] === "presets") {
+              const presets = normalizeQuickCommands(appSettings.getSnapshot().quickCommands)
+              return response({ global: presets.global, workspace: presets.workspaces[projectId] ?? [] })
+            }
+            const chat = store.getChat(url.searchParams.get("chat") ?? "")
+            if (!chat || chat.projectId !== projectId) return new Response(null, { status: 404 })
+            const before = url.searchParams.get("before")
+            return response(before ? await store.getMessagesPageBefore(chat.id, before, 20)
+              : await store.getRecentMessagesPage(chat.id, 20, 256 * 1024))
           }
 
           if (url.pathname === "/api/sidebar-view") {
@@ -851,6 +885,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       disposeStatisticsSettings()
       await store.closeStatistics()
       await store.compact()
+      workspaceEvents.close()
     })()
 
     return shutdownPromise

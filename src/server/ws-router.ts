@@ -1558,6 +1558,11 @@ export function createWsRouter({
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
           return
         }
+        case "chat.answerConversationQuestion": {
+          const result = await agent.answerConversationQuestion(command,id)
+          send(ws,{v:PROTOCOL_VERSION,type:"ack",id,result})
+          return
+        }
         case "chat.respondTool": {
           await agent.respondTool(command)
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id })
@@ -1738,7 +1743,7 @@ export function createWsRouter({
           if (prior) { sendEnvelope(ws, prior); return }
         } catch (error) { sendEnvelope(ws, { v: PROTOCOL_VERSION, type: "error", id: parsed.id, message: error instanceof Error ? error.message : "Operation unavailable" }); return }
       }
-      if (!ws.data.canManageSchedules && "chatId" in parsed.command && typeof parsed.command.chatId === "string" && ["chat.send", "message.steer", "chat.respondTool", "chat.answerAsyncQuestion"].includes(parsed.command.type)) agent.restrictScheduleAccess(parsed.command.chatId)
+      if (!ws.data.canManageSchedules && "chatId" in parsed.command && typeof parsed.command.chatId === "string" && ["chat.send", "message.steer", "chat.respondTool", "chat.answerAsyncQuestion","chat.answerConversationQuestion"].includes(parsed.command.type)) agent.restrictScheduleAccess(parsed.command.chatId)
       await handleCommand(ws, parsed)
     },
     dispose() {
