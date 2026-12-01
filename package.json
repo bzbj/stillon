@@ -1,7 +1,7 @@
 {
   "name": "@bzbj/stillon",
   "type": "module",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "private": true,
   "description": "Still On \u2014 leave your Mac, keep your coding agents",
   "license": "SEE LICENSE IN LICENSE",
@@ -85,6 +85,7 @@
   "overrides": {
     "@babel/core": "^7.29.7",
     "browserslist": "^4.28.7",
+    "cross-spawn": "^7.1.0",
     "fast-uri": "^3.1.7",
     "hono": "^4.12.29",
     "ip-address": "^10.3.1",
@@ -130,7 +131,7 @@
     "react-dom": "19.2.7",
     "react-markdown": "^10.1.0",
     "react-resizable-panels": "^4.7.3",
-    "react-router-dom": "^7.18.1",
+    "react-router-dom": "^7.18.5",
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.4.0",
     "tailwindcss": "^4.1.18",
