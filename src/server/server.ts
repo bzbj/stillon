@@ -163,7 +163,6 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const providerCliSettings = new ProviderCliSettings(store.dataDir)
   const remoteOperations = new RemoteOperations(store.dataDir)
   const workspaceEvents = new WorkspaceEvents(store.dataDir)
-  store.onTranscriptAppend = (workspace,chat,entry) => workspaceEvents.record(workspace,chat,entry)
   const codexModelPolicy = new CodexModelPolicyManager(store.dataDir, {
     ...options.codexModelDiscovery,
     getEnvironment: () => getAgentEnvironment(),
@@ -306,6 +305,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       router.scheduleBroadcast()
     },
   })
+  store.onTranscriptAppend = (workspace,chat,entry) => workspaceEvents.record(workspace,chat,entry,agent.getActiveRunId(chat))
   try {
     schedules = new ScheduleService(new ScheduleStore(store.dataDir), { events: store, start: (schedule, run) => agent.tryStartScheduledTurn(schedule, run), changed: () => router?.scheduleBroadcast() })
     scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId))

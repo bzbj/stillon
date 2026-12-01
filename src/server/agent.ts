@@ -1911,7 +1911,7 @@ export class AgentCoordinator {
       model: settings.model,
     })
 
-    return { chatId }
+    return { chatId, runId: this.runIds.get(chatId) ?? null }
   }
 
   async enqueue(command: Extract<ClientCommand, { type: "message.enqueue" }>, access?: { schedules: boolean }) {
