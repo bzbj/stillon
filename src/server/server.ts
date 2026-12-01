@@ -1,3 +1,4 @@
+import { WorkspaceEvents } from "./workspace-events"
 import { normalizeQuickCommands } from "../shared/quick-commands"
 import { handleWorkspaceSharing } from "./workspace-sharing"
 import { workspaceHttpAllowed } from "./workspace-access"
@@ -161,6 +162,8 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const store = new EventStore(options.dataDir, () => appSettings.getStatisticsEpoch())
   const providerCliSettings = new ProviderCliSettings(store.dataDir)
   const remoteOperations = new RemoteOperations(store.dataDir)
+  const workspaceEvents = new WorkspaceEvents(store.dataDir)
+  store.onTranscriptAppend = (workspace,chat,entry) => workspaceEvents.record(workspace,chat,entry)
   const codexModelPolicy = new CodexModelPolicyManager(store.dataDir, {
     ...options.codexModelDiscovery,
     getEnvironment: () => getAgentEnvironment(),
@@ -559,11 +562,16 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               id: project.id, title: project.sidebarTitle || project.title,
             })), { headers: { "Cache-Control": "no-store" } })
           }
-          const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets)$/.exec(url.pathname)
+          const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets|events)$/.exec(url.pathname)
           if (workspaceRead && req.method === "GET") {
             const projectId = decodeURIComponent(workspaceRead[1]!)
             if (!store.getProject(projectId)) return new Response(null, { status: 404 })
             const response = (data: unknown) => Response.json(data, { headers: { "Cache-Control": "no-store" } })
+            if (workspaceRead[2] === "events") {
+              const raw = url.searchParams.get("after")
+              if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) return new Response(null,{status:400})
+              return response(workspaceEvents.page(projectId,raw === null ? null : Number(raw)))
+            }
             if (workspaceRead[2] === "conversations") {
               return response(store.listChatsByProject(projectId).map(({ id, title, provider, updatedAt }) =>
                 ({ id, title, provider, updatedAt })))
@@ -877,6 +885,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       disposeStatisticsSettings()
       await store.closeStatistics()
       await store.compact()
+      workspaceEvents.close()
     })()
 
     return shutdownPromise
