@@ -1,4 +1,5 @@
 import { SIDEBAR_INITIAL_CHAT_LIMIT, SIDEBAR_MORE_CHAT_LIMIT, SIDEBAR_MAX_CHAT_LIMIT } from "../../shared/sidebar-view"
+import { isConnectBrowser } from "../lib/remoteSession"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
 import { useWorkspaceCollapse } from "../hooks/useWorkspaceCollapse"
 import type { WorkspaceCollapsed, WorkspaceCollapseVersions } from "../../shared/workspace-collapse"
@@ -704,7 +705,7 @@ function StillOnSidebarImpl({
             </div>
           </button>
         </div>
-        {guest && <div className="border-t border-border p-3"><a href={portalUrl ? `${portalUrl}/computers` : undefined} className="text-sm text-muted-foreground hover:text-foreground">Back to Connect →</a></div>}
+        {(guest || isConnectBrowser()) && <div className="border-t border-border p-3"><a href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"} className="text-sm text-muted-foreground hover:text-foreground">Switch computer →</a></div>}
 
         <div
           role="separator"

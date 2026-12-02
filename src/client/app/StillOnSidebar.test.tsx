@@ -216,7 +216,7 @@ test("shared workspace visitors keep Settings and the existing portal link", () 
   try {
     const html = renderSidebar({ connectionStatus: "connected", ready: true, snapshotStatus: "authoritative" })
     expect(html).toContain("Settings")
-    expect(html).toContain("Back to Connect")
+    expect(html).toContain("Switch computer")
     expect(html).toContain("https://connect.example.com/computers")
   } finally { initial.view = previous }
 })

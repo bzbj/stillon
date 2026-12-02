@@ -3,6 +3,7 @@ import { useEffect } from "react"
 interface StartupController {
   version: 1
   readonly active: boolean
+  readonly choosingComputer?: boolean
   show(): void
   hold(): void
   fail(): void

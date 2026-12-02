@@ -380,7 +380,7 @@ export function App({ auth }: { auth: ReturnType<typeof useAppAuthState> }) {
     fallback = <div className="flex min-h-[100dvh] items-center justify-center bg-background p-6"><div className="max-w-md space-y-5">
       <h1 className="text-2xl font-semibold">{state.host ? `${state.host.name} 暂时离线` : "远程登录已结束"}</h1>
       <p className="text-sm leading-6 text-muted-foreground">{state.host ? "请确认电脑保持开机、联网且 StillOn 正在运行。恢复连接后可以继续使用。" : "重新验证邮箱后，可以继续使用这台电脑。电脑上的任务不会因退出登录而停止。"}</p>
-      <div className="flex flex-wrap gap-5 text-sm"><a className="underline" href={state.loginUrl}>{state.host ? "重试连接" : "邮箱登录"}</a><a className="underline" href={`${state.portalUrl}/computers`}>我的电脑</a></div>
+      <div className="flex flex-wrap gap-5 text-sm"><a className="underline" href={state.loginUrl}>{state.host ? "重试连接" : "邮箱登录"}</a><a className="underline" href={state.portalUrl ? `${state.portalUrl}/computers` : "/_connect/computers"}>切换电脑</a></div>
       {state.host && <form method="post" action="/_connect/logout"><Button variant="outline" type="submit">Logout · 退出远程登录</Button></form>}
     </div></div>
   }

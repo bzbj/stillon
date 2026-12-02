@@ -11,14 +11,15 @@
   let generation = 0, done = false, failed = false, exitTimer
   const portal = shell.dataset.mode === "portal"
   if (portal) status.textContent = location.pathname === "/authorize" ? "Connecting to your computer…" : "Opening Still On…"
-  // Connect assigns both computer (h-) and shared-workspace (w-) subdomains.
-  // Go straight to the chooser, bypassing the portal's remembered auto-open.
-  const chooser = new URL("/computers", location.href)
-  const managedPrefix = /^[hw]-[a-f0-9]{32}\./
-  const managed = portal || managedPrefix.test(chooser.hostname)
+  const chooser = new URL(portal ? "/computers" : "/_connect/computers", location.href)
+  const managed = portal || /^[hw]-[a-f0-9]{32}\./.test(chooser.hostname)
+  let choosingComputer = false
   if (managed) {
-    chooser.hostname = chooser.hostname.replace(managedPrefix, "")
     connect.href = chooser.href
+    connect.addEventListener("click", event => {
+      if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) choosingComputer = true
+    })
+    window.addEventListener("pageshow", event => { if (event.persisted) choosingComputer = false })
     connect.hidden = false
     reload.hidden = true
   }
@@ -53,6 +54,7 @@
   })))
   window.StillOnStartup = {
     version: 1,
+    get choosingComputer() { return choosingComputer },
     get active() { return !done },
     show() {
       if (!done) { hold(); return }
