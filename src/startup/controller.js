@@ -19,7 +19,7 @@
     connect.addEventListener("click", event => {
       if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) choosingComputer = true
     })
-    window.addEventListener("pageshow", () => { choosingComputer = false })
+    window.addEventListener("pageshow", event => { if (event.persisted) choosingComputer = false })
     connect.hidden = false
     reload.hidden = true
   }
