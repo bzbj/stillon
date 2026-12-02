@@ -124,6 +124,9 @@ export function RemoteAccessSettings({ onSignOut }: { onSignOut: () => Promise<v
     {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <MyComputersSettings remote={Boolean(remote)} currentHostId={remote?.host?.id} />}
     {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <SharedWorkspacesSettings remote={Boolean(remote)} />}
     {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <BrowserSessionSettings remote={Boolean(remote)} logoutUrl={remote ? `${remote.portalUrl}/logout/complete` : undefined} />}
+    {(remote?.portalUrl || local?.origin) && <section className="space-y-2 border-t pt-4"><h3 className="text-sm font-medium">Conversation connections</h3>
+      <a className={buttonVariants({variant:"outline"})} href={new URL("/conversation-links", remote?.portalUrl || local!.origin!).href} target="_blank" rel="noreferrer">Manage connections<ExternalLink className="ml-2 size-4" /></a>
+    </section>}
     {(local || remote) && <div className="space-y-2 border-t pt-4"><Button variant="ghost" onClick={() => void copyDiagnostics()}>{diagnosticsCopied ? "Diagnostics copied" : "Copy connection diagnostics"}</Button><p className="text-xs text-muted-foreground">Connection status and versions, without email addresses, keys or file contents.</p></div>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </section>
