@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Button } from "../components/ui/button"
 
-type Grant = { id: string; clientName: string; workspaceId: string | null; hostId: string | null; authorizedAt: number | null; expiresAt: number; scopes: string[] }
+type Grant = { id: string; clientName: string; workspaceId: string | null; hostId: string | null; hostName?: string | null; workspaceName?: string | null; authorizedAt: number | null; expiresAt: number; scopes: string[] }
 const permissions: Record<string, string> = { "workspace:read": "Read workspaces", "conversation:write": "Write conversations", "events:subscribe": "Subscribe to events" }
 
 export function McpConnections({ endpoint }: { endpoint: string }) {
@@ -41,7 +41,7 @@ export function McpConnections({ endpoint }: { endpoint: string }) {
     {rows?.length === 0 && <p className="text-sm text-muted-foreground">No active MCP connections.</p>}
     {rows?.map(row => <div key={row.id} className="space-y-2 rounded-xl border p-4 text-sm">
       <div className="flex items-start justify-between gap-3"><strong className="break-all">{row.clientName}</strong><Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm(row.id)}>Revoke access</Button></div>
-      <p>{row.workspaceId ? [row.hostId, row.workspaceId].join(" · ") : "Account workspaces"} · {row.scopes.map(scope => permissions[scope] ?? scope).join(", ")}</p>
+      <p>{row.workspaceId ? [row.hostName ?? row.hostId, row.workspaceName ?? row.workspaceId].join(" · ") : "Account workspaces"} · {row.scopes.map(scope => permissions[scope] ?? scope).join(", ")}</p>
       <p className="text-xs text-muted-foreground">Authorized {row.authorizedAt ? new Date(row.authorizedAt).toLocaleString() : "· date unavailable"} · Expires {new Date(row.expiresAt).toLocaleString()}</p>
       {confirm === row.id && <div className="space-y-2 border-t pt-2"><p>Revoke this connection for {row.clientName}? It will need authorization again.</p><Button size="sm" variant="destructive" disabled={busy} onClick={() => void revoke(row.id)}>Confirm revocation</Button> <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(null)}>Cancel</Button></div>}
     </div>)}
