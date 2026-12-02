@@ -16,7 +16,7 @@ async function sessionBody(request: Request) {
       if (size > 256) { await reader.cancel(); return null }
       chunks.push(next.value)
     }
-    return JSON.parse(Buffer.concat(chunks).toString()) as { sessionId?: unknown } | null
+    return JSON.parse(Buffer.concat(chunks).toString()) as { sessionId?: unknown; grantId?: unknown } | null
   } catch { return null }
 }
 
@@ -35,6 +35,17 @@ export async function handleConnectLocal(request: Request, ingress: Ingress, con
   if (route === "/api/connect-local/shared-workspaces" && request.method === "GET") {
     try { return json(await connector.sharedWorkspaces()) }
     catch (error) { return json({ error: error instanceof ConnectorError ? error.code : "SERVICE_UNAVAILABLE" }, error instanceof ConnectorError ? error.status : 503) }
+  }
+  if ((route === "/api/connect-local/mcp-connections" && request.method === "GET") ||
+      (route === "/api/connect-local/mcp-connections/revoke" && request.method === "POST")) {
+    try {
+      if (request.method === "GET") return json(await connector.mcpConnections())
+      const body = await sessionBody(request)
+      if (!body || typeof body.grantId !== "string" || Object.keys(body).length !== 1) return json({ error: "INVALID_BODY" }, 400)
+      return json(await connector.revokeMcpConnection(body.grantId))
+    } catch (error) {
+      return json({ error: error instanceof ConnectorError ? error.code : "SERVICE_UNAVAILABLE" }, error instanceof ConnectorError ? error.status : 503)
+    }
   }
   if ((route === "/api/connect-local/sessions" && request.method === "GET") || (route === "/api/connect-local/sessions/revoke" && request.method === "POST")) {
     try {
