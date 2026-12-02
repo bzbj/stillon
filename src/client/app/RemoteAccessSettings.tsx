@@ -3,6 +3,7 @@ import { Check, Copy, ExternalLink, LoaderCircle, Monitor } from "lucide-react"
 import { Button, buttonVariants } from "../components/ui/button"
 import { SharedWorkspacesSettings } from "./SharedWorkspacesSettings"
 import { MyComputersSettings } from "./MyComputersSettings"
+import { McpConnections } from "./McpConnections"
 import { BrowserSessionSettings } from "./BrowserSessionSettings"
 import type { ConnectLocalStatus, ConnectRemoteStatus } from "../../shared/connect"
 
@@ -123,6 +124,7 @@ export function RemoteAccessSettings({ onSignOut }: { onSignOut: () => Promise<v
     </> : !error ? <p className="text-sm text-muted-foreground">Loading connection status…</p> : null}
     {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <MyComputersSettings remote={Boolean(remote)} currentHostId={remote?.host?.id} />}
     {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <SharedWorkspacesSettings remote={Boolean(remote)} />}
+    {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <McpConnections endpoint={remote ? "/_connect/mcp-connections" : "/api/connect-local/mcp-connections"} />}
     {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <BrowserSessionSettings remote={Boolean(remote)} logoutUrl={remote ? `${remote.portalUrl}/logout/complete` : undefined} />}
     {(local || remote) && <div className="space-y-2 border-t pt-4"><Button variant="ghost" onClick={() => void copyDiagnostics()}>{diagnosticsCopied ? "Diagnostics copied" : "Copy connection diagnostics"}</Button><p className="text-xs text-muted-foreground">Connection status and versions, without email addresses, keys or file contents.</p></div>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

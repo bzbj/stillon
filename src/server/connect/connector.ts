@@ -409,6 +409,14 @@ export async function createConnector(options: ConnectorOptions) {
       if (!state?.binding || state.pendingUnbind) throw new ConnectorError("NOT_BOUND", 409)
       return prove<{ sharedWorkspaces: SharedWorkspaceEntry[] }>("list-shared-workspaces", {})
     },
+    async mcpConnections() {
+      if (!state?.binding || state.pendingUnbind) throw new ConnectorError("NOT_BOUND", 409)
+      return prove("list-mcp-connections", {})
+    },
+    async revokeMcpConnection(grantId: string) {
+      if (!state?.binding || state.pendingUnbind) throw new ConnectorError("NOT_BOUND", 409)
+      return prove("revoke-mcp-connection", { grantId })
+    },
     async browserSessions() {
       if (!state?.binding || state.pendingUnbind) throw new ConnectorError("NOT_BOUND", 409)
       return prove<ConnectBrowserSessions>("list-sessions", {})
