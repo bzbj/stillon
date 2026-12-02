@@ -27,7 +27,7 @@ function authCacheScope(payload: Partial<AuthStatusResponse>) {
 
 export function getAppAuthStateFromStatus(payload: Partial<AuthStatusResponse>): AppAuthState {
   if (payload.mode === "connect" && (!payload.authenticated || !payload.host?.online)) return {
-    status: "connect-unavailable", loginUrl: payload.loginUrl ?? "/_connect/login", portalUrl: payload.portalUrl ?? "/", host: payload.host,
+    status: "connect-unavailable", loginUrl: payload.loginUrl ?? "/_connect/login", portalUrl: payload.portalUrl ?? "", host: payload.host,
   }
   if (!payload.enabled || payload.authenticated) {
     return { status: "ready", cacheScope: authCacheScope(payload) }

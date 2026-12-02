@@ -44,7 +44,7 @@ function fixture({ style = false, portal = false, reducedMotion = false, href = 
   shell.open = true; shell.dataset.mode = portal ? "portal" : "host"
   elements.get("stillon-startup-connect")!.hidden = true
   root.inert = true; root.setAttribute("aria-hidden", "true")
-  const window = new Target() as Target & { StillOnStartup: { active: boolean; show(): void; hold(): void; fail(): void; reveal(valid?: () => boolean): void } }
+  const window = new Target() as Target & { StillOnStartup: { active: boolean; choosingComputer: boolean; show(): void; hold(): void; fail(): void; reveal(valid?: () => boolean): void } }
   const link = new Link()
   const frames: Array<() => void> = [], timers = new Map<number, { fn: () => void; ms: number }>()
   let timerId = 0, reloads = 0
@@ -160,9 +160,9 @@ test("local recovery reloads the current page immediately and keeps waiting for 
 })
 
 test.each([
-  ["computer", `https://h-${"a".repeat(32)}.connect.example.com/chat/example?retry=1#draft`, false, "https://connect.example.com/computers"],
-  ["shared workspace", `https://w-${"b".repeat(32)}.connect.example.com/`, false, "https://connect.example.com/computers"],
-  ["loopback gateway", `http://h-${"c".repeat(32)}.localhost:4321/`, false, "http://localhost:4321/computers"],
+  ["computer", `https://h-${"a".repeat(32)}.connect.example.com/chat/example?retry=1#draft`, false, `https://h-${"a".repeat(32)}.connect.example.com/_connect/computers`],
+  ["shared workspace", `https://w-${"b".repeat(32)}.connect.example.com/`, false, `https://w-${"b".repeat(32)}.connect.example.com/_connect/computers`],
+  ["loopback gateway", `http://h-${"c".repeat(32)}.localhost:4321/`, false, `http://h-${"c".repeat(32)}.localhost:4321/_connect/computers`],
   ["portal authorization", "https://connect.example.com/authorize?flow=example", true, "https://connect.example.com/computers"],
 ] as const)("%s offers direct chooser navigation before app readiness and after failure", (_name, href, portal, expected) => {
   const f = fixture({ href, portal })
@@ -172,6 +172,10 @@ test.each([
   expect(f.elements.get("stillon-startup-reload")!.hidden).toBe(true)
   f.api.fail()
   expect(connect.href).toBe(expected)
+  connect.dispatch("click", {button: 0})
+  expect(f.api.choosingComputer).toBe(true)
+  f.window.dispatch("pageshow")
+  expect(f.api.choosingComputer).toBe(false)
   expect(connect.hidden).toBe(false)
   expect(f.root.inert).toBe(true)
 })
