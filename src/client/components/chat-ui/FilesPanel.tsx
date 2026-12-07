@@ -8,6 +8,7 @@ import { useRightSidebarStore } from "../../stores/rightSidebarStore"
 import { getTreeFileAppearance } from "../file-prominence-icons"
 import { OpenExternalContextMenuContent, type FileAction } from "../open-external-menu"
 import { Button } from "../ui/button"
+import { FilesOutputs, openFileContextMenu } from "./FilesOutputs"
 import { ContextMenu, ContextMenuTrigger } from "../ui/context-menu"
 
 type Props = {
@@ -41,6 +42,9 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
   const setExpanded = useRightSidebarStore(state => state.setFileExpanded)
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>(() => Object.create(null))
   const [focusedPath, setFocusedPath] = useState<string>()
+  const [refreshVersion, setRefreshVersion] = useState(0)
+  const [revealPath, setRevealPath] = useState<string>()
+  const [selectedPath, setSelectedPath] = useState<string>()
   const [actionError, setActionError] = useState<string>()
   const requests = useRef(new Map<string, AbortController>())
   const loaded = useRef(new Set<string>())
@@ -91,6 +95,7 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
   }, [projectId, setExpanded])
 
   const refresh = useCallback(() => {
+    setRefreshVersion(value => value + 1)
     const paths = useRightSidebarStore.getState().projectFiles[projectId]?.expanded ?? noExpanded
     for (const directory of ["", ...paths]) load(directory, true)
   }, [load, projectId])
@@ -150,6 +155,45 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
     if (row.entry.kind === "directory") setExpanded(projectId, row.path, !openPaths.has(row.path))
     else void runAction(() => onOpenFile(row.path, row.entry.previewable, action))
   }
+  const copyPath = (path: string) => void runAction(async () => {
+    if (!await copyTextToClipboard(path)) throw new Error("Couldn’t copy the relative path.")
+  })
+  const reveal = (path: string) => {
+    setActionError(undefined)
+    const parts = path.split("/")
+    for (let index = 1; index < parts.length; index++) {
+      setExpanded(projectId, parts.slice(0, index).join("/"), true)
+    }
+    setRevealPath(path)
+  }
+  useEffect(() => {
+    if (!revealPath) return
+    const row = rowElements.current.get(revealPath)
+    // Wait for the context menu to finish restoring its trigger focus.
+    const frame = requestAnimationFrame(() => {
+      if (row) {
+        setSelectedPath(revealPath)
+        setFocusedPath(revealPath)
+        row.focus({ preventScroll: true })
+        row.scrollIntoView({ block: "nearest" })
+        setRevealPath(undefined)
+        return
+      }
+      const parts = revealPath.split("/")
+      for (let index = 0; index < parts.length; index++) {
+        const directory = parts.slice(0, index).join("/")
+        const state = Object.hasOwn(directories, directory) ? directories[directory] : undefined
+        if (state?.error || (state?.data && !state.data.entries.some(entry => entry.name === parts[index]))) {
+          setActionError("This output isn’t available in the current tree.")
+          setRevealPath(undefined)
+          return
+        }
+        if (!state?.data) return
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [directories, expanded, revealPath])
+
   const onTreeKey = (event: KeyboardEvent<HTMLButtonElement>, row: TreeRow) => {
     const index = rows.indexOf(row)
     switch (event.key) {
@@ -169,12 +213,8 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
       case "End": focusRow(rows.at(-1)); break
       case "F10":
       case "ContextMenu": {
-        if (event.key === "F10" && !event.shiftKey) return
-        const rect = event.currentTarget.getBoundingClientRect()
-        event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", {
-          bubbles: true, cancelable: true, clientX: rect.left, clientY: rect.bottom,
-        }))
-        break
+        openFileContextMenu(event)
+        return
       }
       default: return
     }
@@ -190,6 +230,9 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
       <Button variant="ghost" size="icon" className="size-8" aria-label="Close files" title="Close files" onClick={onClose}><X className="size-4" /></Button>
     </div>
     {actionError && <p role="alert" className="px-3 py-2 text-xs text-destructive">{actionError}</p>}
+    <FilesOutputs projectId={projectId} projectTitle={projectTitle} refreshVersion={refreshVersion} capabilities={capabilities}
+      onActivate={(item, action) => void runAction(() => onOpenFile(item.path, item.previewable, action))}
+      onCopy={copyPath} onShowInTree={reveal} />
     <div role="tree" aria-label="Workspace files" className="min-h-0 flex-1 overflow-y-auto p-2">
       {items.map(item => {
         if ("row" in item) {
@@ -202,12 +245,14 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
           return <ContextMenu key={row.path}>
             <ContextMenuTrigger asChild>
               <button type="button" role="treeitem" aria-level={row.level} aria-expanded={folder ? isOpen : undefined}
-                aria-posinset={row.position} aria-setsize={row.siblingCount} tabIndex={currentPath === row.path ? 0 : -1}
+                aria-selected={folder || !selectedPath ? undefined : selectedPath === row.path} aria-posinset={row.position} aria-setsize={row.siblingCount} tabIndex={currentPath === row.path ? 0 : -1}
                 ref={node => { if (node) rowElements.current.set(row.path, node); else rowElements.current.delete(row.path) }}
                 onFocus={() => setFocusedPath(row.path)} onKeyDown={event => onTreeKey(event, row)}
                 onClick={() => activate(row)} title={row.entry.name}
                 style={{ paddingInlineStart: 8 + (row.level - 1) * 16 }}
-                className="flex h-8 w-full items-center gap-1.5 rounded pr-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                className={`flex h-8 w-full items-center gap-1.5 rounded pr-2 text-left text-sm hover:bg-muted focus-visible:bg-muted ${
+                  folder ? "focus-visible:outline-none" : "aria-selected:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                }`}
               >
                 {folder ? <Chevron className="size-3.5 shrink-0 text-muted-foreground" /> : <span className="w-3.5 shrink-0" />}
                 <Icon aria-hidden="true" className={`size-4 shrink-0 ${appearance?.iconClass ?? "text-muted-foreground"}`} />
@@ -219,9 +264,7 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
               onPreview={!folder && row.entry.previewable ? () => activate(row, "preview") : undefined}
               onDownload={!folder && capabilities?.local === false && !capabilities.error ? () => activate(row, "download") : undefined}
               onOpenExternal={action => activate(row, action)}
-              onCopyRelativePath={() => void runAction(async () => {
-                if (!await copyTextToClipboard(row.path)) throw new Error("Couldn’t copy the relative path.")
-              })}
+              onCopyRelativePath={() => copyPath(row.path)}
             />
           </ContextMenu>
         }

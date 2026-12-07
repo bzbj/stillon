@@ -52,3 +52,17 @@ Expansion and panel selection are saved in the local browser and in the
 authenticated Connect tab independently. Existing chat links, preview URLs and
 downloads keep their behavior. A chat link to a supported dotfile such as
 `.env` can still be previewed.
+
+The tree distinguishes **outputs** (web pages, PDF and office documents),
+**materials** (notes, tables, media, archives and other file formats), and
+**developer files** (source, configuration, agent instructions and extensionless
+files). Outputs use type-specific colors and a stronger label.
+
+The **Outputs** list above the tree shows recently modified outputs across the
+workspace. Select a row to use the same file action as in the tree, or choose
+**Show in tree** from its menu to reveal the file. The list starts with six
+entries and can show up to 50. It refreshes with the tree and remembers whether
+it is collapsed. The scan uses the same dotfile and Git ignore rules and stops
+after 1.5 seconds, 5,000 directories or 5,000 file candidates. It reports when
+the scan is incomplete. Chat links continue to use their existing preview and
+download behavior.

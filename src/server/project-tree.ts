@@ -11,7 +11,7 @@ import { hasCommand } from "./process-utils"
 const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
 const statConcurrency = 32
 
-async function mapInBatches<T, R>(items: T[], map: (item: T) => Promise<R>) {
+export async function mapInBatches<T, R>(items: T[], map: (item: T) => Promise<R>) {
   const results: R[] = []
   for (let index = 0; index < items.length; index += statConcurrency) {
     results.push(...await Promise.all(items.slice(index, index + statConcurrency).map(map)))
@@ -19,7 +19,7 @@ async function mapInBatches<T, R>(items: T[], map: (item: T) => Promise<R>) {
   return results
 }
 
-function gitIgnored(directory: string, names: string[]): Promise<Set<string> | undefined> {
+export function gitIgnored(directory: string, names: string[]): Promise<Set<string> | undefined> {
   if (!names.length) return Promise.resolve(new Set())
   return new Promise(resolve => {
     const child = spawn("git", ["-c", "core.fsmonitor=false", "-C", directory, "check-ignore", "-z", "--stdin"], {
@@ -41,8 +41,7 @@ function gitIgnored(directory: string, names: string[]): Promise<Set<string> | u
   })
 }
 
-function createIgnoreFilter(root: string) {
-  const gitAvailable = hasCommand("git")
+export function createIgnoreFilter(root: string, gitAvailable = hasCommand("git")) {
   const rules = new Map<string, Promise<ReturnType<typeof ignore>>>()
   const rulesAt = (directory: string) => {
     let matcher = rules.get(directory)

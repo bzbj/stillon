@@ -62,6 +62,14 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
       page.setDefaultTimeout(4000)
       const directories: string[] = []
       let updated = false
+      let showOutputs = false
+      const outputItems = [
+        { ...file("index.html", true), path: "output/report/index.html", kind: "web" },
+        ...Array.from({ length: 6 }, (_, index) => ({ ...file(`report${index}.pdf`), path: `report${index}.pdf`, kind: "pdf" })),
+      ]
+      await page.route("**/api/projects/*/artifacts?*", route => {
+        return route.fulfill({ json: { items: showOutputs ? outputItems : [], partial: false } })
+      })
       let rootFails = true
       await page.route("**/api/projects/*/tree?*", async route => {
         const directory = new URL(route.request().url()).searchParams.get("path") ?? ""
@@ -73,7 +81,10 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
         }
         return route.fulfill({ json: {
           path: directory, truncated: !directory, entries: directory === "src"
-            ? [file("readme.md", true), file("app.ts", true)] : [folder("src"), file("report.pdf"), ...(updated ? [file("new.txt", true)] : [])],
+            ? [file("readme.md", true), file("app.ts", true)]
+            : directory === "output" ? [folder("report")]
+            : directory === "output/report" ? [file("index.html", true)]
+            : [folder("src"), folder("output"), file("report.pdf"), ...(updated ? [file("new.txt", true)] : [])],
         } })
       })
       await page.route("**/api/link-capabilities", route => route.fulfill({ json: { local, isMac: true, filePreviewProtocol: 1 } }))
@@ -110,11 +121,32 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
       expect(await page.getByRole("menuitem", { name: "Show in Finder" }).count()).toBe(local ? 1 : 0)
       await page.keyboard.press("Escape")
 
+      await page.getByRole("status", { name: "Loading outputs" }).waitFor({ state: "hidden" })
+      const outputs = page.getByRole("region", { name: "Workspace outputs" })
+      expect(await outputs.count()).toBe(0)
+      showOutputs = true
+      await page.getByRole("button", { name: "Refresh files" }).click()
+      const reportOutput = outputs.getByRole("button", { name: "report", exact: true })
+      await reportOutput.waitFor()
+      expect(await outputs.getByRole("listitem").count()).toBe(6)
+      await outputs.getByRole("button", { name: "Show all (7)" }).click()
+      expect(await outputs.getByRole("listitem").count()).toBe(7)
+      await reportOutput.click({ button: "right" })
+      await page.getByRole("menuitem", { name: "Show in tree" }).click()
+      const indexRow = page.getByRole("treeitem", { name: "index.html" })
+      await page.waitForFunction(() => document.activeElement?.getAttribute("title") === "index.html")
+      expect(await indexRow.getAttribute("aria-selected")).toBe("true")
+      const toggleOutputs = outputs.getByRole("button", { name: /Outputs/ })
+      await toggleOutputs.click()
       await page.reload()
+      await toggleOutputs.waitFor()
+      expect(await toggleOutputs.getAttribute("aria-expanded")).toBe("false")
       await readme.waitFor()
       updated = true
+      const nextScan = page.waitForResponse("**/api/projects/*/artifacts?*")
       await page.evaluate(() => (window as any).finishTurn())
       await page.getByRole("treeitem", { name: "new.txt" }).waitFor()
+      await nextScan
 
       const report = page.getByRole("treeitem", { name: "report.pdf" })
       if (local) {
@@ -128,10 +160,10 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
         expect(download.suggestedFilename()).toBe("report.pdf")
         expect(await readFile((await download.path())!)).toEqual(Buffer.from([0, 255, 42]))
       }
-      await readme.focus()
-      await page.keyboard.press("Enter")
+      await toggleOutputs.click()
+      await reportOutput.click()
       await page.getByLabel("Browser address").waitFor()
-      expect(await page.getByLabel("Browser address").textContent()).toBe("/api/projects/workspace/markdown-preview/src/readme.md")
+      expect(await page.getByLabel("Browser address").textContent()).toBe("/api/projects/workspace/preview/output/report/index.html")
       await context.close()
     }
   } finally {

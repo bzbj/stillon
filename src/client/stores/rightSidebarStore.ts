@@ -19,7 +19,8 @@ interface RightSidebarState {
   size: number
   projects: Record<string, ProjectRightSidebarVisibilityState>
   projectBrowser: Record<string, ProjectBrowserPanelState>
-  projectFiles: Record<string, { expanded: string[] }>
+  projectFiles: Record<string, { expanded: string[]; outputsCollapsed?: boolean }>
+  setOutputsCollapsed: (projectId: string, collapsed: boolean) => void
   setFileExpanded: (projectId: string, path: string, open: boolean) => void
   togglePanel: (projectId: string, panel: Exclude<ProjectRightSidebarVisibilityState["rightPanel"], "hidden">) => void
   hidePanel: (projectId: string) => void
@@ -89,7 +90,7 @@ export function migrateRightSidebarStore(persistedState: unknown, version = 0) {
   const state = persistedState as {
     size?: number
     projects?: Record<string, Partial<{ rightPanel: string }>>
-    projectFiles?: Record<string, { expanded?: unknown }>
+    projectFiles?: Record<string, { expanded?: unknown; outputsCollapsed?: unknown }>
     projectBrowser?: Record<string, Partial<ProjectBrowserPanelState>>
   }
   const projects = Object.fromEntries(
@@ -123,7 +124,7 @@ export function migrateRightSidebarStore(persistedState: unknown, version = 0) {
     projectId,
     { expanded: Array.isArray(files?.expanded) ? [...new Set(files.expanded.filter(
       (path): path is string => typeof path === "string" && Boolean(path) && !isHiddenTreePath(path)
-    ))] : [] },
+    ))] : [], ...(typeof files?.outputsCollapsed === "boolean" ? { outputsCollapsed: files.outputsCollapsed } : {}) },
   ]))
   return { size, projects, projectBrowser, projectFiles }
 }
@@ -154,12 +155,18 @@ export const useRightSidebarStore = create<RightSidebarState>()(
       projects: {},
       projectBrowser: {},
       projectFiles: {},
+      setOutputsCollapsed: (projectId, outputsCollapsed) => set(state => ({
+        projectFiles: { ...state.projectFiles, [projectId]: {
+          ...(state.projectFiles[projectId] ?? { expanded: [] }), outputsCollapsed,
+        } },
+      })),
       setFileExpanded: (projectId, path, open) =>
         set(state => {
           if (!path || isHiddenTreePath(path)) return state
           const expanded = state.projectFiles[projectId]?.expanded ?? []
           if (expanded.includes(path) === open) return state
           return { projectFiles: { ...state.projectFiles, [projectId]: {
+            ...state.projectFiles[projectId],
             expanded: open ? [...expanded, path] : expanded.filter(item => item !== path),
           } } }
         }),
@@ -294,7 +301,7 @@ export const useRightSidebarStore = create<RightSidebarState>()(
           projectFiles,
         }
       },
-      version: 9,
+      version: 10,
       migrate: migrateRightSidebarStore,
     }
   )
