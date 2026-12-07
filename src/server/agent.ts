@@ -1167,7 +1167,20 @@ export class AgentCoordinator {
     const last = chat?.lastTurnPreferences?.provider === provider ? chat.lastTurnPreferences : null
     type Base = { model: string; modelOptions?: object; permissionMode?: string }
     const configured: Base | undefined = (defaults.providerDefaults as unknown as Partial<Record<AgentProvider, Base>>)[provider]
-    const base: Base | undefined = last ?? configured
+    let base: Partial<Base> | undefined = last ?? configured
+    // An add-on offers whatever is enabled right now. A remembered or stored choice it no longer
+    // offers (including a built-in placeholder) is dropped so the add-on applies its own default.
+    const addonCatalog = isAddonProvider(provider) ? this.addons?.getCatalog(provider) : undefined
+    if (base && addonCatalog) {
+      const find = (id: string | undefined) => addonCatalog.models.find((candidate) => candidate.id === id || candidate.aliases?.includes(id ?? ""))
+      const chosen = find(command.model ?? base.model)
+      const effort = (base.modelOptions as { reasoningEffort?: string } | undefined)?.reasoningEffort
+      base = {
+        permissionMode: base.permissionMode,
+        model: find(base.model) ? base.model : undefined,
+        modelOptions: chosen && (chosen.efforts ?? addonCatalog.efforts).some((candidate) => candidate.id === effort) ? base.modelOptions : undefined,
+      }
+    }
     const model = command.model ?? base?.model
     this.assertSendChoice(provider, command, model)
     const explicitOptions = command.modelOptions?.[provider as keyof ModelOptions] as Record<string, unknown> | undefined

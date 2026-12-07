@@ -2284,6 +2284,7 @@ function createFakeStore() {
         provider: message.provider,
         model: message.model,
         modelOptions: message.modelOptions,
+        permissionMode: message.permissionMode,
         planMode: message.planMode,
       }
       this.queuedMessages.push(queuedMessage)
@@ -2358,6 +2359,30 @@ describe("AgentCoordinator chat.send defaults for remote callers", () => {
     const { store, coordinator } = setup("codex")
     await coordinator.enqueue({ type: "message.enqueue", chatId: "chat-1", content: "later" })
     expect(store.queuedMessages[0]).toMatchObject({ provider: "codex", model: "gpt-6.1-terra", modelOptions: { codex: { reasoningEffort: "low" } } })
+  })
+
+  test("an add-on only receives saved choices it still offers", async () => {
+    // Add-on models are whatever the person enabled, so a stored default can be a built-in placeholder.
+    const catalog = { models: [{ id: "dsh:local/a", efforts: [{ id: "default" }] }, { id: "dsh:local/b", efforts: [{ id: "max" }] }], efforts: [] }
+    const queue = async (saved: { model: string; effort: string }, named: { model?: string } = {}) => {
+      const store = createFakeStore()
+      const coordinator = new AgentCoordinator({
+        store: store as never, onStateChange: () => {}, addons: { getCatalog: () => catalog } as never,
+        getChatDefaults: () => ({ defaultProvider: "codex", providerDefaults: {
+          deepseek: { model: saved.model, modelOptions: { reasoningEffort: saved.effort }, permissionMode: "request" },
+        } as never }),
+      })
+      await coordinator.enqueue({ type: "message.enqueue", chatId: "chat-1", content: "later", provider: "deepseek", ...named })
+      return store.queuedMessages[0]!
+    }
+    const placeholder = await queue({ model: "deepseek-flash", effort: "high" })
+    expect(placeholder.model).toBeUndefined()
+    expect(placeholder.modelOptions).toBeUndefined()
+    expect(placeholder.permissionMode).toBe("request")
+    expect(await queue({ model: "dsh:local/a", effort: "default" })).toMatchObject({ model: "dsh:local/a", modelOptions: { deepseek: { reasoningEffort: "default" } } })
+    const switched = await queue({ model: "dsh:local/a", effort: "default" }, { model: "dsh:local/b" })
+    expect(switched.model).toBe("dsh:local/b")
+    expect(switched.modelOptions).toBeUndefined()
   })
 
   test("unknown models and unsupported efforts are rejected with the valid choices", async () => {
