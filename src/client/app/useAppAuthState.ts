@@ -3,6 +3,7 @@ import type { ConnectHost } from "../../shared/connect"
 import { isConnectBrowser } from "../lib/remoteSession"
 import type { SidebarViewSnapshot } from "../../shared/sidebar-view"
 import { markStartupPhase } from "../lib/startupMetrics"
+import { setConnectFilesScope } from "../stores/rightSidebarStore"
 import { setResourceSessionScope } from "../lib/resourceRequests"
 
 interface AuthStatusResponse {
@@ -75,9 +76,11 @@ export function useAppAuthState() {
           // The authenticated socket delivers authoritative view preferences.
           // Only the sidebar waits for them; project/chat subscriptions start now.
           markStartupPhase("authenticated")
+          setConnectFilesScope(next.cacheScope)
           setResourceSessionScope(next.cacheScope ?? window.location.origin)
           updateState({ ...next, checkId: generation })
         } else {
+          setConnectFilesScope(null)
           setResourceSessionScope(null)
           updateState(next)
         }

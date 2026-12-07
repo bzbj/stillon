@@ -1,9 +1,10 @@
+import { isHiddenTreePath } from "../../shared/project-tree"
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
-import { privateBrowserStorage } from "../lib/remoteSession"
+import { createJSONStorage, persist } from "zustand/middleware"
+import { isConnectBrowser, privateBrowserStorage } from "../lib/remoteSession"
 
 export interface ProjectRightSidebarVisibilityState {
-  rightPanel: "hidden" | "browser" | "schedules"
+  rightPanel: "hidden" | "browser" | "schedules" | "files"
 }
 
 export interface ProjectBrowserPanelState {
@@ -18,6 +19,8 @@ interface RightSidebarState {
   size: number
   projects: Record<string, ProjectRightSidebarVisibilityState>
   projectBrowser: Record<string, ProjectBrowserPanelState>
+  projectFiles: Record<string, { expanded: string[] }>
+  setFileExpanded: (projectId: string, path: string, open: boolean) => void
   togglePanel: (projectId: string, panel: Exclude<ProjectRightSidebarVisibilityState["rightPanel"], "hidden">) => void
   hidePanel: (projectId: string) => void
   setSize: (size: number) => void
@@ -80,19 +83,20 @@ function getProjectBrowserState(
 
 export function migrateRightSidebarStore(persistedState: unknown, version = 0) {
   if (!persistedState || typeof persistedState !== "object") {
-    return { size: DEFAULT_RIGHT_SIDEBAR_SIZE, projects: {}, projectBrowser: {} }
+    return { size: DEFAULT_RIGHT_SIDEBAR_SIZE, projects: {}, projectBrowser: {}, projectFiles: {} }
   }
 
   const state = persistedState as {
     size?: number
     projects?: Record<string, Partial<{ rightPanel: string }>>
+    projectFiles?: Record<string, { expanded?: unknown }>
     projectBrowser?: Record<string, Partial<ProjectBrowserPanelState>>
   }
   const projects = Object.fromEntries(
     Object.entries(state.projects ?? {}).map(([projectId, layout]) => [
       projectId,
       {
-        rightPanel: layout.rightPanel === "browser" ? "browser" : layout.rightPanel === "schedules" ? "schedules" : "hidden",
+        rightPanel: layout.rightPanel === "browser" || layout.rightPanel === "schedules" || layout.rightPanel === "files" ? layout.rightPanel : "hidden" as const,
       },
     ])
   )
@@ -115,8 +119,33 @@ export function migrateRightSidebarStore(persistedState: unknown, version = 0) {
   )
 
   const size = version >= 7 ? clampSize(state.size ?? DEFAULT_RIGHT_SIDEBAR_SIZE) : DEFAULT_RIGHT_SIDEBAR_SIZE
-  return { size, projects, projectBrowser }
+  const projectFiles = Object.fromEntries(Object.entries(state.projectFiles ?? {}).map(([projectId, files]) => [
+    projectId,
+    { expanded: Array.isArray(files?.expanded) ? [...new Set(files.expanded.filter(
+      (path): path is string => typeof path === "string" && Boolean(path) && !isHiddenTreePath(path)
+    ))] : [] },
+  ]))
+  return { size, projects, projectBrowser, projectFiles }
 }
+
+let connectFilesScope: string | null = null
+
+// Keep reviewable file names in the authenticated tab. Browser history and
+// other private drawer state retain the existing Connect storage policy.
+const connectFilesStorage = createJSONStorage(() => ({
+  getItem: (name: string) => {
+    try { return connectFilesScope ? sessionStorage.getItem(JSON.stringify([name, connectFilesScope])) : null }
+    catch { return null }
+  },
+  setItem: (name: string, value: string) => {
+    try { if (connectFilesScope) sessionStorage.setItem(JSON.stringify([name, connectFilesScope]), value) }
+    catch { /* Keep the drawer usable without storage. */ }
+  },
+  removeItem: (name: string) => {
+    try { if (connectFilesScope) sessionStorage.removeItem(JSON.stringify([name, connectFilesScope])) }
+    catch { /* No storage to clear. */ }
+  },
+}))
 
 export const useRightSidebarStore = create<RightSidebarState>()(
   persist(
@@ -124,6 +153,16 @@ export const useRightSidebarStore = create<RightSidebarState>()(
       size: DEFAULT_RIGHT_SIDEBAR_SIZE,
       projects: {},
       projectBrowser: {},
+      projectFiles: {},
+      setFileExpanded: (projectId, path, open) =>
+        set(state => {
+          if (!path || isHiddenTreePath(path)) return state
+          const expanded = state.projectFiles[projectId]?.expanded ?? []
+          if (expanded.includes(path) === open) return state
+          return { projectFiles: { ...state.projectFiles, [projectId]: {
+            expanded: open ? [...expanded, path] : expanded.filter(item => item !== path),
+          } } }
+        }),
       togglePanel: (projectId, panel) =>
         set((state) => ({
           projects: {
@@ -238,17 +277,36 @@ export const useRightSidebarStore = create<RightSidebarState>()(
         set((state) => {
           const { [projectId]: _removedLayout, ...restProjects } = state.projects
           const { [projectId]: _removedBrowser, ...restProjectBrowser } = state.projectBrowser
-          return { projects: restProjects, projectBrowser: restProjectBrowser }
+          const { [projectId]: _removedFiles, ...restProjectFiles } = state.projectFiles
+          return { projects: restProjects, projectBrowser: restProjectBrowser, projectFiles: restProjectFiles }
         }),
     }),
     {
       name: "right-sidebar-layouts",
-      storage: privateBrowserStorage,
-      version: 8,
+      storage: isConnectBrowser() ? connectFilesStorage : privateBrowserStorage,
+      partialize: state => {
+        const { size, projects, projectBrowser, projectFiles } = state
+        if (!isConnectBrowser()) return { size, projects, projectBrowser, projectFiles }
+        return {
+          size: DEFAULT_RIGHT_SIDEBAR_SIZE,
+          projects: Object.fromEntries(Object.entries(projects).filter(([, value]) => value.rightPanel === "files")),
+          projectBrowser: {},
+          projectFiles,
+        }
+      },
+      version: 9,
       migrate: migrateRightSidebarStore,
     }
   )
 )
+
+export function setConnectFilesScope(scope: string | null) {
+  if (!isConnectBrowser() || connectFilesScope === scope) return
+  connectFilesScope = null
+  useRightSidebarStore.setState({ size: DEFAULT_RIGHT_SIDEBAR_SIZE, projects: {}, projectBrowser: {}, projectFiles: {} })
+  connectFilesScope = scope
+  if (scope) void useRightSidebarStore.persist.rehydrate()
+}
 
 export const DEFAULT_RIGHT_SIDEBAR_VISIBILITY_STATE: ProjectRightSidebarVisibilityState = {
   rightPanel: "hidden",

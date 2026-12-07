@@ -2,7 +2,8 @@ import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../../stores
 import { FileDropOverlay } from "../../components/chat-ui/FileDropOverlay"
 import { usePageFileDrop } from "../../lib/usePageFileDrop"
 import { openLocalServiceInBrowser } from "../../lib/localServiceBrowser"
-import { executeResourceAction } from "../../components/ResourceLink"
+import { executeResourceAction, openWorkspaceFile } from "../../components/ResourceLink"
+import type { FileAction } from "../../components/open-external-menu"
 import { StartupPart } from "../StartupReadiness"
 import { buildLocalFilePreviewUrl } from "../../../shared/local-file-urls"
 import { fileRenderer } from "../../../shared/file-renderers"
@@ -42,6 +43,7 @@ import {
   EMPTY_STATE_TYPING_INTERVAL_MS,
 } from "./utils"
 
+const FilesPanel = lazy(() => import("../../components/chat-ui/FilesPanel").then(({ FilesPanel }) => ({ default: FilesPanel })))
 const SchedulesPanel = lazy(() => import("../../components/chat-ui/SchedulesPanel").then(({ SchedulesPanel }) => ({ default: SchedulesPanel })))
 const BrowserPanel = lazy(() => import("../../components/chat-ui/BrowserPanel").then(({ BrowserPanel }) => ({ default: BrowserPanel })))
 const ChatInputDock = lazy(() => import("./ChatInputDock").then(({ ChatInputDock }) => ({ default: ChatInputDock })))
@@ -638,12 +640,15 @@ export function ChatPage() {
     void state.handleCancel()
   }, [state.handleCancel])
 
-  const handleOpenTranscriptBrowserLink = useCallback((address: string) => {
-    if (openLocalServiceInBrowser(address)) return
+  const previewWorkspaceFile = useCallback((address: string) => {
     if (!projectId) return
     navigateBrowser(projectId, address)
     if (activeRightPanel !== "browser") toggleRightPanel(projectId, "browser")
   }, [activeRightPanel, navigateBrowser, projectId, toggleRightPanel])
+
+  const handleOpenTranscriptBrowserLink = useCallback((address: string) => {
+    if (!openLocalServiceInBrowser(address)) previewWorkspaceFile(address)
+  }, [previewWorkspaceFile])
 
   const handleOpenTranscriptLocalLink = useCallback(async (target: OpenLocalLinkTarget, action?: LocalFileLinkAction) => {
     const projectLocalPath = state.runtime?.localPath ?? state.navbarLocalPath
@@ -654,25 +659,15 @@ export function ChatPage() {
       else await state.handleOpenLocalLink(target, action as Exclude<LocalFileLinkAction, "download">)
       return
     }
-    if (fileRenderer(target.path)) {
-      if (!projectId) throw new Error("Open this file from a workspace chat.")
-      navigateBrowser(projectId, address)
-      if (activeRightPanel !== "browser") toggleRightPanel(projectId, "browser")
-    } else {
-      const capabilities = await getLinkCapabilities()
-      await executeResourceAction(address, capabilities.local ? "open_default" : "download", projectId ?? undefined)
-    }
+    await openWorkspaceFile(address, Boolean(fileRenderer(target.path)), projectId ?? undefined, previewWorkspaceFile)
+  }, [previewWorkspaceFile, projectId, state.handleOpenLocalLink, state.navbarLocalPath, state.runtime?.localPath])
 
-  }, [
-    activeRightPanel,
-    canOpenHostFiles,
-    navigateBrowser,
-    projectId,
-    state.handleOpenLocalLink,
-    state.navbarLocalPath,
-    state.runtime?.localPath,
-    toggleRightPanel,
-  ])
+  const handleOpenTreeFile = useCallback(async (relativePath: string, previewable: boolean, action?: FileAction) => {
+    if (!projectId) return
+    const address = buildProjectRenderablePreviewUrl(projectId, relativePath)
+    if (action && action !== "preview") await executeResourceAction(address, action, projectId)
+    else await openWorkspaceFile(address, previewable, projectId, previewWorkspaceFile)
+  }, [previewWorkspaceFile, projectId])
 
   const handleOpenBrowserHostFile = useCallback((filePath: string, action: "open_default") => {
     void state.handleOpenLocalLink({ path: filePath }, action)
@@ -886,6 +881,7 @@ export function ChatPage() {
           localPath={state.navbarLocalPath}
           rightPanel={activeRightPanel}
           onToggleBrowserPanel={projectId ? handleToggleBrowserPanel : undefined}
+          onToggleFiles={projectId ? () => toggleRightPanel(projectId, "files") : undefined}
           onToggleSchedules={projectId && showSchedules ? () => toggleRightPanel(projectId, "schedules") : undefined}
         />
         {!state.runtime ? <p role="status" className="px-5 py-3 text-sm text-muted-foreground">{state.connectionStatus === "connected" ? "Loading conversation history…" : "Connecting to your computer…"}</p> : null}
@@ -1000,6 +996,12 @@ export function ChatPage() {
         currentChatTitle={state.runtime?.title ?? "Current conversation"}
         onNewConversation={text => { if (isMobileRightSidebarOverlay) handleCloseRightSidebar(); return state.handleCreateScheduledChat(projectId, text) }}
         onPrefill={text => { if (isMobileRightSidebarOverlay) handleCloseRightSidebar(); chatInputRef.current?.prefillDraft(text) }}
+      /></Suspense>
+    : activeRightPanel === "files" && projectId
+    ? <Suspense fallback={<PanelLoadingFallback label="Loading files…" />}><FilesPanel
+        projectId={projectId} projectTitle={state.sidebarData.projectGroups.find(group => group.groupKey === projectId)?.title ?? "Workspace"}
+        onClose={handleCloseRightSidebar} onOpenFile={handleOpenTreeFile}
+        running={state.canCancel} conversationId={state.activeChatId ?? undefined}
       /></Suspense>
     : activeRightPanel === "browser" && projectId
     ? (
