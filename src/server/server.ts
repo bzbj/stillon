@@ -287,6 +287,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     addons,
     getEnvironment: getAgentEnvironment,
     getCodexTransport: () => appSettings.getSnapshot().codexTransport,
+    getChatDefaults: () => { const { defaultProvider, providerDefaults } = appSettings.getSnapshot(); return { defaultProvider, providerDefaults } },
     getCodexApiTransport,
     generateTitle: (messageContent, cwd) => generateTitleForChatDetailed(
       messageContent,
