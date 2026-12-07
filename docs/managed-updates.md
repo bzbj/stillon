@@ -73,18 +73,24 @@ reinstall either of these supervisors.
 
 Settings → About checks releases and offers a short, copyable coding-agent
 prompt when a newer stable release exists. The prompt asks the agent to preserve
-customizations and data, stage and verify the update, and submit a deferred
-request from an independent system task that survives StillOn and agent exit.
-The native worker polls StillOn's authenticated idle check every five seconds for
-up to twelve hours. Only after all active agent turns finish and embedded
-terminals close does that worker request shutdown. If the old application is
-still running after five seconds, the worker revalidates its managed instance
-identity and force-terminates that process before backing up, upgrading and
-restarting. An idle wait timeout leaves StillOn running and records the timeout
-in the transaction. The initiating agent reports the task name, target version,
-transaction ID and status file, then ends its turn instead of waiting in the
-chat. The prompt also requests local/Connect verification and rollback on
-failure through the native owner.
+customizations and data and to run `update request <tag> --wait-idle 12h`
+directly. That command only queues the transaction and wakes the registered
+native updater, which already survives StillOn and agent exit, so the agent must
+not create another scheduled task or background process. The request prepares
+and verifies the candidate itself; `--prepare-only` is an optional separate dry
+run. The native worker polls StillOn's authenticated idle check every five
+seconds for up to twelve hours. The initiating agent turn counts as active work,
+and active turns are never interrupted: only after all agent turns finish and
+embedded terminals close does the worker request a graceful shutdown. If the old
+application is still running after five seconds, the worker revalidates its
+managed instance identity and only then force-terminates that lingering process
+before backing up, upgrading and restarting. An idle wait timeout leaves StillOn
+running and records the timeout in the transaction. The initiating agent reports
+the target version, transaction ID and status file, then ends its turn instead of
+waiting in the chat. Only when the installed controller predates `--wait-idle`
+does the prompt fall back to a plain request from a delayed OS-owned task. The
+prompt also requests local/Connect verification and rollback on failure through
+the native owner.
 Copying the prompt does not schedule or run an update. The managed CLI remains
 available for installations that use it.
 
@@ -278,10 +284,13 @@ deadline expires. While it waits, `update status` reports phase
 not treated as a settings mismatch. A timeout records phase `failed` and leaves
 StillOn running; no backup, switch or data mutation occurred. The worker must
 retain ownership of shutdown, identity checks, backup, switch and rollback. Do not
-build a second poller, poll `/ws`, or invent unsupported flags; an OS-owned task
-is needed only to delay the request and survive the initiating agent's exit.
-Check the installed version's behavior because older pinned controllers do not
-support `--wait-idle`. A prepare-only request cannot also wait for idle.
+build a second poller, poll `/ws`, or invent unsupported flags. Run the
+`--wait-idle` request directly from the initiating agent; it returns immediately
+and the registered native worker already survives the agent's exit, so no extra
+OS-owned task is needed. Check the installed version's behavior because older
+pinned controllers do not support `--wait-idle`; only for those, submit a plain
+request from an OS-owned task delayed until the initiating turn has ended.
+A prepare-only request cannot also wait for idle.
 For custom/unmanaged services, preserve the launcher and follow the source
 workflow; do not silently adopt them into managed updates. The unauthenticated
 `/health?update-setup=1` readiness probe is for legacy setup, not a replacement for
