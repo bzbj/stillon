@@ -2354,6 +2354,12 @@ describe("AgentCoordinator chat.send defaults for remote callers", () => {
     expect(store.chat.provider).toBe("codex")
   })
 
+  test("a queued message without settings follows Settings too", async () => {
+    const { store, coordinator } = setup("codex")
+    await coordinator.enqueue({ type: "message.enqueue", chatId: "chat-1", content: "later" })
+    expect(store.queuedMessages[0]).toMatchObject({ provider: "codex", model: "gpt-6.1-terra", modelOptions: { codex: { reasoningEffort: "low" } } })
+  })
+
   test("unknown models and unsupported efforts are rejected with the valid choices", async () => {
     const { store, coordinator } = setup()
     await expect(coordinator.send({ type: "chat.send", chatId: "chat-1", content: "hi", provider: "codex", model: "nope" })).rejects.toThrow("Available models: ")

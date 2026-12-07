@@ -1,4 +1,5 @@
 import { useAppSettingsStore } from "../../stores/appSettingsStore"
+import type { SendOptions } from "../../app/useStillOnState"
 import { isChatSendKey } from "../../lib/chatSendShortcut"
 import { isAddonProvider } from "../../../shared/types"
 import { downloadUrl } from "../../lib/download"
@@ -333,10 +334,7 @@ export function getComposerUploadActivityNotice(args: {
 }
 
 interface Props {
-  onSubmit: (
-    value: string,
-    options?: { provider?: AgentProvider; model?: string; modelOptions?: ModelOptions; permissionMode?: ClaudePermissionMode | CodexPermissionMode; attachments?: ChatAttachment[] }
-  ) => Promise<void>
+  onSubmit: (value: string, options: SendOptions) => Promise<void>
   onLayoutChange?: () => void
   onCancel?: () => void
   reconnecting?: boolean

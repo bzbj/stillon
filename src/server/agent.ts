@@ -1156,7 +1156,7 @@ export class AgentCoordinator {
    * Anything the caller names wins. What it leaves out follows StillOn: an existing conversation
    * keeps its own provider/model/effort, a new one gets the Settings defaults.
    */
-  private resolveSendDefaults(command: Extract<ClientCommand, { type: "chat.send" }>) {
+  private resolveSendDefaults<T extends { chatId?: string; provider?: AgentProvider; model?: string; effort?: string; modelOptions?: ModelOptions; permissionMode?: AgentPermissionMode }>(command: T): T {
     const defaults = this.getChatDefaults?.()
     if (!defaults) return command
     const chat = command.chatId ? this.store.requireChat(command.chatId) : null
@@ -1180,7 +1180,7 @@ export class AgentCoordinator {
       ...(model ? { model } : {}),
       ...(modelOptions ? { modelOptions: { [provider]: modelOptions } as ModelOptions } : {}),
       ...((command.permissionMode ?? base?.permissionMode) ? { permissionMode: (command.permissionMode ?? base?.permissionMode) as AgentPermissionMode } : {}),
-    }
+    } as T
   }
 
   private defaultProviderFor(preference: DefaultProviderPreference): AgentProvider {
@@ -1986,7 +1986,8 @@ export class AgentCoordinator {
     return { chatId, runId: this.runIds.get(chatId) ?? null }
   }
 
-  async enqueue(command: Extract<ClientCommand, { type: "message.enqueue" }>, access?: { schedules: boolean }) {
+  async enqueue(rawCommand: Extract<ClientCommand, { type: "message.enqueue" }>, access?: { schedules: boolean }) {
+    const command = this.resolveSendDefaults(rawCommand)
     const queuedMessage = await this.enqueueMessage(command.chatId, command.content, command.attachments ?? [], {
       provider: command.provider,
       model: command.model,

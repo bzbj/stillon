@@ -680,6 +680,9 @@ export function getActiveChatSnapshot(chatSnapshot: ChatSnapshot | null, activeC
   return chatSnapshot
 }
 
+/** Every web send names its full agent settings; the device only fills gaps for remote (MCP) callers. */
+export interface SendOptions { provider: AgentProvider; model: string; modelOptions: ModelOptions; permissionMode: AgentPermissionMode; attachments?: ChatAttachment[] }
+
 export interface StillOnState {
   statistics?: import("../../shared/session-statistics").SessionStatistics | null
   socket: StillOnSocket
@@ -753,7 +756,7 @@ export interface StillOnState {
   handleWriteLlmProvider: (value: Pick<LlmProviderSnapshot, "provider" | "apiKey" | "model" | "baseUrl">) => Promise<void>
   handleValidateLlmProvider: (value: Pick<LlmProviderSnapshot, "provider" | "apiKey" | "model" | "baseUrl">) => Promise<LlmProviderValidationResult>
   handleSignOut: () => Promise<void>
-  handleSend: (content: string, options?: { provider?: AgentProvider; model?: string; modelOptions?: ModelOptions; permissionMode?: AgentPermissionMode; attachments?: ChatAttachment[] }, projectIdOverride?: string) => Promise<void>
+  handleSend: (content: string, options: SendOptions, projectIdOverride?: string) => Promise<void>
   handleSteerQueuedMessage: (queuedMessageId: string) => Promise<void>
   handleRemoveQueuedMessage: (queuedMessageId: string) => Promise<void>
   handleCancel: () => Promise<void>
@@ -1711,7 +1714,7 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
 
   const handleSend = useCallback(async (
     content: string,
-    options?: { provider?: AgentProvider; model?: string; modelOptions?: ModelOptions; permissionMode?: AgentPermissionMode; attachments?: ChatAttachment[] },
+    options: SendOptions,
     projectIdOverride?: string,
   ) => {
     const attachments = options?.attachments ?? []

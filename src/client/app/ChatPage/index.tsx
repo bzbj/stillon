@@ -722,7 +722,7 @@ export function ChatPage() {
 
   const handleChatSubmit = useCallback(async (
     content: string,
-    options?: Parameters<typeof state.handleSend>[1],
+    options: Parameters<typeof state.handleSend>[1],
   ) => {
     await scrollToTranscriptEnd(false)
     await state.handleSend(content, options)
