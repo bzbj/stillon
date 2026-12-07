@@ -59,8 +59,8 @@ export function ChatNavbar({
 
         <div className="flex-1 min-w-0" />
 
-        {localPath && onToggleFiles ? <Button variant="ghost" size="none" onClick={onToggleFiles} title="Files" aria-label="Files" aria-pressed={rightPanel === "files"} className="h-9 shrink-0 border-0 px-1.5 hover:!bg-transparent"><FolderTree className="h-4" /></Button> : null}
         {localPath && onToggleSchedules ? <Button variant="ghost" size="none" onClick={onToggleSchedules} title="Schedules" aria-label="Schedules" aria-pressed={rightPanel === "schedules"} className="h-9 shrink-0 border-0 px-1.5 hover:!bg-transparent"><Clock3 className="h-4" /></Button> : null}
+        {localPath && onToggleFiles ? <Button variant="ghost" size="none" onClick={onToggleFiles} title="Files" aria-label="Files" aria-pressed={rightPanel === "files"} className="h-9 shrink-0 border-0 px-1.5 hover:!bg-transparent"><FolderTree className="h-4" /></Button> : null}
         {localPath && onToggleBrowserPanel ? (
           <div className="flex items-center flex-shrink-0 rounded-[9px] h-[30px]">
             <Button
