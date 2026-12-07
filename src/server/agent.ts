@@ -10,6 +10,7 @@ import type {
   AsyncQuestionDeliveryStatus,
   AsyncQuestionResponse,
   ChatAttachment,
+  ChatProviderPreferences,
   ChatTurnPreferences,
   ClaudePermissionMode,
   ContextWindowUsageSnapshot,
@@ -17,6 +18,7 @@ import type {
   CodexTransport,
   CodexApiTransport,
   CodexReasoningEffort,
+  DefaultProviderPreference,
   ModelOptions,
   NormalizedToolCall,
   PendingToolSnapshot,
@@ -24,7 +26,7 @@ import type {
   QueuedChatMessage,
   TranscriptEntry,
 } from "../shared/types"
-import { isAddonProvider, normalizeAddonPreference, normalizeClaudePermissionMode, normalizeCodexPermissionMode } from "../shared/types"
+import { getCodexReasoningOptions, CLAUDE_REASONING_OPTIONS, isAddonProvider, normalizeAddonPreference, normalizeClaudePermissionMode, normalizeCodexPermissionMode } from "../shared/types"
 import { ASYNC_QUESTION_RESPONSE_SCHEMA_VERSION } from "../shared/types"
 import { normalizeToolCall } from "../shared/tools"
 import type { AsyncQuestionAnswerResult, ClientCommand } from "../shared/protocol"
@@ -42,6 +44,7 @@ import {
   codexServiceTierFromModelOptions,
   normalizeClaudeModelOptions,
   normalizeCodexModelOptions,
+  getServerProviderCatalog,
   normalizeServerModel,
 } from "./provider-catalog"
 import { resolveClaudeApiModelId } from "../shared/types"
@@ -185,6 +188,11 @@ interface AgentCoordinatorArgs {
   codexManager?: CodexManager
   getCodexTransport?: () => CodexTransport
   getCodexApiTransport?: () => CodexApiTransport
+  /**
+   * Settings used to fill whatever a `chat.send` leaves out. Browsers always send full
+   * preferences; remote callers (MCP) may omit them and must follow StillOn's own defaults.
+   */
+  getChatDefaults?: () => { defaultProvider: DefaultProviderPreference; providerDefaults: ChatProviderPreferences }
   stopConfirmTimeoutMs?: number
   generateTitle?: (messageContent: string, cwd: string) => Promise<GenerateChatTitleResult>
   getEnvironment?: () => NodeJS.ProcessEnv
@@ -956,6 +964,7 @@ export class AgentCoordinator {
   private readonly onScheduleRunState?: AgentCoordinatorArgs["onScheduleRunState"]
   private readonly scheduleAccess = new Map<string, { allowed: boolean; automated: boolean }>()
   private readonly addons?: ProviderAddons
+  private readonly getChatDefaults?: AgentCoordinatorArgs["getChatDefaults"]
   private readonly store: EventStore
   private readonly onStateChange: (chatId?: string, options?: { immediate?: boolean }) => void
   private readonly codexManager: CodexManager
@@ -980,6 +989,7 @@ export class AgentCoordinator {
     this.onScheduleRunState = args.onScheduleRunState
     this.store = args.store
     this.addons = args.addons
+    this.getChatDefaults = args.getChatDefaults
     this.onStateChange = args.onStateChange
     this.getEnvironment = args.getEnvironment ?? (() => inheritAgentEnvironment())
     this.codexManager = args.codexManager ?? createDefaultCodexManager(
@@ -1140,6 +1150,67 @@ export class AgentCoordinator {
     void Promise.resolve(this.codexManager.stopAll()).catch(() => undefined)
     this.emitStateChange()
     return { restarted: true, closedClaudeSessions: claudeSessionCount }
+  }
+
+  /**
+   * Anything the caller names wins. What it leaves out follows StillOn: an existing conversation
+   * keeps its own provider/model/effort, a new one gets the Settings defaults.
+   */
+  private resolveSendDefaults(command: Extract<ClientCommand, { type: "chat.send" }>) {
+    const defaults = this.getChatDefaults?.()
+    if (!defaults) return command
+    const chat = command.chatId ? this.store.requireChat(command.chatId) : null
+    if (chat?.provider && command.provider && command.provider !== chat.provider) {
+      throw new Error(`This conversation already uses ${chat.provider}; it cannot switch to ${command.provider}. Start a new conversation to use ${command.provider}.`)
+    }
+    const provider = chat?.provider ?? command.provider ?? this.defaultProviderFor(defaults.defaultProvider)
+    const last = chat?.lastTurnPreferences?.provider === provider ? chat.lastTurnPreferences : null
+    type Base = { model: string; modelOptions?: object; permissionMode?: string }
+    const configured: Base | undefined = (defaults.providerDefaults as unknown as Partial<Record<AgentProvider, Base>>)[provider]
+    const base: Base | undefined = last ?? configured
+    const model = command.model ?? base?.model
+    this.assertSendChoice(provider, command, model)
+    const explicitOptions = command.modelOptions?.[provider as keyof ModelOptions] as Record<string, unknown> | undefined
+    const modelOptions = explicitOptions ?? ((base?.modelOptions || command.effort)
+      ? { ...base?.modelOptions, ...(command.effort ? { reasoningEffort: command.effort } : {}) }
+      : undefined)
+    return {
+      ...command,
+      provider,
+      ...(model ? { model } : {}),
+      ...(modelOptions ? { modelOptions: { [provider]: modelOptions } as ModelOptions } : {}),
+      ...((command.permissionMode ?? base?.permissionMode) ? { permissionMode: (command.permissionMode ?? base?.permissionMode) as AgentPermissionMode } : {}),
+    }
+  }
+
+  private defaultProviderFor(preference: DefaultProviderPreference): AgentProvider {
+    if (preference !== "last_used") return preference
+    // Same rule as the app: "last used" picks the harness only; fall back to Codex.
+    let latest: { at: number; provider: AgentProvider } | null = null
+    for (const project of this.store.listProjects?.() ?? []) {
+      for (const chat of this.store.listChatsByProject(project.id)) {
+        const at = chat.lastMessageAt ?? chat.updatedAt
+        if (chat.provider && (!latest || at > latest.at)) latest = { at, provider: chat.provider }
+      }
+    }
+    return latest?.provider ?? "codex"
+  }
+
+  /** Rejects a model or effort the caller named explicitly but this provider does not offer. */
+  private assertSendChoice(provider: AgentProvider, command: { model?: string; effort?: string; modelOptions?: ModelOptions }, model: string | undefined) {
+    if (!command.model && !command.effort) return
+    const catalog = isAddonProvider(provider) ? this.addons?.getCatalog(provider) : getServerProviderCatalog(provider)
+    if (command.model) {
+      const entry = catalog?.models.find((candidate) => candidate.id === command.model || candidate.aliases?.includes(command.model!))
+      if (catalog && !entry) throw new Error(`Unknown ${provider} model "${command.model}". Available models: ${catalog.models.map((candidate) => candidate.id).join(", ")}.`)
+    }
+    if (command.effort) {
+      const entry = catalog?.models.find((candidate) => candidate.id === model || candidate.aliases?.includes(model ?? ""))
+      const allowed: readonly string[] = provider === "claude" ? CLAUDE_REASONING_OPTIONS.map((option) => option.id)
+        : provider === "codex" ? getCodexReasoningOptions(model ?? "")
+        : (entry?.efforts ?? catalog?.efforts ?? []).map((candidate) => candidate.id)
+      if (allowed.length && !allowed.includes(command.effort)) throw new Error(`Unsupported effort "${command.effort}" for ${provider}${model ? ` model ${model}` : ""}. Available efforts: ${allowed.join(", ")}.`)
+    }
   }
 
   private resolveProvider(options: SendMessageOptions, currentProvider: AgentProvider | null) {
@@ -1824,7 +1895,8 @@ export class AgentCoordinator {
     }
   }
 
-  async send(command: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean }) {
+  async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean }) {
+    const command = this.resolveSendDefaults(rawCommand)
     const requestedProvider = (command.chatId ? this.store.requireChat(command.chatId).provider : null) ?? command.provider
     if (isAddonProvider(requestedProvider)) {
       if (!this.addons) throw new Error("Install and enable the provider add-on in Settings → Add-ons.")
