@@ -1,23 +1,12 @@
 import {
   CircleAlert,
   CircleDashed,
-  File,
-  FileArchive,
-  FileAudio,
-  FileCode2,
   FileImage,
-  FileJson,
-  FileSpreadsheet,
-  FileText,
-  FileVideoCamera,
-  ReceiptText,
-  ScrollText,
   X,
-  type LucideIcon,
 } from "lucide-react"
 import type { ChatAttachment } from "../../../shared/types"
 import { cn } from "../../lib/utils"
-import { classifyAttachmentIcon, type AttachmentIconKind } from "./attachmentPreview"
+import { getFileIcon } from "../file-icons"
 import { AttachmentImage } from "./AttachmentImage"
 
 type BaseAttachmentCardProps = {
@@ -110,7 +99,7 @@ export function AttachmentFileCard({
   onRemove,
   className,
 }: BaseAttachmentCardProps) {
-  const Icon = getAttachmentIcon(classifyAttachmentIcon(attachment))
+  const Icon = getFileIcon(attachment.displayName, attachment.mimeType)
   const isUnavailable = uploadState === "uploading" || uploadState === "failed"
 
   return (
@@ -238,33 +227,6 @@ function RemoveButton({ displayName, onRemove }: { displayName: string; onRemove
       <X className="h-3.5 w-3.5" />
     </button>
   )
-}
-
-function getAttachmentIcon(kind: AttachmentIconKind): LucideIcon {
-  switch (kind) {
-    case "image":
-      return FileImage
-    case "pdf":
-      return ReceiptText
-    case "markdown":
-      return ScrollText
-    case "json":
-      return FileJson
-    case "table":
-      return FileSpreadsheet
-    case "code":
-      return FileCode2
-    case "text":
-      return FileText
-    case "archive":
-      return FileArchive
-    case "audio":
-      return FileAudio
-    case "video":
-      return FileVideoCamera
-    default:
-      return File
-  }
 }
 
 export function formatAttachmentSize(size: number): string {

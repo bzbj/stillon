@@ -24,6 +24,8 @@ import { parseLocalFileContentUrl } from "../shared/local-file-urls"
 import type { ChatAttachment } from "../shared/types"
 import { createAuthManager } from "./auth"
 import { EventStore } from "./event-store"
+import { handleProjectArtifacts } from "./project-artifacts"
+import { handleProjectTree } from "./project-tree"
 import { AgentCoordinator } from "./agent"
 import { CodexModelPolicyManager, type CodexModelDiscoveryOptions } from "./codex-model-policy-manager"
 import { AppSettingsManager } from "./app-settings"
@@ -765,6 +767,12 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           if (attachmentContentResponse) {
             return attachmentContentResponse
           }
+
+          const projectTreeResponse = await handleProjectTree(req, url, store)
+          if (projectTreeResponse) return projectTreeResponse
+
+          const projectArtifactsResponse = await handleProjectArtifacts(req, url, store)
+          if (projectArtifactsResponse) return projectArtifactsResponse
 
           const projectFilePreviewResponse = await handleProjectFilePreview(req, url, store)
           if (projectFilePreviewResponse) {

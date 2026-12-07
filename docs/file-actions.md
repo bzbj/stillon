@@ -29,3 +29,40 @@ Existing attachment cards and Markdown inline images keep their existing display
 Image path links additionally support sidebar/standalone preview. File URL and
 home paths name the StillOn host, never the visiting device. Text not converted
 into a link is outside this link-handling change.
+
+## Workspace file tree
+
+Click **Files** in a workspace conversation to browse its folder in the right
+sidebar. Expand folders to load one level at a time. The tree is read-only and
+shows up to 2,000 entries per directory. Use **Refresh files** after changing
+files outside StillOn. The panel also refreshes when opened and when the
+current agent turn ends.
+
+The tree hides files and folders whose names start with a dot on every
+platform. It also hides entries Git ignores. Git honors nested rules, local
+and global excludes, and tracked files. When Git is unavailable, the directory
+is outside a repository, or Git times out, StillOn uses the `ignore` package to
+apply the workspace's `.gitignore` files from the root to the current folder.
+This fallback cannot consult Git's index or global excludes.
+
+File clicks and menus use the loopback and Connect actions in the table above.
+The tree adds **Copy relative path** for files and folders. Use the arrow keys
+to navigate, Enter to activate a row, and Shift+F10 or the menu key for actions.
+Expansion and panel selection are saved in the local browser and in the
+authenticated Connect tab independently. Existing chat links, preview URLs and
+downloads keep their behavior. A chat link to a supported dotfile such as
+`.env` can still be previewed.
+
+The tree distinguishes **outputs** (web pages, PDF and office documents),
+**materials** (notes, tables, media, archives and other file formats), and
+**developer files** (source, configuration, agent instructions and extensionless
+files). Outputs use type-specific colors and a stronger label.
+
+The **Outputs** list above the tree shows recently modified outputs across the
+workspace. Select a row to use the same file action as in the tree, or choose
+**Show in tree** from its menu to reveal the file. The list starts with six
+entries and can show up to 50. It refreshes with the tree and remembers whether
+it is collapsed. The scan uses the same dotfile and Git ignore rules and stops
+after 1.5 seconds, 5,000 directories or 5,000 file candidates. It reports when
+the scan is incomplete. Chat links continue to use their existing preview and
+download behavior.

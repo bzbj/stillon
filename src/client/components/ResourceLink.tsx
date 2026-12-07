@@ -34,6 +34,16 @@ export async function executeResourceAction(address: string, action: LinkAction,
   setTimeout(() => URL.revokeObjectURL(object), 60_000)
 }
 
+export async function openWorkspaceFile(address: string, previewable: boolean, projectId: string | undefined, onPreview: (address: string) => void) {
+  if (previewable) {
+    if (!projectId) throw new Error("Open this file from a workspace chat.")
+    onPreview(address)
+    return
+  }
+  const capabilities = await getLinkCapabilities()
+  await executeResourceAction(address, capabilities.local ? "open_default" : "download", projectId)
+}
+
 type PreparedResource = { capabilities: LinkCapabilities; metadata: ResourceMetadata; registeredUrl?: string }
 type MenuState = { status: "loading" } | { status: "error"; error: string } | { status: "ready"; value: PreparedResource }
 

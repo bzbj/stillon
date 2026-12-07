@@ -28,6 +28,8 @@ test("invited workspace capabilities follow actual resource ownership and never 
     { type: "chat.cancel", chatId: "shared-chat", runId: "observed-run" },
     { type: "settings.writeAppSettingsPatch", patch: { workspaceCollapsed: { shared: true }, workspaceCollapseExpectedVersions: { shared: 0 } } },
   ]) expect(workspaceCommandAllowed(command as never, "shared", state, terminals)).toBe(true)
+  expect(workspaceHttpAllowed(new URL("http://localhost/api/projects/shared/tree?path=src"), "GET", "shared")).toBe(true)
+  expect(workspaceHttpAllowed(new URL("http://localhost/api/projects/private/tree"), "GET", "shared")).toBe(false)
   expect(workspaceHttpAllowed(new URL("http://localhost/api/projects/private/preview/report.html"), "GET", "shared")).toBe(false)
   expect(workspaceHttpAllowed(new URL("http://localhost/api/projects/%70rivate/files/x/content"), "GET", "shared")).toBe(false)
   expect(workspaceHttpAllowed(new URL("http://localhost/api/projects/shared/uploads"), "POST", "shared")).toBe(true)

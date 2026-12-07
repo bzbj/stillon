@@ -11,7 +11,7 @@ const PROJECT_ID = "project-1"
 
 describe("rightSidebarStore", () => {
   beforeEach(() => {
-    useRightSidebarStore.setState({ size: DEFAULT_RIGHT_SIDEBAR_SIZE, projects: {}, projectBrowser: {} })
+    useRightSidebarStore.setState({ size: DEFAULT_RIGHT_SIDEBAR_SIZE, projects: {}, projectBrowser: {}, projectFiles: {} })
   })
 
   test("defaults to a closed drawer", () => {
@@ -76,6 +76,7 @@ describe("rightSidebarStore", () => {
       size: 600,
       projects: { [PROJECT_ID]: { rightPanel: "hidden" }, "project-2": { rightPanel: "browser" } },
       projectBrowser: { "project-2": browser },
+      projectFiles: {},
     })
   })
 
@@ -83,12 +84,15 @@ describe("rightSidebarStore", () => {
     useRightSidebarStore.getState().togglePanel(PROJECT_ID, "browser")
     useRightSidebarStore.getState().setSize(440)
     useRightSidebarStore.getState().navigateBrowser(PROJECT_ID, "localhost:3000")
+    useRightSidebarStore.getState().setFileExpanded(PROJECT_ID, "src", true)
+    useRightSidebarStore.getState().setFileExpanded("other", "docs", true)
     useRightSidebarStore.getState().clearProject(PROJECT_ID)
 
     const visibility = useRightSidebarStore.getState().projects[PROJECT_ID] ?? getDefaultRightSidebarVisibilityState()
     expect(visibility.rightPanel).toBe("hidden")
     expect(useRightSidebarStore.getState().size).toBe(440)
     expect(useRightSidebarStore.getState().projectBrowser[PROJECT_ID]).toBeUndefined()
+    expect(useRightSidebarStore.getState().projectFiles).toEqual({ other: { expanded: ["docs"] } })
   })
 
   test("migration closes retired drawers and resets width to the pixel default", async () => {
@@ -116,6 +120,7 @@ describe("rightSidebarStore", () => {
         },
       },
       projectBrowser: {},
+      projectFiles: {},
     })
   })
 
@@ -136,7 +141,19 @@ describe("rightSidebarStore", () => {
         },
       },
       projectBrowser: {},
+      projectFiles: {},
     })
+  })
+
+  test("migrates v8 layouts and retains the Files panel and valid expansion paths", () => {
+    const previous = { size: 430, projects: { [PROJECT_ID]: { rightPanel: "schedules" } } }
+    expect(migrateRightSidebarStore(previous, 8)).toEqual({ ...previous, projectBrowser: {}, projectFiles: {} })
+    const restored = migrateRightSidebarStore({
+      projects: { [PROJECT_ID]: { rightPanel: "files" } },
+      projectFiles: { [PROJECT_ID]: { expanded: ["src", "src", "src/.cache", 8, null] } },
+    }, 8)
+    expect(restored.projects[PROJECT_ID]?.rightPanel).toBe("files")
+    expect(restored.projectFiles[PROJECT_ID]?.expanded).toEqual(["src"])
   })
 
   test("keeps browser state isolated per project", () => {
