@@ -87,7 +87,7 @@ export function classifyAttachmentPreview(attachment: ChatAttachment): Attachmen
   return { kind: "external", openInNewTab: true }
 }
 
-export function classifyAttachmentIcon(attachment: ChatAttachment): AttachmentIconKind {
+export function classifyAttachmentIcon(attachment: Pick<ChatAttachment, "displayName" | "mimeType">): AttachmentIconKind {
   const mimeType = attachment.mimeType.toLowerCase()
   const extension = getFileExtension(attachment.displayName)
 

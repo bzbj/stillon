@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react"
-import { ChevronDown, ChevronRight, File, Folder, FolderTree, RefreshCw, X } from "lucide-react"
+import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderTree, RefreshCw, X } from "lucide-react"
 import { PROJECT_TREE_MAX_ENTRIES, type ProjectTreeEntry, type ProjectTreeResponse } from "../../../shared/project-tree"
 import { copyTextToClipboard } from "../../lib/clipboard"
 import { useLinkCapabilities } from "../../lib/linkCapabilities"
 import { getResourceEpoch, subscribeResourceScope } from "../../lib/resourceRequests"
 import { useRightSidebarStore } from "../../stores/rightSidebarStore"
+import { getFileIcon } from "../file-icons"
 import { OpenExternalContextMenuContent, type FileAction } from "../open-external-menu"
 import { Button } from "../ui/button"
 import { ContextMenu, ContextMenuTrigger } from "../ui/context-menu"
@@ -196,6 +197,7 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
           const folder = row.entry.kind === "directory"
           const isOpen = openPaths.has(row.path)
           const Chevron = isOpen ? ChevronDown : ChevronRight
+          const Icon = folder ? (isOpen ? FolderOpen : Folder) : getFileIcon(row.entry.name)
           return <ContextMenu key={row.path}>
             <ContextMenuTrigger asChild>
               <button type="button" role="treeitem" aria-level={row.level} aria-expanded={folder ? isOpen : undefined}
@@ -207,7 +209,7 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
                 className="flex h-8 w-full items-center gap-1.5 rounded pr-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
               >
                 {folder ? <Chevron className="size-3.5 shrink-0 text-muted-foreground" /> : <span className="w-3.5 shrink-0" />}
-                {folder ? <Folder className="size-4 shrink-0" /> : <File className="size-4 shrink-0 text-muted-foreground" />}
+                <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 <span className="truncate">{row.entry.name}</span>
               </button>
             </ContextMenuTrigger>
