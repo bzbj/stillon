@@ -73,7 +73,7 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
         }
         return route.fulfill({ json: {
           path: directory, truncated: !directory, entries: directory === "src"
-            ? [file("readme.md", true)] : [folder("src"), file("report.pdf"), ...(updated ? [file("new.txt", true)] : [])],
+            ? [file("readme.md", true), file("app.ts", true)] : [folder("src"), file("report.pdf"), ...(updated ? [file("new.txt", true)] : [])],
         } })
       })
       await page.route("**/api/link-capabilities", route => route.fulfill({ json: { local, isMac: true, filePreviewProtocol: 1 } }))
@@ -94,6 +94,9 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
       await page.keyboard.press("ArrowRight")
       const readme = page.getByRole("treeitem", { name: "readme.md" })
       await readme.waitFor()
+      expect(await readme.locator("span.truncate").getAttribute("class")).toContain("text-foreground/85")
+      expect(await page.getByRole("treeitem", { name: "app.ts" }).locator("span.truncate").getAttribute("class")).toContain("text-muted-foreground")
+      expect(await page.getByRole("treeitem", { name: "report.pdf" }).locator("span.truncate").getAttribute("class")).toContain("font-medium")
       expect(await src.getAttribute("aria-expanded")).toBe("true")
       await page.keyboard.press("ArrowRight")
       expect(await readme.evaluate(node => node === document.activeElement)).toBe(true)

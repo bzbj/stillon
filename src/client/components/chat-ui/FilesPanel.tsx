@@ -5,7 +5,7 @@ import { copyTextToClipboard } from "../../lib/clipboard"
 import { useLinkCapabilities } from "../../lib/linkCapabilities"
 import { getResourceEpoch, subscribeResourceScope } from "../../lib/resourceRequests"
 import { useRightSidebarStore } from "../../stores/rightSidebarStore"
-import { getFileIcon } from "../file-icons"
+import { getTreeFileAppearance } from "../file-prominence-icons"
 import { OpenExternalContextMenuContent, type FileAction } from "../open-external-menu"
 import { Button } from "../ui/button"
 import { ContextMenu, ContextMenuTrigger } from "../ui/context-menu"
@@ -197,7 +197,8 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
           const folder = row.entry.kind === "directory"
           const isOpen = openPaths.has(row.path)
           const Chevron = isOpen ? ChevronDown : ChevronRight
-          const Icon = folder ? (isOpen ? FolderOpen : Folder) : getFileIcon(row.entry.name)
+          const appearance = folder ? undefined : getTreeFileAppearance(row.entry.name)
+          const Icon = appearance?.icon ?? (isOpen ? FolderOpen : Folder)
           return <ContextMenu key={row.path}>
             <ContextMenuTrigger asChild>
               <button type="button" role="treeitem" aria-level={row.level} aria-expanded={folder ? isOpen : undefined}
@@ -206,11 +207,11 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
                 onFocus={() => setFocusedPath(row.path)} onKeyDown={event => onTreeKey(event, row)}
                 onClick={() => activate(row)} title={row.entry.name}
                 style={{ paddingInlineStart: 8 + (row.level - 1) * 16 }}
-                className="flex h-8 w-full items-center gap-1.5 rounded pr-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                className="flex h-8 w-full items-center gap-1.5 rounded pr-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
               >
                 {folder ? <Chevron className="size-3.5 shrink-0 text-muted-foreground" /> : <span className="w-3.5 shrink-0" />}
-                <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{row.entry.name}</span>
+                <Icon aria-hidden="true" className={`size-4 shrink-0 ${appearance?.iconClass ?? "text-muted-foreground"}`} />
+                <span className={`truncate ${appearance?.labelClass ?? ""}`}>{row.entry.name}</span>
               </button>
             </ContextMenuTrigger>
             <OpenExternalContextMenuContent
