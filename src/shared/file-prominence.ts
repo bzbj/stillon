@@ -15,7 +15,7 @@ const developerExtensions = new Set([
   "mjs", "cjs", "patch", "php", "pl", "properties", "ps1", "py", "rb", "rs", "scss",
   "sh", "sql", "svelte", "swift", "toml", "ts", "tsx", "vue", "xml", "yaml", "yml", "zsh",
 ])
-const developerName = /^(?:agents\.md|claude\.md|gemini\.md|package(?:-lock)?\.json|tsconfig.*\.json)$|\.config\./i
+const developerName = /^(?:package(?:-lock)?\.json|tsconfig.*\.json)$|\.config\./i
 
 function basename(name: string) {
   return (name.split(/[\\/]/).pop() ?? "").toLowerCase()

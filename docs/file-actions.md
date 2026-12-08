@@ -55,7 +55,7 @@ downloads keep their behavior. A chat link to a supported dotfile such as
 
 The tree distinguishes **outputs** (web pages, PDF and office documents),
 **materials** (notes, tables, media, archives and other file formats), and
-**developer files** (source, configuration, agent instructions and extensionless
+**developer files** (source, configuration and extensionless
 files). Outputs use type-specific colors and a stronger label.
 
 The **Outputs** list above the tree shows recently modified outputs across the

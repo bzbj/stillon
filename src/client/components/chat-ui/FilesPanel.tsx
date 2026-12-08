@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react"
 import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderTree, RefreshCw, X } from "lucide-react"
+import { DEFAULT_ARTIFACT_LIMIT, type ProjectArtifactsResponse } from "../../../shared/project-artifacts"
 import { PROJECT_TREE_MAX_ENTRIES, type ProjectTreeEntry, type ProjectTreeResponse } from "../../../shared/project-tree"
 import { copyTextToClipboard } from "../../lib/clipboard"
 import { useLinkCapabilities } from "../../lib/linkCapabilities"
@@ -43,6 +44,10 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>(() => Object.create(null))
   const [focusedPath, setFocusedPath] = useState<string>()
   const [refreshVersion, setRefreshVersion] = useState(0)
+  const [completedRefresh, setCompletedRefresh] = useState(0)
+  const [outputs, setOutputs] = useState<ProjectArtifactsResponse>()
+  const [outputsLoading, setOutputsLoading] = useState(true)
+  const refreshing = refreshVersion !== completedRefresh
   const [revealPath, setRevealPath] = useState<string>()
   const [selectedPath, setSelectedPath] = useState<string>()
   const [actionError, setActionError] = useState<string>()
@@ -52,7 +57,7 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
   const previousRun = useRef({ running, conversationId })
   const capabilities = useLinkCapabilities()
 
-  const load = useCallback((directory: string, refresh = false) => {
+  const load = useCallback(async (directory: string, refresh = false) => {
     if (!refresh && (loaded.current.has(directory) || requests.current.has(directory))) return
     requests.current.get(directory)?.abort()
     const controller = new AbortController()
@@ -60,45 +65,77 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
     setDirectories(current => ({ ...current, [directory]: { data: Object.hasOwn(current, directory) ? current[directory]?.data : undefined } }))
 
     const query = new URLSearchParams({ path: directory })
-    void (async () => {
-      try {
-        const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/tree?${query}`, {
-          cache: "no-store", signal: controller.signal,
-        })
-        if (controller.signal.aborted) return
-        if (response.status === 404 && directory) {
-          for (const path of useRightSidebarStore.getState().projectFiles[projectId]?.expanded ?? []) {
-            if (path === directory || path.startsWith(`${directory}/`)) {
-              if (path !== directory) requests.current.get(path)?.abort()
-              loaded.current.delete(path)
-              setExpanded(projectId, path, false)
-            }
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/tree?${query}`, {
+        cache: "no-store", signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      if (response.status === 404 && directory) {
+        for (const path of useRightSidebarStore.getState().projectFiles[projectId]?.expanded ?? []) {
+          if (path === directory || path.startsWith(`${directory}/`)) {
+            if (path !== directory) requests.current.get(path)?.abort()
+            loaded.current.delete(path)
+            setExpanded(projectId, path, false)
           }
-          setDirectories(current => Object.fromEntries(Object.entries(current).filter(
-            ([path]) => path !== directory && !path.startsWith(`${directory}/`)
-          )))
-          return
         }
-        if (!response.ok) throw new Error("Couldn’t load this folder.")
-        const data = await response.json() as ProjectTreeResponse
-        if (controller.signal.aborted) return
-        loaded.current.add(directory)
-        setDirectories(current => ({ ...current, [directory]: { data } }))
-      } catch {
-        if (controller.signal.aborted) return
-        loaded.current.add(directory)
-        setDirectories(current => ({ ...current, [directory]: { error: "Couldn’t load this folder." } }))
-      } finally {
-        if (requests.current.get(directory) === controller) requests.current.delete(directory)
+        setDirectories(current => Object.fromEntries(Object.entries(current).filter(
+          ([path]) => path !== directory && !path.startsWith(`${directory}/`)
+        )))
+        return
       }
-    })()
+      if (!response.ok) throw new Error("Couldn’t load this folder.")
+      const data = await response.json() as ProjectTreeResponse
+      if (controller.signal.aborted) return
+      loaded.current.add(directory)
+      setDirectories(current => ({ ...current, [directory]: { data } }))
+    } catch {
+      if (controller.signal.aborted) return
+      loaded.current.add(directory)
+      setDirectories(current => ({ ...current, [directory]: { error: "Couldn’t load this folder." } }))
+    } finally {
+      if (requests.current.get(directory) === controller) requests.current.delete(directory)
+    }
   }, [projectId, setExpanded])
 
   const refresh = useCallback(() => {
     setRefreshVersion(value => value + 1)
-    const paths = useRightSidebarStore.getState().projectFiles[projectId]?.expanded ?? noExpanded
-    for (const directory of ["", ...paths]) load(directory, true)
-  }, [load, projectId])
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const scan = async () => {
+      try {
+        const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/artifacts?limit=${DEFAULT_ARTIFACT_LIMIT}`, {
+          cache: "no-store", signal: controller.signal,
+        })
+        if (!response.ok) return
+        const result = await response.json() as ProjectArtifactsResponse
+        if (!controller.signal.aborted) setOutputs(result)
+      } catch {
+        // The directory tree stays usable if the optional scan fails.
+      } finally {
+        if (!controller.signal.aborted) setOutputsLoading(false)
+      }
+    }
+
+    const scanning = scan()
+    if (refreshVersion > 0) {
+      const paths = useRightSidebarStore.getState().projectFiles[projectId]?.expanded ?? noExpanded
+      const loadingDirectories = Promise.all(["", ...paths].map(directory => load(directory, true)))
+      const minimumDuration = new Promise<void>(resolve => {
+        timer = setTimeout(resolve, 500)
+      })
+      void Promise.all([scanning, loadingDirectories, minimumDuration]).then(() => {
+        if (!controller.signal.aborted) setCompletedRefresh(refreshVersion)
+      })
+    }
+
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [load, projectId, refreshVersion])
 
   useEffect(() => {
     const pending = requests.current
@@ -226,11 +263,14 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
     <div className="flex h-[49px] shrink-0 items-center gap-2 border-b border-border px-3">
       <FolderTree className="size-4 shrink-0" />
       <span className="flex-1 truncate text-sm font-medium" title={projectTitle}>{projectTitle}</span>
-      <Button variant="ghost" size="icon" className="size-8" aria-label="Refresh files" title="Refresh files" onClick={refresh}><RefreshCw className="size-4" /></Button>
+      <Button variant="ghost" size="icon" className="size-8" aria-label="Refresh files" title="Refresh files"
+        disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
+        <RefreshCw className={refreshing ? "size-4 animate-spin" : "size-4"} />
+      </Button>
       <Button variant="ghost" size="icon" className="size-8" aria-label="Close files" title="Close files" onClick={onClose}><X className="size-4" /></Button>
     </div>
     {actionError && <p role="alert" className="px-3 py-2 text-xs text-destructive">{actionError}</p>}
-    <FilesOutputs projectId={projectId} projectTitle={projectTitle} refreshVersion={refreshVersion} capabilities={capabilities}
+    <FilesOutputs projectId={projectId} projectTitle={projectTitle} data={outputs} loading={refreshVersion === 0 && outputsLoading} capabilities={capabilities}
       onActivate={(item, action) => void runAction(() => onOpenFile(item.path, item.previewable, action))}
       onCopy={copyPath} onShowInTree={reveal} />
     <div role="tree" aria-label="Workspace files" className="min-h-0 flex-1 overflow-y-auto p-2">
