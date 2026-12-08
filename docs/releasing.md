@@ -69,7 +69,11 @@ met. Patch and minor releases do not advance the edition automatically.
    uploads export-viewer assets and builds all four unsigned installers/runtime
    archives. It publishes `stillon-release.json` last after all targets pass.
    State explicitly in the notes that beta installers are unsigned.
-7. Confirm the workflow passed and that the new release appears in
+7. Monitor the existing workflow run through validation, packaging and upload
+   for every target. If the watch command ends early, resume watching the same
+   run. Queued and running jobs can take several minutes between updates.
+   Inspect any failed job before retrying it.
+8. Confirm the workflow passed and that the new release appears in
    **Settings → Changelog**.
 
 ### Source-only publication
