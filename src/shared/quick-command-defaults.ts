@@ -25,6 +25,17 @@ Maintain organization and navigation
 Improve clearly agent-maintained indexes, directory maps, links, and continuation sections. Check that they lead to the actual materials and outputs and reflect validated task status. Preserve useful history, pending decisions, approvals, and pauses. Reuse existing topic records rather than creating parallel summaries. Leave substantive synthesis, cross-session memory correction, and experience extraction to Dreaming; this command establishes and maintains the structure in which that knowledge lives.
 
 Deep organization
+When someone opens a task folder, they should see the current deliverable and everything they need to use it. Keep all agent-only materials in the hidden .agent/ folder, out of the user’s everyday view. Place the latest deliverable directly in the task folder. When it replaces a previous edition, keep that edition under old_versions/YYMMDD/ with the files it needs to open.
+
+Task/
+├── Latest deliverable
+├── old_versions/
+│   └── YYMMDD/
+│       └── Previous deliverable
+└── .agent/
+
+The labels above stand for the actual deliverable filenames or collections. Create old_versions/ only when there is a previous edition to keep.
+
 When the user asks to tidy the existing files themselves, follow the work from discovery through verification. Carry out clear, reversible moves within the authorized workspace. Routine setup alone does not authorize moving human files. If a decision is needed for one item, continue organizing the independent items.
 
 1. Identify what people come here to read, edit, present or maintain. Inspect the actual materials, instructions and history, including work in existing support folders. Use the user’s intended outcome to decide what belongs in view. For a website, surface the HTML entry together with the complete site directory, preserving its relative paths. For a presentation, surface the PowerPoint deck; for a manuscript, surface the actual text in its chosen format, such as a Word document or Markdown file. For data analysis, surface the result people will use: that might be an Excel workbook for exploring the findings, a CSV of results for reuse, or an HTML report for reading. A CSV can equally be an input to another task. Keep the formats the user needs without generating extra exports. A living wiki can itself be the deliverable: its pages, navigation, attachments and citations are part of the work. Establish ownership and current status from evidence. A filename, timestamp or file type alone cannot tell you which edition was adopted or who needs a file.
