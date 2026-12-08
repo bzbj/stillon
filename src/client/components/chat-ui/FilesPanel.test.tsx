@@ -63,11 +63,13 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
       const directories: string[] = []
       let updated = false
       let showOutputs = false
+      let scanGate: Promise<void> | undefined
       const outputItems = [
         { ...file("index.html", true), path: "output/report/index.html", kind: "web" },
         ...Array.from({ length: 6 }, (_, index) => ({ ...file(`report${index}.pdf`), path: `report${index}.pdf`, kind: "pdf" })),
       ]
-      await page.route("**/api/projects/*/artifacts?*", route => {
+      await page.route("**/api/projects/*/artifacts?*", async route => {
+        await scanGate
         return route.fulfill({ json: { items: showOutputs ? outputItems : [], partial: false } })
       })
       let rootFails = true
@@ -125,9 +127,32 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
       const outputs = page.getByRole("region", { name: "Workspace outputs" })
       expect(await outputs.count()).toBe(0)
       showOutputs = true
-      await page.getByRole("button", { name: "Refresh files" }).click()
+      const refresh = page.getByRole("button", { name: "Refresh files" })
+      const busyRefresh = page.locator('button[aria-label="Refresh files"][aria-busy="true"]:disabled')
+      const spin = refresh.locator("svg.animate-spin")
+      await refresh.evaluate(button => {
+        button.addEventListener("click", () => {
+          const started = performance.now()
+          const observer = new MutationObserver(() => {
+            if (button.getAttribute("aria-busy") === "false") {
+              button.dataset.refreshDuration = String(performance.now() - started)
+              observer.disconnect()
+            }
+          })
+          observer.observe(button, { attributeFilter: ["aria-busy"] })
+        }, { once: true })
+      })
+      await refresh.click()
+      await busyRefresh.waitFor()
+      await spin.waitFor()
+      expect(await readme.isVisible()).toBe(true)
       const reportOutput = outputs.getByRole("button", { name: "report", exact: true })
       await reportOutput.waitFor()
+      await busyRefresh.waitFor({ state: "hidden" })
+      expect(await refresh.isEnabled()).toBe(true)
+      expect(await refresh.getAttribute("aria-busy")).toBe("false")
+      expect(await spin.count()).toBe(0)
+      expect(Number(await refresh.getAttribute("data-refresh-duration"))).toBeGreaterThanOrEqual(495)
       expect(await outputs.getByRole("listitem").count()).toBe(6)
       await outputs.getByRole("button", { name: "Show all (7)" }).click()
       expect(await outputs.getByRole("listitem").count()).toBe(7)
@@ -143,10 +168,17 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
       expect(await toggleOutputs.getAttribute("aria-expanded")).toBe("false")
       await readme.waitFor()
       updated = true
+      const scan = Promise.withResolvers<void>()
+      scanGate = scan.promise
       const nextScan = page.waitForResponse("**/api/projects/*/artifacts?*")
       await page.evaluate(() => (window as any).finishTurn())
       await page.getByRole("treeitem", { name: "new.txt" }).waitFor()
+      await busyRefresh.waitFor()
+      await Bun.sleep(500)
+      expect(await busyRefresh.isVisible()).toBe(true)
+      scan.resolve()
       await nextScan
+      await busyRefresh.waitFor({ state: "hidden" })
 
       const report = page.getByRole("treeitem", { name: "report.pdf" })
       if (local) {

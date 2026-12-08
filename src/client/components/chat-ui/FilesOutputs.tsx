@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent } from "react"
+import { useId, useState, type KeyboardEvent } from "react"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { DEFAULT_ARTIFACT_LIMIT, type ProjectArtifact, type ProjectArtifactsResponse } from "../../../shared/project-artifacts"
 import type { LinkCapabilities } from "../../lib/linkCapabilities"
@@ -31,40 +31,19 @@ export function openFileContextMenu(event: KeyboardEvent<HTMLButtonElement>) {
 type Props = {
   projectId: string
   projectTitle: string
-  refreshVersion: number
+  data?: ProjectArtifactsResponse
+  loading: boolean
   capabilities?: LinkCapabilities
   onActivate: (item: ProjectArtifact, action?: FileAction) => void
   onCopy: (path: string) => void
   onShowInTree: (path: string) => void
 }
 
-export function FilesOutputs({ projectId, projectTitle, refreshVersion, capabilities, onActivate, onCopy, onShowInTree }: Props) {
-  const [data, setData] = useState<ProjectArtifactsResponse>()
-  const [loading, setLoading] = useState(true)
+export function FilesOutputs({ projectId, projectTitle, data, loading, capabilities, onActivate, onCopy, onShowInTree }: Props) {
   const [all, setAll] = useState(false)
   const collapsed = useRightSidebarStore(state => state.projectFiles[projectId]?.outputsCollapsed ?? false)
   const setCollapsed = useRightSidebarStore(state => state.setOutputsCollapsed)
   const listId = useId()
-
-  useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
-    void (async () => {
-      try {
-        const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/artifacts?limit=${DEFAULT_ARTIFACT_LIMIT}`, {
-          cache: "no-store", signal: controller.signal,
-        })
-        if (!response.ok) return
-        const result = await response.json() as ProjectArtifactsResponse
-        if (!controller.signal.aborted) setData(result)
-      } catch {
-        // The directory tree stays usable if the optional scan fails.
-      } finally {
-        if (!controller.signal.aborted) setLoading(false)
-      }
-    })()
-    return () => controller.abort()
-  }, [projectId, refreshVersion])
 
   if (!data?.items.length && !data?.partial) {
     if (!loading) return null
