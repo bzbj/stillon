@@ -2,6 +2,8 @@
 
 Thanks for helping improve StillOn.
 
+Before proposing a feature, use the [product philosophy](docs/product-philosophy.md) to review its startup cost and how a person or another agent will take over the work.
+
 ## Development
 
 Install Bun 1.3.14 or newer, then run:

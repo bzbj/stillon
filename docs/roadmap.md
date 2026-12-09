@@ -9,6 +9,8 @@ change as the project learns from real installations. An edition advances only
 after an explicit project decision; patch and minor releases do not advance it
 automatically.
 
+The [product philosophy](product-philosophy.md) guides feature selection across editions: keep the WebUI fast to open and the workspace easy to hand over.
+
 ## Why working dogs
 
 StillOn is a personal agent outpost that remains with a computer while its owner
