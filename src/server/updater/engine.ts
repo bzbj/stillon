@@ -354,7 +354,7 @@ export async function probeRuntime(deployment: UpdateDeployment, runtime: string
   }
 }
 
-export async function enqueueUpdate(deployment: UpdateDeployment, target: string, prepareOnly = false, idleWaitSeconds?: number) {
+export async function enqueueUpdate(deployment: UpdateDeployment, target: string, prepareOnly = false, idleWaitSeconds?: number, requirePrepared = false) {
   if (await desktopTransitionPending(deployment.root)) throw new Error("Wait for the desktop migration or recovery to finish.")
   const tag = releaseTag(target)
   if (prepareOnly && idleWaitSeconds !== undefined) throw new Error("A prepare-only request cannot wait for idle.")
@@ -371,7 +371,11 @@ export async function enqueueUpdate(deployment: UpdateDeployment, target: string
   const handle = await open(request, "wx", 0o600)
   try {
     const stateFile = path.join(deployment.root, "state.json")
-    if (await exists(stateFile) && !FINISHED_PHASES.has((await json<UpdateState>(stateFile)).phase)) throw new Error("An update or recovery is already pending.")
+    const previous = await exists(stateFile) ? await json<UpdateState>(stateFile) : null
+    if (previous && !FINISHED_PHASES.has(previous.phase)) throw new Error("An update or recovery is already pending.")
+    if (requirePrepared && !(previous?.phase === "prepared" && previous.prepareOnly && previous.targetTag === tag)) {
+      throw new Error("Prepare this release before installing it.")
+    }
     const control = await json<UpdateControl>(path.join(deployment.root, "control.json"))
     const id = randomUUID()
     const state: UpdateState = { id, targetTag: tag, prepareOnly, oldRuntime: control.runtime,

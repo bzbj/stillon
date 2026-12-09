@@ -1,3 +1,4 @@
+import type { ManagedUpdateStatus } from "../../shared/protocol"
 import { STILLON_UPDATE_PROMPT } from "../../shared/update-instructions"
 import { SessionStatisticsSetting } from "./SessionStatisticsSetting"
 import { isAddonProvider, normalizeAddonPreference } from "../../shared/types"
@@ -384,13 +385,88 @@ function SourceUpgradePrompt({ release }: { release: GithubRelease }) {
   </section>
 }
 
+function AboutUpdate({ socket, releases, release, currentVersion }: {
+  socket: StillOnState["socket"]
+  releases: GithubRelease[]
+  release: GithubRelease
+  currentVersion: string
+}) {
+  const [status, setStatus] = useState<ManagedUpdateStatus>()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  const [refresh, setRefresh] = useState(0)
+  const [readError, setReadError] = useState(false)
+  const local = canOpenTranscriptFilesOnHost(window.location.hostname)
+  useEffect(() => {
+    if (pending) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function read() {
+      try {
+        const next = await socket.command<ManagedUpdateStatus>({ type: "settings.readManagedUpdateStatus" })
+        if (active) {
+          setReadError(false)
+          setStatus(next)
+          if (next.enabled && next.deferredInstall) timer = setTimeout(read, next.busy ? 1000 : 5000)
+        }
+      } catch {
+        if (active) {
+          setReadError(true)
+          timer = setTimeout(read, 3000)
+        }
+      }
+    }
+    void read()
+    return () => { active = false; clearTimeout(timer) }
+  }, [socket, pending, refresh])
+  if (readError) return <p role="status">Reconnecting to the updater…</p>
+  if (!status) return <p role="status">Checking update status…</p>
+  if (!status.enabled || !status.deferredInstall) return <SourceUpgradePrompt release={release} />
+  const candidate = status.channel === "package"
+    ? getAvailablePackageRelease(releases, currentVersion, status.platform!, status.architecture!)
+    : release
+  if (!candidate && !status.busy) return null
+  const tag = status.busy ? status.targetTag : candidate?.tag_name
+  const prepared = status.phase === "prepared" && status.prepareOnly && status.targetTag === tag
+  const busy = pending || !!status.busy
+  const percent = status.downloadPercent
+  const label = pending ? "Submitting…" : status.busy
+    ? status.phase === "waiting-for-idle" ? "Waiting for idle…" : status.prepareOnly
+      ? percent === undefined ? "Preparing…" : percent === 100 ? "Verifying…" : `Downloading ${percent}%`
+      : "Updating…"
+    : prepared ? "Update" : "Download update"
+  async function submit() {
+    if (busy || !tag) return
+    setPending(true)
+    setError("")
+    try {
+      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.requestManagedUpdate", targetTag: tag, prepareOnly: !prepared }))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not submit update.")
+    } finally {
+      setPending(false)
+      setRefresh(n => n + 1)
+    }
+  }
+  return <section className="space-y-3 rounded-xl border border-logo/30 bg-logo/5 px-5 py-4">
+    <div className="text-sm font-medium">Upgrade available: {tag}</div>
+    {!local && !busy ? <p>Open About on this computer to {prepared ? "install" : "download"} the update.</p> : <Button size="sm" disabled={busy || !local} onClick={submit} className="relative overflow-hidden">
+      {busy && <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 bg-current opacity-20", percent === undefined && "w-full motion-safe:animate-pulse")} style={percent === undefined ? undefined : { width: percent + "%" }} />}
+      <span className="relative" aria-live="polite">{label}</span>
+    </Button>}
+    {(error || status.message) && <p role="alert">{error || status.message}</p>}
+  </section>
+}
+
 export function ChangelogSection({
+  socket,
   status,
   releases,
   error,
   onRetry,
   currentVersion,
 }: {
+  socket?: StillOnState["socket"]
   status: ChangelogStatus
   releases: GithubRelease[]
   error: string | null
@@ -528,7 +604,7 @@ export function ChangelogSection({
         </div>
       ) : null}
 
-      {availableSourceRelease ? <SourceUpgradePrompt key={availableSourceRelease.id} release={availableSourceRelease} /> : null}
+      {availableSourceRelease && socket ? <AboutUpdate socket={socket} releases={releases} release={availableSourceRelease} currentVersion={currentVersion} /> : availableSourceRelease ? <SourceUpgradePrompt key={availableSourceRelease.id} release={availableSourceRelease} /> : null}
 
       {status === "success" && releases.length > 0 ? (
         <>{renderRelease(releases[0], 0)}{releases.length > 1 && <details><summary className="cursor-pointer py-4 text-sm">Previous releases</summary><div className="space-y-4">{releases.slice(1).map((release, index) => renderRelease(release, index + 1))}</div></details>}</>
@@ -2749,6 +2825,7 @@ function OwnerSettingsPage() {
                     </div>
                     <h2 className="py-5 text-base font-semibold">Release notes</h2>
                   <ChangelogSection
+                    socket={state.socket}
                     status={changelogStatus}
                     releases={releases}
                     error={changelogError}

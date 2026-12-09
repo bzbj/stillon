@@ -5,6 +5,7 @@ import path from "node:path"
 import { chromium, type Page } from "playwright"
 import { createConnectFixture, eventually } from "./connect-fixture"
 import { startStillOnServer } from "../src/server/server"
+import type { ManagedUpdateStatus } from "../src/shared/protocol"
 import { STILLON_UPDATE_PROMPT } from "../src/shared/update-instructions"
 
 // Synthetic CLIs, accounts and temporary data only; no real authentication or installers.
@@ -42,8 +43,19 @@ for (const provider of ["codex", "claude"]) {
 process.env.CODEX_EXECUTABLE = clis.codex
 process.env.CLAUDE_EXECUTABLE = clis.claude
 const localOnly = process.argv.includes("--local-only")
-const managed = localOnly ? null : await createConnectFixture(1)
-const server = managed?.hosts[0] ?? await startStillOnServer({ port: 0, strictPort: true, dataDir: path.join(root, "data"), discoveryHome: root })
+let update: ManagedUpdateStatus = { enabled: false }
+const requests: boolean[] = []
+const managedUpdate = {
+  read: async () => update,
+  request: async (targetTag: string, prepareOnly = false) => {
+    requests.push(prepareOnly)
+    update = { ...update, targetTag, prepareOnly, busy: true,
+      phase: prepareOnly ? "preparing" : "waiting-for-idle", downloadPercent: prepareOnly ? 42 : undefined }
+    return update
+  },
+}
+const managed = localOnly ? null : await createConnectFixture(1, async () => ({ managedUpdate }))
+const server = managed?.hosts[0] ?? await startStillOnServer({ managedUpdate, port: 0, strictPort: true, dataDir: path.join(root, "data"), discoveryHome: root })
 const origin = `http://127.0.0.1:${server.port}`
 const entries: { name: string; origin: string; cookie?: string }[] = [{ name: "local", origin }]
 const cookies = (r: Response) => r.headers.getSetCookie().map(c => c.split(";")[0]).join("; ")
@@ -206,6 +218,22 @@ try {
     await p.screenshot({ path: path.join(output, entries[i]!.name + ".png"), fullPage: true })
     checks.push(entries[i]!.name + ": original controls, navigation, onboarding, provider tabs, upgrade prompt, collapsed notes and saves")
   }
+  update = { enabled: true, deferredInstall: true, channel: "source" }
+  const localPage = pages[0]!
+  await settings(localPage, 0, "about")
+  await localPage.getByRole("button", { name: "Download update", exact: true }).click()
+  assert(await localPage.getByRole("button", { name: "Downloading 42%" }).isDisabled())
+  if (pages[1]) {
+    await settings(pages[1], 1, "about")
+    await pages[1].getByRole("button", { name: "Downloading 42%" }).waitFor()
+  }
+  update = { ...update, busy: false, phase: "prepared", downloadPercent: undefined }
+  await localPage.reload()
+  if (pages[1]) await pages[1].getByText("Open About on this computer to install the update.").waitFor()
+  await localPage.getByRole("button", { name: "Update", exact: true }).click()
+  await localPage.getByRole("button", { name: "Waiting for idle…" }).waitFor()
+  assert.deepEqual(requests, [true, false])
+  checks.push("Managed update: download, progress, reload, verified install and idle handoff")
   if (pages.length > 1) {
     await settings(pages[0]!, 0, "about")
     assert.equal(await pages[0]!.locator("#machine-name").inputValue(), "Fixture connect")

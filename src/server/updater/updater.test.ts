@@ -267,6 +267,14 @@ describe("durable update and recovery", () => {
     expect(pauses).toBe(2)
     expect(f.calls).toEqual(["prepare", "pause", "pause", "new", "verify"])
   })
+  test("About installs only the exact prepared release under the exclusive request lock", async () => {
+    const f = await fixture()
+    await atomicJson(path.join(f.root, "state.json"), { ...f.state, phase: "prepared", prepareOnly: true })
+    await expect(enqueueUpdate(f.config, "v0.2.17", false, 43_200, true)).rejects.toThrow("Prepare this release")
+    const request = await enqueueUpdate(f.config, f.state.targetTag, false, 43_200, true)
+    expect(request.idleWaitSeconds).toBe(43_200)
+    expect(request.prepareOnly).toBe(false)
+  })
   test("deferred options are validated before a request is written", async () => {
     const f = await fixture()
     await expect(enqueueUpdate(f.config, "v0.2.17", true, 300)).rejects.toThrow("prepare-only")

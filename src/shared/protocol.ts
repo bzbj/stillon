@@ -73,6 +73,8 @@ export interface SourceUpgradePromptResult {
 }
 
 export interface ManagedUpdateStatus {
+  deferredInstall?: boolean
+  downloadPercent?: number
   enabled: boolean
   channel?: "source" | "package"
   platform?: "darwin" | "win32"

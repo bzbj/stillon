@@ -71,10 +71,15 @@ reinstall either of these supervisors.
 
 ## Upgrade
 
-Settings → About checks releases and offers a short, copyable coding-agent
-prompt when a newer stable release exists. The prompt asks the agent to preserve
-customizations and data and to run `update request <tag> --wait-idle 12h`
-directly. That command only queues the transaction and wakes the registered
+Settings → About offers **Download update** on a managed computer whose pinned
+controller supports deferred installation. The same button shows preparation
+progress, then enables **Update** once the chosen release has been verified.
+Package controllers that report downloaded bytes show a percentage. Reloading
+About reads the independent worker’s state again. Connect shows progress and
+directs the owner to the computer for the two local actions. Custom installations
+and older controllers retain the copyable upgrade instructions.
+
+**Update** submits the equivalent of `update request <tag> --wait-idle 12h`. That command only queues the transaction and wakes the registered
 native updater, which already survives StillOn and agent exit, so the agent must
 not create another scheduled task or background process. The request prepares
 and verifies the candidate itself; `--prepare-only` is an optional separate dry
