@@ -7,8 +7,15 @@ back to work while the Codex desktop app would still be starting. Make the
 local WebUI easy to reach directly. Aim for that same experience when someone
 opens their workspace through Connect in a phone or desktop browser.
 
-Measure the time from opening the workspace URL to being able to read the
-current conversation and type a reply. A painted shell or a spinner still
+With the host service already running, start the clock at browser navigation
+and mark the first frame showing a real workspace name. Aim for about 100 ms
+locally. For an already signed-in Connect user on a good network, the first
+target is 1,500 ms or less. The longer-term goal is under 1,000 ms. Record
+network type and round-trip latency alongside repeated measurements so a
+change in network conditions is visible in the comparison.
+
+When opening a conversation, also measure when the user can read it and type
+a reply. A painted shell or a spinner still
 leaves the user waiting. For changes on the opening path, compare cold and
 repeat visits before and after, locally on modest hardware and remotely on a
 phone over a recorded network connection with an existing login. Record the
