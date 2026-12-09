@@ -16,6 +16,7 @@ const LEGACY_PROMPTS: Readonly<Record<string, readonly string[]>> = {
   "prepare-handoff": ["5afc86b8522c616a1a48541ef64c545222d60662221399ebcb85216caf304199"],
   "dreaming": ["03643a33949b570590f2abb3ab07cd0ba2b8c13fa2bfb97cc979a789af27aa95"],
   "organize-workspace": [
+    "218bb252c7a78e95d77c7bacc12832d84b9c14511daab4c2e243ca219dbe32bb",
     "fad8d0fcfcd713361e1c57110f21624dd701422f2aa4afd25d56d3852371c144",
     "6353892c49dc20a48a4b2be9b127069d76b93d8ec05d017d65486344521a00ec",
     "956c9110da2b7ebec48bfd9b8eb6d75bab79db46e69388dc188116d14a5218b4",
