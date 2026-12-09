@@ -8,7 +8,7 @@ import { prepareRuntimeTransport } from "../connect/transport"
 
 const RELEASE_BASE = "https://github.com/bzbj/stillon/releases/download"
 
-export async function download(url: string, limit: number, fetcher = fetch): Promise<Uint8Array> {
+export async function download(url: string, limit: number, fetcher = fetch, progress?: (bytes: number) => Promise<void>): Promise<Uint8Array> {
   const response = await fetcher(url, { signal: AbortSignal.timeout(300_000), headers: { Accept: "application/octet-stream" } })
   if (!response.ok || !response.body) throw new Error(`Package download failed (HTTP ${response.status}). Retry when the release assets are available.`)
   const announced = Number(response.headers.get("content-length"))
@@ -23,6 +23,7 @@ export async function download(url: string, limit: number, fetcher = fetch): Pro
       total += value.byteLength
       if (total > limit) throw new Error("Package download is too large")
       chunks.push(value)
+      await progress?.(total)
     }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
   return new Uint8Array(Buffer.concat(chunks, total))
@@ -64,7 +65,13 @@ export async function preparePackage(deployment: UpdateDeployment, state: Update
     const base = `${RELEASE_BASE}/${releaseTag(state.targetTag)}`
     const metadata = JSON.parse(new TextDecoder().decode(await effects.download(`${base}/${RELEASE_FILE}`, 1024 * 1024)))
     const artifact = selectArtifact(metadata, state.targetTag, expected)
-    const bytes = await effects.download(`${base}/${artifact.name}`, Math.min(artifact.size, MAX_ARCHIVE_BYTES))
+    let lastReport = 0
+    const report = async (received: number) => {
+      if (Date.now() - lastReport < 500 && received !== artifact.size) return
+      lastReport = Date.now()
+      await atomicJson(path.join(transaction, "download.json"), { percent: Math.floor(received * 100 / artifact.size) })
+    }
+    const bytes = await effects.download(`${base}/${artifact.name}`, Math.min(artifact.size, MAX_ARCHIVE_BYTES), fetch, report)
     if (bytes.byteLength !== artifact.size || sha256(bytes) !== artifact.sha256) throw new Error("Downloaded runtime checksum mismatch")
     const bundle = await unpackBundle(bytes, state.newRuntime, { ...expected, tag: state.targetTag })
     if (bundle.buildId !== artifact.buildId) throw new Error("Downloaded runtime build identity mismatch")

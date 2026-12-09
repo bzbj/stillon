@@ -1,6 +1,6 @@
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import type { startStillOnServer } from "../src/server/server"
+import type { startStillOnServer, StartStillOnServerOptions } from "../src/server/server"
 
 /** Public test contract; the hosted implementation is supplied by its owner. */
 export interface ConnectTestFixture {
@@ -19,10 +19,10 @@ export async function eventually<T>(read: () => Promise<T>, accept: (value: T) =
 }
 
 /** Explicit CLI injection keeps public builds independent of private access. */
-export async function createConnectFixture(count = 2): Promise<ConnectTestFixture> {
+export async function createConnectFixture(count = 2, hostOptions?: () => Promise<Pick<StartStillOnServerOptions, "managedUpdate">>): Promise<ConnectTestFixture> {
   const source = process.argv.find(value => value.startsWith("--connect-fixture-module="))?.slice("--connect-fixture-module=".length)
   if (!source) throw new Error("Managed integration needs an explicit --connect-fixture-module; use --local-only for public checks")
   const module = await import(pathToFileURL(path.resolve(source)).href)
   if (typeof module.createConnectFixture !== "function") throw new Error("Invalid managed test fixture module")
-  return module.createConnectFixture(count)
+  return module.createConnectFixture(count, undefined, hostOptions)
 }
