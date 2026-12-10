@@ -32,3 +32,9 @@ Connect 提供稳定的主机 endpoint。地址标识目标，服务端以调用
 - 下一轮先验证一条任务在并发消息、断线重连、撤销授权时仍能正确取回结果。在关闭实验映射的环境中分别覆盖本机入口和 Connect 入口，验证授权后新建的 workspace 自动可见可用、撤销整机授权后全部入口停止接受该调用方请求，同时验证未授权来源无法提交或读取其他来源的任务。
 - 再以两个测试目录验证首次同步、只改一个素材、目标已有人工草稿和中断重试。通过后把实测步骤整理为可安装的推荐 Skill。
 - 采用条件：该流程应减少人工搬文件和复述上下文，同时使人能检查产物、理解工作进展。使用现有 agent 和传输工具，保持默认安装与启动轻量。
+
+## 开发试用入口
+
+试用版在 Connect 的 Agent access 页面按主机签发和撤销授权。将一次性显示的 token 和同一 Connect 实例的 endpoint（以 /api/agent/v1 结尾）保存为本机私有 JSON 配置。使用 [stillon-delegate Skill](../skills/stillon-delegate/SKILL.md) 或其 Python 客户端。list 只返回 id 和 title；submit 要求稳定的请求 UUID，get 按 taskId 读取本次执行。任务的文件保存在目标 workspace。输入请求由用户在目标对话中处理。服务端保留委托所需的路由标识和进度，源材料及回复正文从设备读取。
+
+隔离试用可使用私有 Connect 仓库的 scripts/preview-host-delegation.ts --serve。该脚本使用本机测试账户、独立的工作目录和回环网络中的真实 Connect 通道；退出后清理测试目录。线上使用需要单独部署提供主机授权端点的 Connect 版本。
