@@ -9,7 +9,7 @@ change as the project learns from real installations. An edition advances only
 after an explicit project decision; patch and minor releases do not advance it
 automatically.
 
-The [product philosophy](product-philosophy.md) guides feature selection across editions: keep the WebUI fast to open and the workspace easy to hand over.
+Revisit all three [product principles](product-philosophy.md) whenever the roadmap changes. Every feature should advance the principles and remain compatible with all three. Each addition puts pressure on StillOn’s lightweight design. Include it only when the gains for the workspace as a lasting home for task-specific knowledge and for people working with agents on documents are substantial enough to justify the added complexity. Leave work that belongs to coding agents to those agents.
 
 ## Why working dogs
 

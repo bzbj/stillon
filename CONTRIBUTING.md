@@ -2,7 +2,7 @@
 
 Thanks for helping improve StillOn.
 
-Before proposing a feature, use the [product philosophy](docs/product-philosophy.md) to review its startup cost and how a person or another agent will take over the work.
+Use all three [product principles](docs/product-philosophy.md) when designing a feature. Explain the trade-off for additions using the [roadmap guidance](docs/roadmap.md).
 
 ## Development
 
