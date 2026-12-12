@@ -1,6 +1,9 @@
 # Personal appearance
 
-Open **Settings → Appearance** to choose a palette, color mode and custom colors.
+Open **Settings → Appearance** to choose Light, Dark or System and a separate accent color.
+StillOn (default), Celadon, Clay, Iris and Moss each have light and dark variants.
+Selecting a preset clears the custom accent and keeps backgrounds and wallpaper.
+Older skins map Ocean to Celadon, Forest to Moss, Violet to Iris and Sand to Clay.
 You can also set typography, corners, list density, panel style, sidebar and
 conversation widths, and a local background image. Text colors adjust for the
 selected background and accent.
@@ -8,7 +11,7 @@ selected background and accent.
 Background images cover the conversation sidebar, new conversation page, Settings
 and chat area. Workspace cards keep a clear reading surface over that background.
 Solid uses flat bordered panels; Soft places raised workspace cards on a tinted
-panel; Glass uses translucent, frosted panels and a gentle background tint.
+panel; Glass uses translucent, frosted panels over a stable background.
 
 ![Workspace cards and their conversations in Soft](images/workspace-sidebar.png)
 
@@ -67,8 +70,8 @@ without changing the applied appearance. Invalid packages do not alter settings.
   "name": "Quiet Forest",
   "appearance": {
     "schemaVersion": 1,
-    "palette": "forest",
-    "accent": "#287954",
+    "palette": "moss",
+    "accent": null,
     "lightBackground": null,
     "darkBackground": null,
     "font": "system",
@@ -92,7 +95,7 @@ bounded before parsing; image signatures/dimensions and declared MIME are checke
 
 | Preference | Values / bounds |
 | --- | --- |
-| `palette` | `default`, `ocean`, `forest`, `violet`, `sand` |
+| `palette` | `default`, `celadon`, `clay`, `iris`, `moss` |
 | `accent`, `lightBackground`, `darkBackground` | `#rrggbb` or `null` to use palette |
 | `font` | `body`, `system`, `mono` |
 | `fontSize`, `cornerRadius` | 13–18 px, 4–20 px |

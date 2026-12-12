@@ -45,7 +45,7 @@ export function AppearanceSettingsPanel({ settings, onSave, children }: {
   const confirmedKey = JSON.stringify([confirmed, settings?.theme])
   const dirty = JSON.stringify([draft, mode]) !== confirmedKey
   const previewMode = mode === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode
-  const swatch = paletteSwatch(draft.palette)
+  const swatch = paletteSwatch(draft.palette, previewMode)
   const variables = appearanceVariables({ ...draft, lightBackground: draft.lightBackground ?? swatch[1], darkBackground: draft.darkBackground ?? swatch[2] }, previewMode)
 
   useEffect(() => {
@@ -113,7 +113,7 @@ export function AppearanceSettingsPanel({ settings, onSave, children }: {
     </div> : null}
     <div className="overflow-hidden rounded-2xl border border-border bg-card">
       <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4"><div><h2 className="text-sm font-semibold">Your workspace</h2><p className="mt-1 text-xs text-muted-foreground">A preview of your theme and layout</p></div><span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">{dirty ? "Unsaved changes" : "Applied"}</span></div>
-      <div aria-label="Skin preview" style={{ ...variables, backgroundColor: "hsl(var(--background))", backgroundImage: "var(--stillon-material-backdrop)", color: "hsl(var(--foreground))", fontFamily: "var(--stillon-font)", position: "relative" } as CSSProperties}>
+      <div aria-label="Skin preview" data-preview-surface={draft.surface} style={{ ...variables, backgroundColor: "hsl(var(--background))", color: "hsl(var(--foreground))", fontFamily: "var(--stillon-font)", position: "relative" } as CSSProperties}>
         {draft.backgroundAsset && !safeMode ? <img src={`/api/appearance/assets/${draft.backgroundAsset}`} alt="" onError={() => setError("The background could not be displayed. Choose another image or remove it.")} className="pointer-events-none absolute inset-0 h-full w-full object-cover" style={{ opacity: draft.backgroundOpacity }} /> : null}
         <div className="relative flex min-h-44 gap-3 p-4 sm:min-h-52">
           <div className="flex w-[34%] shrink-0 flex-col gap-2 border border-border p-2" style={{ background: "var(--stillon-sidebar-surface, var(--stillon-surface))", borderRadius: "calc(var(--radius) + 4px)", boxShadow: "var(--stillon-surface-shadow)", backdropFilter: draft.surface === "glass" ? "blur(24px) saturate(1.3)" : undefined }}><span className="text-xs font-semibold">StillOn</span><div className="mt-2 rounded-lg border border-border p-2" style={{ background: "var(--stillon-workspace-surface)", boxShadow: "var(--stillon-workspace-shadow)" }}><WorkspaceAvatar workspaceId="appearance-preview" className="mb-1 size-7" /><span className="block truncate text-[10px] font-semibold">My workspace</span><div className="mt-2 rounded border border-primary/20 bg-primary/5 p-1 text-[9px]">New conversation</div><div className="ml-2 mt-2 space-y-2 border-l border-border pl-2"><div className="h-1.5 rounded bg-muted-foreground/25" /><div className="h-1.5 w-3/4 rounded bg-muted-foreground/20" /></div></div></div>
@@ -126,13 +126,21 @@ export function AppearanceSettingsPanel({ settings, onSave, children }: {
       <section className="rounded-2xl border border-border p-5">
         <h2 className="text-sm font-semibold">Theme</h2>
         <Field title="Color mode"><Choices label="Color mode" value={mode} options={[["light", "Light"], ["dark", "Dark"], ["system", "System"]]} onChange={setMode} /></Field>
-        <div role="group" aria-label="Theme palette" className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 132px), 1fr))" }}>
-          {APPEARANCE_PALETTES.map((id) => { const [accent, background] = paletteSwatch(id); return <button type="button" key={id} aria-pressed={draft.palette === id} onClick={() => patch({ palette: id, accent: null, lightBackground: null, darkBackground: null, skinName: null })} className={cn("relative rounded-xl border p-3 text-left", draft.palette === id ? "border-primary ring-1 ring-primary" : "border-border hover:bg-muted/30")}>
-            <div className="mb-3 flex gap-1.5"><span className="size-5 rounded-full border border-black/10" style={{ background: accent }} /><span className="size-5 rounded-full border border-black/10" style={{ background }} /><span className="size-5 rounded-full border border-black/10" style={{ background: paletteSwatch(id)[2] }} /></div><span className="text-xs font-medium">{PALETTE_LABELS[id]}</span>{draft.palette === id ? <Check className="absolute bottom-3 right-2 size-3" /> : null}
-          </button> })}
+        <h3 className="mb-2 text-sm font-medium">Accent color</h3>
+        <div role="group" aria-label="Accent color" className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 118px), 1fr))" }}>
+          {APPEARANCE_PALETTES.map((id) => {
+            const selected = draft.palette === id && !draft.accent
+            return <button type="button" key={id} aria-pressed={selected}
+              onClick={() => patch({ palette: id, accent: null, skinName: null })}
+              className={cn("flex items-center gap-2 rounded-xl border p-3 text-xs font-medium motion-safe:transition-colors", selected ? "border-primary ring-1 ring-primary" : "border-border hover:bg-muted/30")}>
+              <span className="size-5 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: paletteSwatch(id, previewMode)[0] }} />
+              {PALETTE_LABELS[id]}
+              {selected ? <Check className="ml-auto size-3" /> : null}
+            </button>
+          })}
         </div>
         <div className="mt-4 grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))" }}>
-          <ColorField label="Accent color" value={draft.accent} fallback={swatch[0]} onChange={(accent) => patch({ accent })} />
+          <ColorField label="Custom accent" value={draft.accent} fallback={swatch[0]} onChange={(accent) => patch({ accent })} />
           <ColorField label="Light background" value={draft.lightBackground} fallback={swatch[1]} onChange={(lightBackground) => patch({ lightBackground })} />
           <ColorField label="Dark background" value={draft.darkBackground} fallback={swatch[2]} onChange={(darkBackground) => patch({ darkBackground })} />
         </div>
