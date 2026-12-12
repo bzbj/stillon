@@ -108,6 +108,7 @@ matching Origin (scheme, host and port). Use URL-encoded query parameters.
 | --- | --- |
 | GET /workspaces | Array of workspace IDs and titles |
 | POST /tasks | Submit workspaceId, requestId (UUID), text and optional provider (codex or claude) and continueTaskId (UUID). Returns 202 and taskId |
+| GET /tasks?workspaceId=ID | Recover active threads under this grant. Optional limit (1–10, default 5) and before (previous nextCursor) |
 | GET /tasks/{taskId} | state, conversationUrl and terminal text when available |
 | GET /files?workspaceId=ID&path=DIR | One directory of entries with truncated flag. Omit path for root |
 | GET /files?workspaceId=ID&view=outputs | Recent output items and partial flag |
@@ -126,3 +127,28 @@ to identify the intended deliverable. Recent outputs can belong to other tasks.
 A fileRef identifies a current path, expires after 15 minutes or server restart,
 and requires authorization again on download. Refresh the listing after expiry.
 Verify attachment headers and transfer completion before keeping a download.
+
+## Recover and continue an external task
+
+Use the **same endpoint, grant and workspace** as the original submission.
+For loopback, run these commands from the sample client directory.
+
+```sh
+python3 scripts/client.py --local history WORKSPACE_ID --limit 5
+python3 scripts/client.py --local history WORKSPACE_ID --before NEXT_CURSOR
+python3 scripts/client.py --local submit WORKSPACE_ID "Revise the report" --request-id NEW_UUID --continue-task-id TASK_ID
+```
+
+The history response contains `items` and `nextCursor`. Each item gives the stable
+`threadId`, latest accepted `taskId`, `state`, `turns` (accepted tasks under this
+grant) and `conversationUrl`. The link still requires browser access. Use
+`taskId` for status and continuation. The thread ID alone grants no access.
+History omits prompts, message text, files and other grants. A shared local
+token represents one caller even when multiple programs use it.
+
+The newest task reservation in each conversation determines order. Archived
+or deleted conversations are skipped, so a page may be empty. Follow
+`nextCursor` until null. A well-formed unknown or out-of-scope cursor returns
+an empty page. Refresh from the first page for concurrent changes.
+An older endpoint may return 404. Never treat an unsupported query or
+unavailable target as permission to submit a new task.

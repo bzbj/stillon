@@ -1,8 +1,7 @@
 # StillOn capabilities and permissions
 
-Baseline for 0.8.4 planning, reviewed against 0.8.3 and the corresponding
-Connect service. This describes the shipped interfaces. The proposal at the end
-has no effect on current grants.
+0.8.4 development baseline. HTTP task recovery and the Python helper options
+require the updated endpoint and client. The other entries describe 0.8.3.
 
 ## Choose an entry
 
@@ -21,7 +20,7 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | Discover workspaces | Local workspace list or Connect computer and share selection | list_workspaces, local by default or connected | GET /workspaces on the granted computer | list_workspaces for account access, get_workspace_binding for a workspace |
 | Start work | Send in a new chat, delegate via agent | submit_task, newConversation for independent work | POST /tasks starts fresh by default | create_conversation then send_message |
 | Continue work | Open the target chat or ask the source agent | Automatic per source and destination, or continueTaskId | POST /tasks with continueTaskId under the same grant | send_message with chat ID |
-| Recover delegated threads | Source chat header with links and turn counts | list_delegations for this source chat | — | — |
+| Recover delegated threads | Source chat header with links and turn counts | list_delegations for this source chat | GET /tasks for the current grant and workspace | — |
 | List active conversations and read messages | Sidebar and chat | — | — | list_conversations and read_messages |
 | Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} | Conversation messages and events only |
 | Stop work | Cancel in the target chat | — | — | — |
@@ -69,18 +68,14 @@ the entry has no dedicated operation. Browser columns assume owner access.
 4. Resolve the reported file under current permissions and verify the expected
    SHA-256. A recent output can belong to a different task.
 
-## Recommended next changes for 0.8.4
+## Recovery checks
 
-1. **Recover an HTTP client's own work.** Define a paginated, grant-scoped
-   task history for one workspace. Return a stable thread reference, latest
-   task ID, state and permitted link. Exclude prompts, other callers' tasks
-   and unrelated chat history. Recheck authorization on each page and on
-   continuation. Keep browser and built-in lists scoped to the source chat.
-2. **Expose existing continuation consistently.** The sample Python helper
-   currently omits continueTaskId. Add an explicit option and examples.
-   Keep fresh submissions as the HTTP default because callers may have no
-   source chat. Preserve existing clients and use the current listener.
-3. **Prove parity before expanding scope.** Submit two revisions, replay a
+The [HTTP history operation](agent-api.md#recover-and-continue-an-external-task)
+uses the existing listener. The Python client can recover prior tasks and
+continue one explicitly. HTTP submissions still default to independent work.
+Browser and built-in lists stay scoped to their source chat.
+
+**Prove parity before expanding scope.** Submit two revisions, replay a
    lost response, reload and retrieve both results. Verify a single chat,
    distinct task IDs, one file with the expected hash and no duplicate turn.
    Repeat locally with Connect unavailable and through authenticated Connect.
