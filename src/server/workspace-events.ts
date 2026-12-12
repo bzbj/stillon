@@ -16,6 +16,28 @@ export class WorkspaceEvents {
     }
   }
 
+  reserveTask(caller:string,id:string,request:string,workspace:string,fingerprint:string) {
+    this.db.exec("CREATE TABLE IF NOT EXISTS local_task(id TEXT PRIMARY KEY, caller TEXT, request TEXT, workspace TEXT, fingerprint TEXT, chat TEXT, run TEXT, UNIQUE(caller,request))")
+    this.db.query("INSERT OR IGNORE INTO local_task VALUES(?,?,?,?,?,NULL,NULL)").run(id,caller,request,workspace,fingerprint)
+    return this.db.query<{id:string;fingerprint:string;run:string|null},[string,string]>(
+      "SELECT id,fingerprint,run FROM local_task WHERE caller=? AND request=?").get(caller,request)!
+  }
+
+  acceptTask(id:string,chat:string,run:string) {
+    this.db.query("UPDATE local_task SET chat=?,run=? WHERE id=?").run(chat,run,id)
+  }
+
+  taskResult(caller:string,id:string) {
+    if (!this.db.query("SELECT 1 FROM sqlite_master WHERE name='local_task'").get()) return null
+    const task=this.db.query<{workspace:string;chat:string;run:string},[string,string]>(
+      "SELECT workspace,chat,run FROM local_task WHERE caller=? AND id=? AND run IS NOT NULL").get(caller,id)
+    if (!task) return null
+    const latest=(condition:string)=>this.db.query<{message:string;type:string},[string,string,string]>(
+      "SELECT message,type FROM event WHERE workspace=? AND chat=? AND runId=? AND "+condition+" ORDER BY seq DESC LIMIT 1")
+      .get(task.workspace,task.chat,task.run)
+    return {...task,last:latest("type!='message.received'"),answer:latest("type='message.created'")?.message}
+  }
+
   record(workspace: string,chat: string,entry: TranscriptEntry, runId:string|null) {
     if (entry.hidden) return
     let type: string

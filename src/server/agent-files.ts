@@ -1,0 +1,69 @@
+import { createHmac, randomBytes } from "node:crypto"
+import type { EventStore } from "./event-store"
+import type { PreviewFiles } from "./preview-files"
+import { handleProjectArtifacts } from "./project-artifacts"
+import { handleProjectTree } from "./project-tree"
+import type { ProjectTreeResponse } from "../shared/project-tree"
+import type { ProjectArtifactsResponse } from "../shared/project-artifacts"
+
+const key = randomBytes(32)
+export function reply(value: unknown, status = 200) {
+  return Response.json(value, { status, headers: { "Cache-Control": "no-store" } })
+}
+
+// References are short lived, stateless and scoped to the caller and workspace.
+// They identify a path, not a snapshot. Always repeat the normal file checks.
+export async function agentFiles(
+  req: Request,
+  url: URL,
+  store: EventStore,
+  files: PreviewFiles,
+  projectId: string,
+  caller: string,
+  download: boolean,
+) {
+  if (!store.getProject(projectId)) return reply({ error: "WORKSPACE_NOT_FOUND" }, 404)
+  const sign = (payload: string) =>
+    createHmac("sha256", key)
+      .update(JSON.stringify([caller, projectId, payload]))
+      .digest("base64url")
+  const ref = (path: string) => {
+    const payload = Buffer.from(JSON.stringify([Date.now() + 900000, path])).toString("base64url")
+    return payload + "." + sign(payload)
+  }
+  if (download) {
+    const [payload, signature, extra] = (url.searchParams.get("fileRef") ?? "").split(".")
+    if (!payload || extra !== undefined || sign(payload) !== signature)
+      return reply({ error: "INVALID_REFERENCE" }, 403)
+    const [expires, filePath] = JSON.parse(Buffer.from(payload, "base64url").toString())
+    if (expires <= Date.now()) return reply({ error: "EXPIRED_REFERENCE" }, 410)
+    return files.content(
+      req,
+      { kind: "project-file", projectId, filePath, address: filePath, markdown: false },
+      true,
+    )
+  }
+  const outputs = url.searchParams.get("view") === "outputs"
+  const target = new URL(
+    "/api/projects/" + encodeURIComponent(projectId) + (outputs ? "/artifacts" : "/tree"),
+    url,
+  )
+  target.searchParams.set("path", url.searchParams.get("path") ?? "")
+  const response = await (outputs
+    ? handleProjectArtifacts(req, target, store)
+    : handleProjectTree(req, target, store))
+  if (!response?.ok) return response ?? reply({ error: "UNAVAILABLE" }, 404)
+  if (outputs) {
+    const data: ProjectArtifactsResponse = await response.json()
+    return reply({ ...data, items: data.items.map((item) => ({ ...item, fileRef: ref(item.path) })) })
+  }
+  const data: ProjectTreeResponse = await response.json()
+  return reply({
+    ...data,
+    entries: data.entries.map((item) =>
+      item.kind === "directory"
+        ? item
+        : { ...item, fileRef: ref(data.path ? data.path + "/" + item.name : item.name) },
+    ),
+  })
+}

@@ -28,3 +28,13 @@ revision; moving tests does not waive paired-entry acceptance below.
 - Remote integration checks must exercise the login gateway, tunnel, adapter
   and StillOn server. Keep origin checks, session authorization and account/host
   isolation intact. Track missing remote capabilities as product gaps.
+
+## Local-first, Connect-optional
+
+Keep loopback WebUI and Agent API access independent of Connect. Local startup,
+authorization, task execution and file access must never wait for cloud login,
+reachability checks or tunnel recovery. Use the existing listener (default
+127.0.0.1:3210) and the same [Agent API](docs/agent-api.md) contract on both
+entries. Never silently reroute a local request through a remote service.
+Exercise local cold start without Connect and continued access during outages.
+Model providers may independently require network access.

@@ -1,0 +1,62 @@
+import { expect, test } from "bun:test"
+import { mkdtemp, mkdir, rm, writeFile, symlink } from "node:fs/promises"
+import { randomBytes } from "node:crypto"
+import path from "node:path"
+import { tmpdir } from "node:os"
+import { startStillOnServer } from "./server"
+
+test("agent files work on cold start with unreachable Connect and no enrollment", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "stillon-api-"))
+  const dataDir = path.join(root, "data")
+  const dir = path.join(root, "docs")
+  await mkdir(dir)
+  await writeFile(path.join(dir, "report.pdf"), "same bytes")
+  const app = await startStillOnServer({
+    dataDir,
+    discoveryHome: root,
+    port: 0,
+    codexModelDiscovery: {
+      discover: async () => {
+        throw new Error("offline")
+      },
+    },
+    connect: { origin: "http://127.0.0.1:1" },
+  })
+  try {
+    const project = await app.store.openProject(dir, "docs")
+    const origin = "http://127.0.0.1:" + app.port
+    const base = origin + "/api/agent/v1/"
+    const token = randomBytes(32).toString("base64url")
+    const headers = { Authorization: "Bearer " + token }
+    const call = (route: string) => fetch(base + route, { headers })
+    expect((await call("workspaces")).status).toBe(401)
+    const file = path.join(dataDir, "agent-token")
+    await writeFile(file, token, { mode: 0o600 })
+    expect((await (await call("workspaces")).json()).some((p: any) => p.id === project.id)).toBe(true)
+    expect(
+      (
+        await fetch(base + "tasks", {
+          method: "POST",
+          headers: { ...headers, Origin: "https://invalid.example" },
+          body: "{}",
+        })
+      ).status,
+    ).toBe(403)
+    const params = "?workspaceId=" + project.id
+    const listing = await (await call("files" + params)).json()
+    const download = "download" + params + "&fileRef=" + listing.entries[0].fileRef
+    expect(await (await call(download)).text()).toBe("same bytes")
+    expect((await call(download + "x")).status).toBe(403)
+    if (process.platform !== "win32") {
+      await rm(path.join(dir, "report.pdf"))
+      await writeFile(path.join(root, "outside.pdf"), "outside")
+      await symlink(path.join(root, "outside.pdf"), path.join(dir, "report.pdf"))
+      expect((await call(download)).ok).toBe(false)
+    }
+    await rm(file)
+    expect((await call(download)).status).toBe(401)
+  } finally {
+    await app.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+}, 20000)

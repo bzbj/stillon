@@ -1,3 +1,5 @@
+import { localAgent } from "./local-agent"
+import { agentFiles } from "./agent-files"
 import { WorkspaceEvents } from "./workspace-events"
 import { normalizeQuickCommands } from "../shared/quick-commands"
 import { handleWorkspaceSharing } from "./workspace-sharing"
@@ -560,6 +562,16 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             catch { return Response.json({ error: "Schedules unavailable for this workspace" }, { status: 404 }) }
           }
 
+          if (url.pathname.startsWith("/api/agent/v1/")) {
+            if (ingress.kind !== "local") return new Response(null,{status:403})
+            return await localAgent(req,url,store,agent,workspaceEvents,previewFiles)
+          }
+          const agentFile = /^\/api\/projects\/([^/]+)\/agent-(files|download)$/.exec(url.pathname)
+          if (agentFile && req.method==="GET") {
+            if (ingress.kind!=="remote" || ingress.actorId!==ingress.ownerId || ingress.workspaceId!==agentFile[1])
+              return new Response(null,{status:403})
+            return await agentFiles(req,url,store,previewFiles,agentFile[1]!,ingress.ownerId+":"+url.searchParams.get("grant"),agentFile[2]==="download")
+          }
           if (url.pathname === "/api/workspace-catalog" && req.method === "GET") {
             return Response.json(store.listProjects().map(project => ({
               id: project.id, title: project.sidebarTitle || project.title,

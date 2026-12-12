@@ -1,0 +1,107 @@
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
+import { readFile, lstat } from "node:fs/promises"
+import path from "node:path"
+import { z } from "zod"
+import type { EventStore } from "./event-store"
+import type { AgentCoordinator } from "./agent"
+import type { WorkspaceEvents } from "./workspace-events"
+import type { PreviewFiles } from "./preview-files"
+import { agentFiles, reply } from "./agent-files"
+
+const input = z
+  .object({
+    requestId: z.string().uuid(),
+    workspaceId: z.string().min(1).max(256),
+    text: z.string().trim().min(1).max(12000),
+    provider: z.enum(["codex", "claude"]).optional(),
+  })
+  .strict()
+const digest = (value: string) => createHash("sha256").update(value).digest()
+
+async function authenticate(req: Request, dir: string) {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.get("authorization") ?? "")?.[1]
+  if (!token) return
+  const file = path.join(dir, "agent-token")
+  try {
+    const info = await lstat(file)
+    if (!info.isFile() || info.size > 64 || (process.platform !== "win32" && info.mode & 0o077)) return
+    const secret = (await readFile(file, "utf8")).trim()
+    if (timingSafeEqual(digest(secret), digest(token))) return digest(token).toString("hex")
+  } catch {
+    /* No local grant. */
+  }
+}
+
+export async function localAgent(
+  req: Request,
+  url: URL,
+  store: EventStore,
+  agent: AgentCoordinator,
+  events: WorkspaceEvents,
+  files: PreviewFiles,
+) {
+  const caller = await authenticate(req, store.dataDir)
+  if (!caller) return reply({ error: "AUTH_REQUIRED" }, 401)
+  const route = url.pathname.slice("/api/agent/v1/".length)
+  if (req.method === "GET" && route === "workspaces")
+    return reply(store.listProjects().map((p) => ({ id: p.id, title: p.sidebarTitle || p.title })))
+  if (req.method === "GET" && (route === "files" || route === "download"))
+    return agentFiles(
+      req,
+      url,
+      store,
+      files,
+      url.searchParams.get("workspaceId") ?? "",
+      caller,
+      route === "download",
+    )
+  if (req.method === "POST" && route === "tasks") {
+    if (Number(req.headers.get("content-length") ?? Infinity) > 65536)
+      return reply({ error: "BODY_TOO_LARGE" }, 413)
+    const parsed = input.safeParse(await req.json().catch(() => null))
+    if (!parsed.success) return reply({ error: "INVALID_TASK" }, 400)
+    const { workspaceId, requestId, text, provider } = parsed.data
+    if (!store.getProject(workspaceId)) return reply({ error: "WORKSPACE_NOT_FOUND" }, 404)
+    const id = randomUUID()
+    const fingerprint = digest(JSON.stringify([workspaceId, text, provider])).toString("hex")
+    const task = events.reserveTask(caller, id, requestId, workspaceId, fingerprint)
+    if (task.fingerprint !== fingerprint) return reply({ error: "TASK_REQUEST_CONFLICT" }, 409)
+    if (task.id === id) {
+      try {
+        const sent = await agent.send({ type: "chat.send", projectId: workspaceId, content: text, provider })
+        if (!("runId" in sent) || !sent.runId) return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
+        events.acceptTask(id, sent.chatId, sent.runId)
+      } catch {
+        return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
+      }
+    } else if (!task.run) return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
+    return reply({ taskId: task.id }, 202)
+  }
+  if (req.method === "GET" && route.startsWith("tasks/")) {
+    const taskId = route.slice(6)
+    const task = events.taskResult(caller, taskId)
+    if (!task || store.getChat(task.chat)?.projectId !== task.workspace)
+      return reply({ error: "TASK_NOT_FOUND" }, 404)
+    const detail = { taskId, conversationUrl: url.origin + "/chat/" + encodeURIComponent(task.chat) }
+    const last = task.last
+    if (!last?.type.startsWith("run."))
+      return reply({ ...detail, state: last?.type === "input.required" ? "input_required" : "running" })
+    const state = last.type.slice(4)
+    let page = await store.getRecentMessagesPage(task.chat, 20, 256 * 1024)
+    let answer: string | undefined, summary: string | undefined
+    while (true) {
+      for (const m of page.messages) {
+        if (m._id === task.answer && m.kind === "assistant_text") answer = m.text
+        if (m._id === last.message && m.kind === "result") summary = m.result ?? ""
+      }
+      if (!page.olderCursor || (summary !== undefined && (!task.answer || answer !== undefined))) break
+      page = await store.getMessagesPageBefore(task.chat, page.olderCursor, 20)
+    }
+    return reply({
+      ...detail,
+      state,
+      text: state === "completed" ? answer || summary || "" : summary || answer || "",
+    })
+  }
+  return reply({ error: "NOT_FOUND" }, 404)
+}
