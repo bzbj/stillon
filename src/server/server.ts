@@ -1,3 +1,6 @@
+import { DelegationTools } from "./delegation-tools"
+import { localAgent } from "./local-agent"
+import { agentFiles } from "./agent-files"
 import { WorkspaceEvents } from "./workspace-events"
 import { normalizeQuickCommands } from "../shared/quick-commands"
 import { handleWorkspaceSharing } from "./workspace-sharing"
@@ -284,6 +287,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   let schedules: ScheduleService | undefined
   const agent = new AgentCoordinator({
     getScheduleBridge: chatId => scheduleBridge?.forChat(chatId),
+    onQueuedTurn: (chat,id,run) => workspaceEvents.startQueuedTurn(chat,id,run),
     onScheduleRunState: (id, state) => schedules?.setState(id, state),
     store,
     addons,
@@ -308,10 +312,16 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       router.scheduleBroadcast()
     },
   })
-  store.onTranscriptAppend = (workspace,chat,entry) => workspaceEvents.record(workspace,chat,entry,agent.getActiveRunId(chat))
+  store.onTranscriptAppend = (workspace, chat, entry, recordedRun) => {
+    const run = recordedRun ?? agent.getActiveRunId(chat)
+    if (run && ((entry.kind === "result" && entry.subtype === "success") ||
+        (entry.kind === "interrupted" && entry.hidden))) {
+      workspaceEvents.followQueue(chat, run, store.getQueuedMessages(chat).map(message => message.id))
+    }
+    workspaceEvents.record(workspace, chat, entry, run)
+  }
   try {
     schedules = new ScheduleService(new ScheduleStore(store.dataDir), { events: store, start: (schedule, run) => agent.tryStartScheduledTurn(schedule, run), changed: () => router?.scheduleBroadcast() })
-    scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId))
   } catch {
     schedules?.close()
     schedules = undefined
@@ -321,6 +331,16 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const disposeStatisticsSettings = appSettings.onChange(() => store.syncStatisticsSettings())
   const localHtmlPreviews = createLocalHtmlPreviewManager()
   const previewFiles = new PreviewFiles(id => store.getProject(id)?.localPath)
+  const delegation = new DelegationTools(agent, store, workspaceEvents, previewFiles, () => actualPort,
+    (payload,valid) => {
+      if (!connector) throw new Error("Connect unavailable")
+      return connector.workspaceOperation(payload,valid)
+    })
+  try {
+    scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId), delegation)
+  } catch {
+    console.warn("[stillon] Local tool bridge unavailable")
+  }
   const chunkedUploads = new ChunkedUploads(path.join(store.dataDir, "upload-staging"))
   const previewTargets = new PreviewTargets(path.join(store.dataDir, "preview-targets.json"), (address, owner) => localHtmlPreviews.resolveFile(address, owner), target => previewFiles.authorize(target))
   const previewBrowser = new PreviewBrowser({
@@ -560,6 +580,16 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             catch { return Response.json({ error: "Schedules unavailable for this workspace" }, { status: 404 }) }
           }
 
+          if (url.pathname.startsWith("/api/agent/v1/")) {
+            if (ingress.kind !== "local") return new Response(null,{status:403})
+            return await localAgent(req,url,store,agent,workspaceEvents,previewFiles)
+          }
+          const agentFile = /^\/api\/projects\/([^/]+)\/agent-(files|download)$/.exec(url.pathname)
+          if (agentFile && req.method==="GET") {
+            if (ingress.kind!=="remote" || !ingress.actorId || ingress.workspaceId!==agentFile[1])
+              return new Response(null,{status:403})
+            return await agentFiles(req,url,store,previewFiles,agentFile[1]!,JSON.stringify([ingress.ownerId,ingress.actorId,url.searchParams.get("grant")]),agentFile[2]==="download")
+          }
           if (url.pathname === "/api/workspace-catalog" && req.method === "GET") {
             return Response.json(store.listProjects().map(project => ({
               id: project.id, title: project.sidebarTitle || project.title,
@@ -571,6 +601,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             if (!store.getProject(projectId)) return new Response(null, { status: 404 })
             const response = (data: unknown) => Response.json(data, { headers: { "Cache-Control": "no-store" } })
             if (workspaceRead[2] === "events") {
+              const taskRun = url.searchParams.get("taskRun")
+              if (taskRun) {
+                const chat = url.searchParams.get("chat") ?? ""
+                if (store.getChat(chat)?.projectId !== projectId) return new Response(null,{status:404})
+                const pending = store.getQueuedMessages(chat).map(message => message.id)
+                return response({progress: workspaceEvents.progress(projectId,chat,taskRun,pending)})
+              }
               const raw = url.searchParams.get("after")
               if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) return new Response(null,{status:400})
               return response(workspaceEvents.page(projectId,raw === null ? null : Number(raw)))

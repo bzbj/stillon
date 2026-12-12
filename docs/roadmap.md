@@ -9,6 +9,13 @@ change as the project learns from real installations. An edition advances only
 after an explicit project decision; patch and minor releases do not advance it
 automatically.
 
+## Local-first, Connect-optional
+
+Every roadmap change must preserve direct local access on the existing listener.
+The WebUI and [Agent API](agent-api.md) must work without a Connect account or a
+reachable gateway. Keep local authority on the computer and test both cold start
+and loss of the remote service.
+
 ## Why working dogs
 
 StillOn is a personal agent outpost that remains with a computer while its owner
