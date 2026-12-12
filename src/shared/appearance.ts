@@ -1,6 +1,6 @@
 /** Public, data-only appearance API. Never interpret skin values as CSS or JS. */
 export const APPEARANCE_API = 1
-export const APPEARANCE_PALETTES = ["default", "celadon", "clay", "iris", "moss"] as const
+export const APPEARANCE_PALETTES = ["default", "cobalt", "clay", "iris", "moss"] as const
 export type AppearancePalette = typeof APPEARANCE_PALETTES[number]
 export interface AppearanceSettings {
   schemaVersion: 1
@@ -77,7 +77,8 @@ export interface SkinPackage {
 
 export function parsePalette(value: unknown): AppearancePalette | undefined {
   switch (value) {
-    case "ocean": return "celadon"
+    case "celadon":
+    case "ocean": return "cobalt"
     case "forest": return "moss"
     case "violet": return "iris"
     case "sand": return "clay"
@@ -87,13 +88,13 @@ export function parsePalette(value: unknown): AppearancePalette | undefined {
 
 const paletteColors = {
   default: { light: "#24334d", dark: "#b3c9ed" },
-  celadon: { light: "#00766f", dark: "#58d5cc" },
+  cobalt: { light: "#165ce0", dark: "#79aaff" },
   clay: { light: "#a14e39", dark: "#eda28d" },
   iris: { light: "#6541d9", dark: "#b29aff" },
   moss: { light: "#597322", dark: "#a9d36d" },
 }
 export const PALETTE_LABELS: Record<AppearancePalette, string> = {
-  default: "StillOn", celadon: "Celadon", clay: "Clay", iris: "Iris", moss: "Moss",
+  default: "StillOn", cobalt: "Cobalt", clay: "Clay", iris: "Iris", moss: "Moss",
 }
 export function paletteSwatch(palette: AppearancePalette, mode: "light" | "dark" = "light"): [string, string, string] {
   return [paletteColors[palette][mode], "#ffffff", "#202123"]

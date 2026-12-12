@@ -2,6 +2,13 @@ import { describe, expect, test } from "bun:test"
 import { APPEARANCE_PALETTES, appearanceVariables, contrastRatio, defaultAppearance, mergeAppearance, normalizeAppearance, paletteSwatch, readableForeground } from "./appearance"
 
 describe("appearance API", () => {
+  test("Cobalt replaces Ocean and Celadon while preserving custom accents", () => {
+    for (const palette of ["ocean", "celadon", "cobalt"]) {
+      expect(normalizeAppearance({ palette, accent: "#123456" })).toMatchObject({ palette: "cobalt", accent: "#123456" })
+    }
+    expect(paletteSwatch("cobalt", "light")[0]).toBe("#165ce0")
+    expect(paletteSwatch("cobalt", "dark")[0]).toBe("#79aaff")
+  })
   test("old installations and unsupported schemas use built-in defaults", () => {
     for (const value of [undefined, null, [], "custom", { schemaVersion: 2, palette: "forest" }]) expect(normalizeAppearance(value)).toEqual(defaultAppearance())
   })

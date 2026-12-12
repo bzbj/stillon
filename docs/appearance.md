@@ -1,9 +1,9 @@
 # Personal appearance
 
 Open **Settings → Appearance** to choose Light, Dark or System and a separate accent color.
-StillOn (default), Celadon, Clay, Iris and Moss each have light and dark variants.
+StillOn (default), Cobalt, Clay, Iris and Moss each have light and dark variants.
 Selecting a preset clears the custom accent and keeps backgrounds and wallpaper.
-Older skins map Ocean to Celadon, Forest to Moss, Violet to Iris and Sand to Clay.
+Older skins map Ocean and Celadon to Cobalt, Forest to Moss, Violet to Iris and Sand to Clay.
 You can also set typography, corners, list density, panel style, sidebar and
 conversation widths, and a local background image. Text colors adjust for the
 selected background and accent.
@@ -96,7 +96,7 @@ bounded before parsing; image signatures/dimensions and declared MIME are checke
 
 | Preference | Values / bounds |
 | --- | --- |
-| `palette` | `default`, `celadon`, `clay`, `iris`, `moss` |
+| `palette` | `default`, `cobalt`, `clay`, `iris`, `moss` |
 | `accent`, `lightBackground`, `darkBackground` | `#rrggbb` or `null` to use palette |
 | `font` | `body`, `system`, `mono` |
 | `fontSize`, `cornerRadius` | 13–18 px, 4–20 px |
