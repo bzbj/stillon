@@ -60,6 +60,15 @@ describe("appearance API", () => {
       }
     }
   })
+  test("Medium is the default and saved list spacing survives normalization", () => {
+    expect(defaultAppearance().density).toBe("compact")
+    expect(normalizeAppearance({ density: "unknown" }).density).toBe("compact")
+    for (const [density, height, padding] of [["dense", "26px", "1px"], ["compact", "30px", "4px"], ["comfortable", "38px", "8px"]] as const) {
+      const vars = appearanceVariables(normalizeAppearance({ density }), "light")
+      expect(vars["--stillon-row-height"]).toBe(height)
+      expect(vars["--stillon-row-padding"]).toBe(padding)
+    }
+  })
   test("partial changes preserve the rest of the skin", () => {
     const current = normalizeAppearance({ palette: "ocean", accent: "#12ABCD", density: "compact", backgroundAsset: `${"a".repeat(64)}.png` })
     expect(mergeAppearance(current, { sidebarWidth: 333 })).toEqual({ ...current, sidebarWidth: 333 })
@@ -70,7 +79,7 @@ describe("appearance API", () => {
       for (const mode of ["light", "dark"] as const) {
         const variables = appearanceVariables({ ...defaultAppearance(), palette }, mode)
         expect(variables["--stillon-wallpaper"]).toBe("none")
-        expect(variables["--stillon-row-height"]).toBe("38px")
+        expect(variables["--stillon-row-height"]).toBe("30px")
       }
     }
     for (const color of ["#777777", "#888888", "#f4eeff", "#000000", "#cc6677", "#ffffff"]) expect(contrastRatio(color, readableForeground(color))).toBeGreaterThanOrEqual(4.5)

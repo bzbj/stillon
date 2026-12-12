@@ -87,6 +87,9 @@ html[data-stillon-appearance="custom"] [data-stillon-part="chat-column"] {
 html[data-stillon-appearance="custom"] [data-stillon-part="composer-column"] {
   max-width: var(--stillon-composer-width);
 }
+html[data-stillon-appearance="custom"] [data-stillon-part="project-header"] {
+  padding-block: var(--stillon-header-padding);
+}
 html[data-stillon-appearance="custom"] [data-stillon-part="chat-row"] {
   min-height: var(--stillon-row-height);
   padding-block: var(--stillon-row-padding);

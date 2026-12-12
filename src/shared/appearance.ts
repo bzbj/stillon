@@ -11,7 +11,7 @@ export interface AppearanceSettings {
   font: "body" | "system" | "mono"
   fontSize: number
   cornerRadius: number
-  density: "comfortable" | "compact"
+  density: "comfortable" | "compact" | "dense"
   surface: "solid" | "soft" | "glass"
   sidebarWidth: number | null
   chatWidth: "comfortable" | "wide" | "full"
@@ -23,7 +23,7 @@ export interface AppearanceSettings {
 export function defaultAppearance(): AppearanceSettings {
   return {
     schemaVersion: 1, palette: "default", accent: null, lightBackground: null, darkBackground: null,
-    font: "body", fontSize: 14, cornerRadius: 8, density: "comfortable", surface: "solid",
+    font: "body", fontSize: 14, cornerRadius: 8, density: "compact", surface: "solid",
     sidebarWidth: null, chatWidth: "comfortable", backgroundAsset: null, backgroundOpacity: 0.12, skinName: null,
   }
 }
@@ -52,7 +52,7 @@ export function normalizeAppearance(value: unknown): AppearanceSettings {
     font: v.font === "system" || v.font === "mono" ? v.font : "body",
     fontSize: bounded(v.fontSize, d.fontSize, 13, 18),
     cornerRadius: bounded(v.cornerRadius, d.cornerRadius, 4, 20),
-    density: v.density === "compact" ? "compact" : "comfortable",
+    density: v.density === "comfortable" || v.density === "dense" ? v.density : d.density,
     surface: v.surface === "soft" || v.surface === "glass" ? v.surface : "solid",
     sidebarWidth: typeof v.sidebarWidth === "number" ? bounded(v.sidebarWidth, 275, 220, 520) : null,
     chatWidth: v.chatWidth === "wide" || v.chatWidth === "full" ? v.chatWidth : "comfortable",
@@ -127,9 +127,17 @@ export function hexToHsl(hex: string) {
   return `${hue.toFixed(2)} ${(saturation * 100).toFixed(2)}% ${(light * 100).toFixed(2)}%`
 }
 
+// Keep the original skin IDs for Medium and Spacious so saved lists retain their spacing.
+const listSpacing = {
+  dense: { height: "26px", padding: "1px", header: "0.25rem" },
+  compact: { height: "30px", padding: "4px", header: "0.5rem" },
+  comfortable: { height: "38px", padding: "8px", header: "0.5rem" },
+} satisfies Record<AppearanceSettings["density"], Record<"height" | "padding" | "header", string>>
+
 /** Map primitives onto the existing semantic tokens and stable component aliases. */
 export function appearanceVariables(raw: AppearanceSettings, mode: "light" | "dark"): Record<string, string> {
   const a = normalizeAppearance(raw)
+  const spacing = listSpacing[a.density]
   const [accent, light, dark] = paletteSwatch(a.palette, mode)
   const background = (mode === "dark" ? a.darkBackground : a.lightBackground) ?? (mode === "dark" ? dark : light)
   const foreground = readableForeground(background)
@@ -156,8 +164,9 @@ export function appearanceVariables(raw: AppearanceSettings, mode: "light" | "da
     "--stillon-font-size": `${a.fontSize}px`,
     "--stillon-chat-width": a.chatWidth === "full" ? "100%" : a.chatWidth === "wide" ? "1200px" : "800px",
     "--stillon-composer-width": a.chatWidth === "full" ? "100%" : a.chatWidth === "wide" ? "1200px" : "840px",
-    "--stillon-row-height": a.density === "compact" ? "30px" : "38px",
-    "--stillon-row-padding": a.density === "compact" ? "4px" : "8px",
+    "--stillon-row-height": spacing.height,
+    "--stillon-row-padding": spacing.padding,
+    "--stillon-header-padding": spacing.header,
     "--stillon-wallpaper": a.backgroundAsset ? `url('/api/appearance/assets/${a.backgroundAsset}')` : "none",
     "--stillon-wallpaper-opacity": String(a.backgroundOpacity),
     "--stillon-surface": panelSurface,
