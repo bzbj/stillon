@@ -1,3 +1,4 @@
+import { historyEntry, historyPage, historyQuery } from "./task-history"
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
 import { readFile, lstat } from "node:fs/promises"
 import path from "node:path"
@@ -70,6 +71,20 @@ export async function agentOperation(
       caller,
       route === "download",
     )
+  if (req.method === "GET" && route === "tasks") {
+    const query = historyQuery(url.searchParams)
+    if (!query) return reply({ error: "INVALID_HISTORY_QUERY" }, 400)
+    if (!store.getProject(query.workspaceId)) return reply({ error: "WORKSPACE_NOT_FOUND" }, 404)
+    const { rows, nextCursor } = historyPage(events.history(caller, query), query.limit)
+    const items = rows.flatMap(row => {
+      const chat = store.getChat(row.chat)
+      if (!chat || chat.archivedAt || chat.projectId !== query.workspaceId) return []
+      const pending = store.getQueuedMessages(row.chat).map(message => message.id)
+      const { last } = events.progress(query.workspaceId, row.chat, row.run, pending)
+      return [historyEntry(row, url.origin, last?.type)]
+    })
+    return reply({ items, nextCursor })
+  }
   if (req.method === "POST" && route === "tasks") {
     if (Number(req.headers.get("content-length") ?? Infinity) > 65536)
       return reply({ error: "BODY_TOO_LARGE" }, 413)
