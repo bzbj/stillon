@@ -1,3 +1,4 @@
+import { DelegationTools } from "./delegation-tools"
 import { localAgent } from "./local-agent"
 import { agentFiles } from "./agent-files"
 import { WorkspaceEvents } from "./workspace-events"
@@ -313,7 +314,6 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   store.onTranscriptAppend = (workspace,chat,entry) => workspaceEvents.record(workspace,chat,entry,agent.getActiveRunId(chat))
   try {
     schedules = new ScheduleService(new ScheduleStore(store.dataDir), { events: store, start: (schedule, run) => agent.tryStartScheduledTurn(schedule, run), changed: () => router?.scheduleBroadcast() })
-    scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId))
   } catch {
     schedules?.close()
     schedules = undefined
@@ -323,6 +323,12 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const disposeStatisticsSettings = appSettings.onChange(() => store.syncStatisticsSettings())
   const localHtmlPreviews = createLocalHtmlPreviewManager()
   const previewFiles = new PreviewFiles(id => store.getProject(id)?.localPath)
+  const delegation = new DelegationTools(agent,store,workspaceEvents,previewFiles,()=>actualPort)
+  try {
+    scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId), delegation)
+  } catch {
+    console.warn("[stillon] Local tool bridge unavailable")
+  }
   const chunkedUploads = new ChunkedUploads(path.join(store.dataDir, "upload-staging"))
   const previewTargets = new PreviewTargets(path.join(store.dataDir, "preview-targets.json"), (address, owner) => localHtmlPreviews.resolveFile(address, owner), target => previewFiles.authorize(target))
   const previewBrowser = new PreviewBrowser({

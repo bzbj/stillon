@@ -23,6 +23,10 @@ export class WorkspaceEvents {
       "SELECT id,fingerprint,run FROM local_task WHERE caller=? AND request=?").get(caller,request)!
   }
 
+  releaseUnstartedTask(id:string) {
+    this.db.query("DELETE FROM local_task WHERE id=? AND run IS NULL").run(id)
+  }
+
   acceptTask(id:string,chat:string,run:string) {
     this.db.query("UPDATE local_task SET chat=?,run=? WHERE id=?").run(chat,run,id)
   }

@@ -1,6 +1,7 @@
+import { checkDestination, DelegationBusyError, type Delegation } from "./delegation"
 import type { Schedule, ScheduleRun, ScheduleRunState } from "../shared/schedules"
 import type { ScheduleToolContext } from "./schedule-service"
-import { scheduleEnvironment, scheduleInstructions, type ScheduleBridgeConfig } from "./schedule-tools"
+import { delegationInstructions, scheduleEnvironment, scheduleInstructions, type ScheduleBridgeConfig } from "./schedule-tools"
 import { ClaudeStatistics } from "./claude-statistics"
 import { query, type CanUseTool, type EffortLevel, type PermissionResult, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk"
 import type {
@@ -896,6 +897,7 @@ interface ChatRunControl {
 }
 
 interface StartTurnArgs {
+  delegation?: Delegation
   scheduleAccess?: boolean
   scheduledRun?: ScheduleRun
   chatId: string
@@ -962,6 +964,7 @@ function isConfirmedTurnSteerRejection(message: string) {
 export class AgentCoordinator {
   private readonly getScheduleBridge?: AgentCoordinatorArgs["getScheduleBridge"]
   private readonly onScheduleRunState?: AgentCoordinatorArgs["onScheduleRunState"]
+  private readonly delegations = new Map<string,Delegation>()
   private readonly scheduleAccess = new Map<string, { allowed: boolean; automated: boolean }>()
   private readonly addons?: ProviderAddons
   private readonly getChatDefaults?: AgentCoordinatorArgs["getChatDefaults"]
@@ -1010,7 +1013,28 @@ export class AgentCoordinator {
     return { chatId, projectId: chat.projectId, planning: this.activeTurns.get(chatId)?.planMode ?? chat.planMode, automated: grant.automated }
   }
 
-  restrictScheduleAccess(chatId: string) { this.scheduleAccess.delete(chatId) }
+  delegationContext(chatId:string) {
+    return this.isChatBusy(chatId) ? this.delegations.get(chatId) : undefined
+  }
+
+  async delegate(parent:string, context:Delegation, command:Extract<ClientCommand,{type:"chat.send"}>) {
+    if (this.delegationContext(parent)!==context || !command.projectId || command.chatId)
+      throw new Error("Delegation unavailable")
+    checkDestination(context,command.projectId)
+    let active=context.pending.count
+    for (const [id,entry] of this.delegations)
+      if (entry.root===context.root && entry.chain.length>1 && this.isChatBusy(id)) active++
+    if (active>=4) throw new DelegationBusyError("Delegation concurrency limit reached")
+    context.pending.count++
+    try {
+      return await this.send(command,{schedules:false,delegation:{...context,chain:[...context.chain,command.projectId]}})
+    } finally { context.pending.count-- }
+  }
+
+  restrictScheduleAccess(chatId: string) {
+    this.scheduleAccess.delete(chatId)
+    this.delegations.delete(chatId)
+  }
 
   async tryStartScheduledTurn(schedule: Schedule, run: ScheduleRun): Promise<{ status: "started"; agentRunId: string } | { status: "busy" }> {
     const control = this.control(schedule.chatId)
@@ -1573,6 +1597,7 @@ export class AgentCoordinator {
     if (this.isChatBusy(args.chatId)) {
       throw new ChatBusyError("Chat is already running")
     }
+    this.restrictScheduleAccess(args.chatId)
     this.runIds.set(args.chatId, args.scheduledRun?.id ?? crypto.randomUUID())
     let finishLaunch!: () => void
     control.launching = new Promise<void>((resolve) => {
@@ -1580,6 +1605,9 @@ export class AgentCoordinator {
     })
     try {
       await this.launchTurn(args)
+    } catch (error) {
+      this.restrictScheduleAccess(args.chatId)
+      throw error
     } finally {
       control.launching = null
       finishLaunch()
@@ -1588,6 +1616,12 @@ export class AgentCoordinator {
 
   private async launchTurn(args: StartTurnArgs) {
     const chat = this.store.requireChat(args.chatId)
+    this.scheduleAccess.set(args.chatId, { allowed: args.scheduleAccess === true || Boolean(args.scheduledRun), automated: Boolean(args.scheduledRun) })
+    if (!args.planMode && (args.scheduleAccess || args.scheduledRun || args.delegation)) {
+      this.delegations.set(args.chatId,args.delegation ?? {
+        chain:[chat.projectId],root:this.runIds.get(args.chatId)!,pending:{count:0}
+      })
+    }
 
     if (args.preferences) {
       await this.store.setChatTurnPreferences(args.chatId, args.preferences)
@@ -1647,8 +1681,7 @@ export class AgentCoordinator {
     }
 
     const bridge = this.getScheduleBridge?.(args.chatId)
-    this.scheduleAccess.set(args.chatId, { allowed: args.scheduleAccess === true || Boolean(args.scheduledRun), automated: Boolean(args.scheduledRun) })
-    const content = args.content + (bridge && (args.scheduleAccess || args.scheduledRun) ? scheduleInstructions() : "")
+    const content = args.content + (bridge && this.delegations.has(args.chatId) ? delegationInstructions() : "") + (bridge && (args.scheduleAccess || args.scheduledRun) ? scheduleInstructions() : "")
     let previousToolRequest = Promise.resolve()
     const onToolRequest = async (request: HarnessToolRequest): Promise<unknown> => {
       let release!: () => void
@@ -1908,7 +1941,7 @@ export class AgentCoordinator {
     }
   }
 
-  async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean }) {
+  async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean; delegation?:Delegation }) {
     const command = this.resolveSendDefaults(rawCommand)
     const requestedProvider = (command.chatId ? this.store.requireChat(command.chatId).provider : null) ?? command.provider
     if (isAddonProvider(requestedProvider)) {
@@ -1976,6 +2009,7 @@ export class AgentCoordinator {
         appendUserPrompt: true,
         profile,
         expectedGeneration: generation,
+        delegation: access?.delegation,
         scheduleAccess: access?.schedules === true,
       })
     } catch (error) {
@@ -2232,6 +2266,7 @@ export class AgentCoordinator {
             await this.store.recordTurnFinished(session.chatId)
           }
           this.activeTurns.delete(session.chatId)
+          this.delegations.delete(session.chatId)
           if (!active.cancelRequested) {
             await this.maybeStartNextQueuedMessage(session.chatId)
           }
@@ -2265,6 +2300,7 @@ export class AgentCoordinator {
           await this.store.recordTurnCancelled(session.chatId)
         }
         this.activeTurns.delete(session.chatId)
+        this.delegations.delete(session.chatId)
       }
       session.session.close()
       this.emitStateChange(session.chatId)
@@ -2339,6 +2375,7 @@ export class AgentCoordinator {
           // (e.g. background tasks), but the user should be able to send
           // new messages without having to hit stop first.
           this.activeTurns.delete(active.chatId)
+          this.delegations.delete(active.chatId)
           // Track the still-open stream so the UI can show a draining
           // indicator and the user can stop background tasks.
           this.drainingStreams.set(active.chatId, { turn: active.turn, provider: active.provider })
@@ -2378,6 +2415,7 @@ export class AgentCoordinator {
       // and a new turn may have started for the same chatId.
       if (this.activeTurns.get(active.chatId) === active) {
         this.activeTurns.delete(active.chatId)
+        this.delegations.delete(active.chatId)
       }
       // Stream has fully ended — no longer draining.
       this.drainingStreams.delete(active.chatId)
@@ -2461,7 +2499,7 @@ export class AgentCoordinator {
     })
 
     active.cancelRequested = true
-    this.scheduleAccess.delete(chatId)
+    this.restrictScheduleAccess(chatId)
 
     const pendingTool = active.pendingTool
     active.pendingTool = null
@@ -2489,6 +2527,7 @@ export class AgentCoordinator {
     // barrier: nothing resumes the thread until the process is confirmed gone.
     if (this.activeTurns.get(chatId) === active) {
       this.activeTurns.delete(chatId)
+      this.delegations.delete(chatId)
     }
     this.releaseRun(chatId, active.turn, active.provider, "stop")
     logClaudeSteer("cancel_active_turn_deleted", {

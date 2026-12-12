@@ -5,7 +5,36 @@
 with the same path. No extra listener is required. A local caller never needs
 a Connect account. Model providers may need network access.
 
-## Access
+## Built-in workspace delegation
+
+Ask an agent in an owner conversation to have another workspace prepare a
+report and bring the file back. During an execution turn, StillOn supplies
+the tools through its existing local MCP bridge and CLI fallback. No separate
+skill, local token file or Connect login is needed. The tools work on the
+computer running the agent, including when its owner visits through Connect.
+
+Owner turns can discover all current and future workspaces. Shared users,
+external API submissions and planning turns do not receive this automatic
+grant. The tool handler rechecks access on every call. This governs StillOn
+tools only. Provider processes retain their normal operating system permissions.
+
+1. Use `list_workspaces` to resolve the target and `submit_task` to start
+   a new conversation there. Include a fresh request UUID. Ask for the relative
+   file path and SHA-256 when a deliverable is needed.
+2. Call `get_task` with the task ID and up to 10 seconds of waiting per call.
+   Repeat while running. A task that needs input has a conversation link.
+3. Use `list_files` in the reported directory and pass the matching fileRef
+   to `download_file` with a new filename and the expected hash when available.
+   StillOn verifies the byte count and SHA-256 of the saved copy and checks
+   the optional expected hash before publishing it in the calling workspace
+   root. Existing files are never replaced.
+
+A child may delegate further. Each root turn permits three delegation hops
+and four concurrent descendants. Returning to an ancestor workspace is blocked.
+Delegation does not confer permission to change schedules. Closing the parent
+turn ends its tool access. Accepted child tasks have their own conversations.
+
+## External client access
 
 The local API is off until the owner grants access. For a standard install,
 run these commands from the repository after starting the updated server.

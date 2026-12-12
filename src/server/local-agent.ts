@@ -4,6 +4,7 @@ import path from "node:path"
 import { z } from "zod"
 import type { EventStore } from "./event-store"
 import type { AgentCoordinator } from "./agent"
+import { DelegationBusyError, type Delegation } from "./delegation"
 import type { WorkspaceEvents } from "./workspace-events"
 import type { PreviewFiles } from "./preview-files"
 import { agentFiles, reply } from "./agent-files"
@@ -42,6 +43,19 @@ export async function localAgent(
 ) {
   const caller = await authenticate(req, store.dataDir)
   if (!caller) return reply({ error: "AUTH_REQUIRED" }, 401)
+  return agentOperation(req, url, store, agent, events, files, caller)
+}
+
+export async function agentOperation(
+  req: Request,
+  url: URL,
+  store: EventStore,
+  agent: AgentCoordinator,
+  events: WorkspaceEvents,
+  files: PreviewFiles,
+  caller: string,
+  parent?: { chat: string; context: Delegation },
+) {
   const route = url.pathname.slice("/api/agent/v1/".length)
   if (req.method === "GET" && route === "workspaces")
     return reply(store.listProjects().map((p) => ({ id: p.id, title: p.sidebarTitle || p.title })))
@@ -68,10 +82,17 @@ export async function localAgent(
     if (task.fingerprint !== fingerprint) return reply({ error: "TASK_REQUEST_CONFLICT" }, 409)
     if (task.id === id) {
       try {
-        const sent = await agent.send({ type: "chat.send", projectId: workspaceId, content: text, provider })
+        const command = { type: "chat.send" as const, projectId: workspaceId, content: text, provider }
+        const sent = parent
+          ? await agent.delegate(parent.chat, parent.context, command)
+          : await agent.send(command)
         if (!("runId" in sent) || !sent.runId) return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
         events.acceptTask(id, sent.chatId, sent.runId)
-      } catch {
+      } catch (error) {
+        if (error instanceof DelegationBusyError) {
+          events.releaseUnstartedTask(id)
+          return reply({ error: error.message }, 429)
+        }
         return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
       }
     } else if (!task.run) return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
