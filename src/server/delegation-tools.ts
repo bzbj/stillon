@@ -13,10 +13,13 @@ import type { PreviewFiles } from "./preview-files"
 import { agentOperation } from "./local-agent"
 
 const workspaceId = z.string().min(1).max(256)
+const hostId = z.string().regex(/^[a-f0-9]{32}$/)
+const remoteTask = z.string().regex(/^[a-f0-9]{32}:[a-zA-Z0-9_-]{1,256}:[a-f0-9-]{36}$/)
 const schemas = {
-  list_workspaces: z.object({}).strict(),
+  list_workspaces: z.object({ scope: z.enum(["local", "connected"]).optional() }).strict(),
   submit_task: z
     .object({
+      hostId: hostId.optional(),
       workspaceId,
       requestId: z.string().uuid(),
       text: z.string().min(1).max(12000),
@@ -24,13 +27,22 @@ const schemas = {
     })
     .strict(),
   get_task: z
-    .object({ taskId: z.string().uuid(), waitSeconds: z.number().int().min(0).max(10).optional() })
+    .object({
+      taskId: z.union([z.string().uuid(), remoteTask]),
+      waitSeconds: z.number().int().min(0).max(10).optional(),
+    })
     .strict(),
   list_files: z
-    .object({ workspaceId, path: z.string().optional(), view: z.enum(["tree", "outputs"]).optional() })
+    .object({
+      hostId: hostId.optional(),
+      workspaceId,
+      path: z.string().optional(),
+      view: z.enum(["tree", "outputs"]).optional(),
+    })
     .strict(),
   download_file: z
     .object({
+      hostId: hostId.optional(),
       workspaceId,
       fileRef: z.string().min(1),
       name: z
@@ -46,9 +58,10 @@ const schemas = {
     .strict(),
 }
 const descriptions = {
-  list_workspaces: "Discover the owner's local workspaces, including newly created ones.",
+  list_workspaces:
+    "Default local discovery. Set scope to connected for other computers and accepted shares. Select by hostId and workspaceId.",
   submit_task:
-    "Delegate a task to another local workspace. Use a fresh requestId UUID, reuse only for identical retries. Ask for the deliverable path and SHA-256.",
+    "Delegate a task locally or use hostId for a connected workspace. Use a fresh requestId UUID, reuse only for identical retries. Ask for the deliverable path and SHA-256.",
   get_task: "Check a submitted task. Use waitSeconds=10 to wait, repeat while running.",
   list_files:
     "List one workspace directory (relative path), or recent outputs with view=outputs. Use the reported path to identify the correct file.",
@@ -112,6 +125,7 @@ export class DelegationTools {
     private events: WorkspaceEvents,
     private files: PreviewFiles,
     private port: () => number,
+    private connected: (payload: Record<string, unknown>, valid: () => boolean) => Promise<Response>,
   ) {}
   allowed(chat: string) {
     return Boolean(this.agent.delegationContext(chat))
@@ -122,6 +136,15 @@ export class DelegationTools {
     const valid = () => this.agent.delegationContext(chat) === context
     const project = this.store.getProject(context.chain.at(-1)!)
     if (!project) throw new Error("Workspace unavailable")
+    const remote = async (operation: string, args: Record<string, unknown> = {}) => {
+      if (!valid()) throw new Error("Delegation ended")
+      const result = await this.connected({ operation, chat, ...args }, valid)
+      if (!result.ok) {
+        const failure = await result.json().catch(() => null)
+        throw new Error(failure?.error ?? "Connected workspace unavailable")
+      }
+      return result
+    }
     const operation = async (route: string, params: Record<string, string> = {}, data?: unknown) => {
       if (!valid()) throw new Error("Delegation ended")
       const url = new URL("/api/agent/v1/" + route, "http://127.0.0.1:" + this.port())
@@ -151,30 +174,44 @@ export class DelegationTools {
     }
     switch (name) {
       case "list_workspaces":
-        schemas.list_workspaces.parse(raw)
+        if (schemas.list_workspaces.parse(raw).scope === "connected") return (await remote("catalog")).json()
         return (await operation("workspaces")).json()
       case "submit_task": {
         const data = schemas.submit_task.parse(raw)
+        if (data.hostId) {
+          if (context.chain.length > 3) throw new Error("Delegation depth exceeded")
+          const receipt = await (await remote("submit", data)).json()
+          return {
+            taskId: [data.hostId, data.workspaceId, z.string().uuid().parse(receipt.taskId)].join(":"),
+          }
+        }
         checkDestination(context, data.workspaceId)
         return (await operation("tasks", {}, data)).json()
       }
       case "get_task": {
         const { taskId, waitSeconds = 0 } = schemas.get_task.parse(raw)
+        const [hostId, workspaceId, id] = taskId.split(":")
         const end = Date.now() + waitSeconds * 1000
         while (true) {
-          const result = await (await operation("tasks/" + taskId)).json()
+          const response = id
+            ? await remote("status", { hostId, workspaceId, taskId: id })
+            : await operation("tasks/" + taskId)
+          const result = { ...(await response.json()), taskId }
           if (result.state !== "running" || Date.now() >= end) return result
-          await Bun.sleep(500)
+          await Bun.sleep(Math.min(id ? 3000 : 500, Math.max(0, end - Date.now())))
         }
       }
       case "list_files": {
-        const { workspaceId, path = "", view = "tree" } = schemas.list_files.parse(raw)
+        const { hostId, workspaceId, path = "", view = "tree" } = schemas.list_files.parse(raw)
+        if (hostId) return (await remote("files", { hostId, workspaceId, path, view })).json()
         return (await operation("files", { workspaceId, path, view })).json()
       }
       case "download_file": {
-        const { workspaceId, fileRef, name, sha256 } = schemas.download_file.parse(raw)
+        const { hostId, workspaceId, fileRef, name, sha256 } = schemas.download_file.parse(raw)
         return save(
-          await operation("download", { workspaceId, fileRef }),
+          hostId
+            ? await remote("download", { hostId, workspaceId, fileRef })
+            : await operation("download", { workspaceId, fileRef }),
           project.localPath,
           name,
           sha256,

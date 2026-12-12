@@ -401,6 +401,35 @@ export async function createConnector(options: ConnectorOptions) {
         return { ...result, ...snapshot }
       } catch (error) { sharingCache.invalidate(); throw error }
     },
+    async workspaceOperation(payload: Record<string,unknown>, valid: () => boolean) {
+      const source = state
+      if (!origin || !source?.binding || source.pendingUnbind) throw new ConnectorError("NOT_BOUND",409)
+      const subject = source.binding.hostId
+      const action = "workspace-agent"
+      const check = () => {
+        if (!valid() || state !== source || source.binding?.hostId !== subject ||
+            source.paused || source.pendingPause || source.pendingUnbind || stopped) {
+          throw new ConnectorError("ACCESS_EXPIRED",403)
+        }
+      }
+      check()
+      const proof = await proofQueue.run(async () => {
+        check()
+        const {challenge} = await post<{challenge:string}>("/api/connect/device/challenge", {subject,action})
+        check()
+        return signProof({subject,challenge,action,payload},source.keys.privateKey)
+      })
+      // Do not hold the heartbeat queue or buffer an attachment in the JSON control client.
+      check()
+      const response = await fetch(new URL("/api/connect/device/request",origin), {
+        method:"POST", redirect:"error", proxy:routing?.proxy ?? "",
+        ...(trustedCa ? {tls:{ca:trustedCa}} : {}),
+        headers:{"Content-Type":"application/json"}, body:JSON.stringify(proof),
+        signal:AbortSignal.any([abort.signal,AbortSignal.timeout(payload.operation==="download" ? 120000 : 30000)])
+      })
+      try { check() } catch (error) { await response.body?.cancel(); throw error }
+      return response
+    },
     async hosts() {
       if (!state?.binding || state.pendingUnbind) throw new ConnectorError("NOT_BOUND", 409)
       return prove<{ hosts: ConnectHost[] }>("list-hosts", {})

@@ -331,7 +331,11 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const disposeStatisticsSettings = appSettings.onChange(() => store.syncStatisticsSettings())
   const localHtmlPreviews = createLocalHtmlPreviewManager()
   const previewFiles = new PreviewFiles(id => store.getProject(id)?.localPath)
-  const delegation = new DelegationTools(agent,store,workspaceEvents,previewFiles,()=>actualPort)
+  const delegation = new DelegationTools(agent, store, workspaceEvents, previewFiles, () => actualPort,
+    (payload,valid) => {
+      if (!connector) throw new Error("Connect unavailable")
+      return connector.workspaceOperation(payload,valid)
+    })
   try {
     scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId), delegation)
   } catch {
@@ -582,9 +586,9 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           }
           const agentFile = /^\/api\/projects\/([^/]+)\/agent-(files|download)$/.exec(url.pathname)
           if (agentFile && req.method==="GET") {
-            if (ingress.kind!=="remote" || ingress.actorId!==ingress.ownerId || ingress.workspaceId!==agentFile[1])
+            if (ingress.kind!=="remote" || !ingress.actorId || ingress.workspaceId!==agentFile[1])
               return new Response(null,{status:403})
-            return await agentFiles(req,url,store,previewFiles,agentFile[1]!,ingress.ownerId+":"+url.searchParams.get("grant"),agentFile[2]==="download")
+            return await agentFiles(req,url,store,previewFiles,agentFile[1]!,JSON.stringify([ingress.ownerId,ingress.actorId,url.searchParams.get("grant")]),agentFile[2]==="download")
           }
           if (url.pathname === "/api/workspace-catalog" && req.method === "GET") {
             return Response.json(store.listProjects().map(project => ({
