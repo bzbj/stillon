@@ -1306,8 +1306,13 @@ export class AgentCoordinator {
     control.claimedQueuedMessageIds.add(queuedMessage.id)
     try {
       const chat = this.store.requireChat(chatId)
-      const provider = this.resolveProvider(queuedMessage, chat.provider)
-      const settings = this.getProviderSettings(provider, queuedMessage)
+      // Async answers have no composer settings. Inherit the latest turn at launch,
+      // including for answers already queued before a restart.
+      const command = queuedMessage.asyncQuestionSubmissionId
+        ? this.resolveSendDefaults({ ...queuedMessage, chatId })
+        : queuedMessage
+      const provider = this.resolveProvider(command, chat.provider)
+      const settings = this.getProviderSettings(provider, command)
       await this.startTurnForChat({
         chatId,
         provider,
