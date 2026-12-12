@@ -35,7 +35,12 @@ download.add_argument("workspace")
 download.add_argument("ref")
 download.add_argument("destination", type=Path)
 commands.add_parser("try", help="Select a workspace and try a Codex task interactively")
+history = commands.add_parser("history")
+history.add_argument("workspace")
+history.add_argument("--before", type=uuid.UUID)
+history.add_argument("--limit", type=int, choices=range(1, 11), default=5)
 submit = commands.add_parser("submit")
+submit.add_argument("--continue-task-id", type=uuid.UUID)
 submit.add_argument("workspace")
 submit.add_argument("text")
 submit.add_argument("--request-id", type=uuid.UUID, required=True)
@@ -118,8 +123,15 @@ elif args.action == "files":
 elif args.action == "download":
     query = {"workspaceId": args.workspace, "fileRef": args.ref}
     result = call("/download?" + urlencode(query), destination=args.destination)
+elif args.action == "history":
+    params = {"workspaceId": args.workspace, "limit": args.limit}
+    if args.before:
+        params["before"] = str(args.before)
+    result = call("/tasks?" + urlencode(params))
 elif args.action == "submit":
     data = {"workspaceId": args.workspace, "text": args.text, "requestId": str(args.request_id)}
+    if args.continue_task_id:
+        data["continueTaskId"] = str(args.continue_task_id)
     if args.provider:
         data["provider"] = args.provider
     result = call("/tasks", data)
