@@ -121,14 +121,15 @@ export async function agentOperation(
         : reply({error:prior.type==="error" ? prior.message : "UNAVAILABLE"},409)
     } catch { return reply({error:"INVALID_OR_CONFLICTING_OPERATION"},409) }
     try {
+      let status = "cancelled"
       if (command.type==="chat.cancel") {
         if (agent.getActiveRunId(chat.id)!==command.runId) throw new Error("Stale run")
         await agent.cancel(chat.id,{runId:command.runId})
       } else {
         agent.restrictScheduleAccess(chat.id)
-        await agent.answerConversationQuestion(command,id)
+        status = (await agent.answerConversationQuestion(command,id)).status
       }
-      const result = {operationId:id,accepted:true}
+      const result = {operationId:id,status}
       receipts.finish(owner,{v:1,type:"ack",id,result})
       return reply(result)
     } catch {

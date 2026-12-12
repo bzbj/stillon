@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, rm, writeFile, symlink } from "node:fs/promises"
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import path from "node:path"
 import { tmpdir } from "node:os"
 import { startStillOnServer } from "./server"
@@ -43,6 +43,20 @@ test("agent files work on cold start with unreachable Connect and no enrollment"
       ).status,
     ).toBe(403)
     const params = "?workspaceId=" + project.id
+    const thread = await app.store.createChat(project.id)
+    const chats = "conversations" + params
+    const messages = "messages" + params + "&conversationId=" + thread.id
+    expect((await call(chats)).status).toBe(403)
+    expect((await call(messages)).status).toBe(403)
+    const marker = file + ".conversations"
+    await writeFile(marker,createHash("sha256").update(token).digest("hex"),{mode:0o600})
+    expect((await (await call(chats)).json())[0]).toMatchObject({id:thread.id,runId:null})
+    expect((await call(messages)).status).toBe(200)
+    expect((await call(chats+"&workspaceId=other")).status).toBe(400)
+    const foreign = await app.store.openProject(root,"other")
+    expect((await call("messages?workspaceId="+foreign.id+"&conversationId="+thread.id)).status).toBe(404)
+    await rm(marker)
+    expect((await call(messages)).status).toBe(403)
     const history = "tasks" + params
     expect((await call("tasks")).status).toBe(400)
     expect((await call(history + "&limit=0")).status).toBe(400)
