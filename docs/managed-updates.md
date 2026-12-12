@@ -75,8 +75,9 @@ Settings → About offers **Download update** on a managed computer whose pinned
 controller supports deferred installation. The same button shows preparation
 progress, then enables **Update** once the chosen release has been verified.
 Package controllers that report downloaded bytes show a percentage. Reloading
-About reads the independent worker’s state again. Connect shows progress and
-directs the owner to the computer for the two local actions. Custom installations
+About reads the independent worker’s state again. Owners can download and install
+from either the local UI or Connect, and switch between them at any step.
+Shared workspace guests cannot manage updates. Custom installations
 and older controllers retain the copyable upgrade instructions.
 
 **Update** submits the equivalent of `update request <tag> --wait-idle 12h`. That command only queues the transaction and wakes the registered

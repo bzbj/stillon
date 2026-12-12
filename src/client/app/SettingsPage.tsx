@@ -396,7 +396,6 @@ function AboutUpdate({ socket, releases, release, currentVersion }: {
   const [error, setError] = useState("")
   const [refresh, setRefresh] = useState(0)
   const [readError, setReadError] = useState(false)
-  const local = canOpenTranscriptFilesOnHost(window.location.hostname)
   useEffect(() => {
     if (pending) return
     let active = true
@@ -450,10 +449,10 @@ function AboutUpdate({ socket, releases, release, currentVersion }: {
   }
   return <section className="space-y-3 rounded-xl border border-logo/30 bg-logo/5 px-5 py-4">
     <div className="text-sm font-medium">Upgrade available: {tag}</div>
-    {!local && !busy ? <p>Open About on this computer to {prepared ? "install" : "download"} the update.</p> : <Button size="sm" disabled={busy || !local} onClick={submit} className="relative overflow-hidden">
+    <Button size="sm" disabled={busy} onClick={submit} className="relative overflow-hidden">
       {busy && <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 bg-current opacity-20", percent === undefined && "w-full motion-safe:animate-pulse")} style={percent === undefined ? undefined : { width: percent + "%" }} />}
       <span className="relative" aria-live="polite">{label}</span>
-    </Button>}
+    </Button>
     {(error || status.message) && <p role="alert">{error || status.message}</p>}
   </section>
 }
