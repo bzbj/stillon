@@ -16,8 +16,10 @@ test("owner tools delegate through two workspaces and verify a file without loca
   })
   const finish: (() => void)[] = []
   const turns = spyOn(CodexTransportManager.prototype, "startTurn").mockImplementation(
-    async (): Promise<HarnessTurn> => {
+    async ({ content }): Promise<HarnessTurn> => {
+      if (content.startsWith("fail launch")) throw new Error("fixture launch failure")
       const end = Promise.withResolvers<void>()
+      const result = "turn-" + finish.length
       finish.push(() => end.resolve())
       async function* stream() {
         await end.promise
@@ -30,7 +32,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
             createdAt: Date.now(),
             durationMs: 1,
             isError: false,
-            result: "ok",
+            result,
           },
         }
       }
@@ -125,7 +127,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect((await call("A", "list_workspaces")).some((w: any) => w.id === c.id)).toBe(true)
     const task = await submit("A", b.id)
     expect((await call("A", "get_task", { taskId: task.taskId })).state).toBe("running")
-    await submit("B", c.id)
+    const child = await submit("B", c.id)
     await expect(submit("C", a.id)).rejects.toThrow("cycle")
     await expect(call("C", "list_schedules")).rejects.toThrow()
     await writeFile(path.join(root, "C", "report.md"), "result")
@@ -145,8 +147,50 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await submit("A", e.id)
     const other = await workspace("other")
     await expect(submit("A", other.id)).rejects.toThrow("concurrency")
-    finish[1]!()
-    expect((await call("A", "get_task", { taskId: task.taskId, waitSeconds: 2 })).text).toBe("ok")
+    const command = (command: object) =>
+      new Promise<void>((resolve, reject) => {
+        const id = crypto.randomUUID()
+        socket.onmessage = (e) => {
+          const message = JSON.parse(String(e.data))
+          if (message.id === id) message.type === "ack" ? resolve() : reject(Error(message.message))
+        }
+        socket.send(JSON.stringify({ v: 1, id, type: "command", command }))
+      })
+    const status = (taskId: string, waitSeconds = 0) => call("A", "get_task", { taskId, waitSeconds })
+    await command({ type: "chat.cancel", chatId: app.store.listChatsByProject(c.id)[0]!.id })
+    expect((await call("B", "get_task", { taskId: child.taskId })).state).toBe("cancelled")
+    const chatId = app.store.listChatsByProject(b.id)[0]!.id
+    const followUp = () => command({ type: "chat.send", chatId, content: "update" })
+    await followUp()
+    await followUp()
+    const firstExtra = finish.length
+    for (const index of [1, firstExtra]) {
+      const count = finish.length
+      finish[index]!()
+      for (let i = 0; i < 200 && finish.length === count; i++) await Bun.sleep(5)
+      expect(finish.length).toBe(count + 1)
+      expect((await status(task.taskId)).state).toBe("running")
+    }
+    finish[firstExtra + 1]!()
+    const completed = await status(task.taskId, 2)
+    expect(completed.state).toBe("completed")
+    expect(completed.text).toBe("turn-" + (firstExtra + 1))
+    await followUp()
+    expect(await status(task.taskId)).toEqual(completed)
+    finish.at(-1)!()
+    for (let i = 0; i < 200 && env.has("B"); i++) {
+      try {
+        await call("B", "list_workspaces")
+      } catch {
+        break
+      }
+      await Bun.sleep(5)
+    }
+    const failure = await submit("A", other.id)
+    const failedChat = app.store.listChatsByProject(other.id)[0]!.id
+    await command({ type: "chat.send", chatId: failedChat, content: "fail launch" })
+    finish.at(-1)!()
+    expect((await status(failure.taskId, 2)).state).toBe("failed")
     await expect(call("B", "list_workspaces")).rejects.toThrow("delegation access")
     const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")
     await writeFile(path.join(root, "data", "agent-token"), token, { mode: 0o600 })

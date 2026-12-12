@@ -100,7 +100,7 @@ export async function agentOperation(
   }
   if (req.method === "GET" && route.startsWith("tasks/")) {
     const taskId = route.slice(6)
-    const task = events.taskResult(caller, taskId)
+    const task = events.taskResult(caller, taskId, chat => store.getQueuedMessages(chat).map(message => message.id))
     if (!task || store.getChat(task.chat)?.projectId !== task.workspace)
       return reply({ error: "TASK_NOT_FOUND" }, 404)
     const detail = { taskId, conversationUrl: url.origin + "/chat/" + encodeURIComponent(task.chat) }
@@ -108,6 +108,7 @@ export async function agentOperation(
     if (!last?.type.startsWith("run."))
       return reply({ ...detail, state: last?.type === "input.required" ? "input_required" : "running" })
     const state = last.type.slice(4)
+    if (state === "cancelled") return reply({ ...detail, state, text: "" })
     let page = await store.getRecentMessagesPage(task.chat, 20, 256 * 1024)
     let answer: string | undefined, summary: string | undefined
     while (true) {

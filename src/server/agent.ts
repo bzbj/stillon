@@ -182,6 +182,7 @@ interface CodexManager {
 
 interface AgentCoordinatorArgs {
   getScheduleBridge?: (chatId: string) => ScheduleBridgeConfig | undefined
+  onQueuedTurn?: (chat: string, queuedId: string, run: string) => void
   onScheduleRunState?: (id: string, state: ScheduleRunState) => void
   store: EventStore
   addons?: ProviderAddons
@@ -963,6 +964,7 @@ function isConfirmedTurnSteerRejection(message: string) {
 
 export class AgentCoordinator {
   private readonly getScheduleBridge?: AgentCoordinatorArgs["getScheduleBridge"]
+  private readonly onQueuedTurn?: AgentCoordinatorArgs["onQueuedTurn"]
   private readonly onScheduleRunState?: AgentCoordinatorArgs["onScheduleRunState"]
   private readonly delegations = new Map<string,Delegation>()
   private readonly scheduleAccess = new Map<string, { allowed: boolean; automated: boolean }>()
@@ -989,6 +991,7 @@ export class AgentCoordinator {
 
   constructor(args: AgentCoordinatorArgs) {
     this.getScheduleBridge = args.getScheduleBridge
+    this.onQueuedTurn = args.onQueuedTurn
     this.onScheduleRunState = args.onScheduleRunState
     this.store = args.store
     this.addons = args.addons
@@ -1398,14 +1401,16 @@ export class AgentCoordinator {
   }
 
   private async startNextQueuedMessage(chatId: string) {
+    const previous = this.runIds.get(chatId)
     try {
       await this.maybeStartNextQueuedMessage(chatId)
     } catch (error) {
-      await this.recordStartFailure(chatId, error)
+      const run = this.runIds.get(chatId)
+      await this.recordStartFailure(chatId, error, run !== previous ? run : undefined)
     }
   }
 
-  private async recordStartFailure(chatId: string, error: unknown) {
+  private async recordStartFailure(chatId: string, error: unknown, runId?: string) {
     const message = error instanceof Error ? error.message : String(error)
     await this.store.appendMessage(
       chatId,
@@ -1415,7 +1420,9 @@ export class AgentCoordinator {
         isError: true,
         durationMs: 0,
         result: message,
-      })
+      }),
+      // Launch has already unwound, so getActiveRunId no longer identifies this turn.
+      runId,
     )
     await this.store.recordTurnFailed(chatId, message)
     this.emitStateChange(chatId)
@@ -1598,7 +1605,9 @@ export class AgentCoordinator {
       throw new ChatBusyError("Chat is already running")
     }
     this.restrictScheduleAccess(args.chatId)
-    this.runIds.set(args.chatId, args.scheduledRun?.id ?? crypto.randomUUID())
+    const runId = args.scheduledRun?.id ?? crypto.randomUUID()
+    this.runIds.set(args.chatId, runId)
+    if (args.consumeQueuedMessageId) this.onQueuedTurn?.(args.chatId, args.consumeQueuedMessageId, runId)
     let finishLaunch!: () => void
     control.launching = new Promise<void>((resolve) => {
       finishLaunch = resolve

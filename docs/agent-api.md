@@ -78,7 +78,10 @@ matching Origin (scheme, host and port). Use URL-encoded query parameters.
 
 Retry a lost submit response with the same request ID and payload. A conflict
 or unconfirmed result requires checking the conversation before resubmitting.
-For input_required, use the conversation link. Poll running tasks until completed,
+When a user queues revisions during a delegated turn, the task stays running
+through those revisions and returns the final reply. Independent messages sent
+after completion have their own results. Stopping the active task returns
+cancelled with empty text. For input_required, use the conversation link. Poll running tasks until completed,
 failed or cancelled. Task and file grants are independent of the browser session.
 
 Files are listed under the WebUI tree and Outputs rules. Use the task response

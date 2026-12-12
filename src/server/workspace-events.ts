@@ -14,6 +14,23 @@ export class WorkspaceEvents {
     if (!this.db.query<{name:string},[]>("PRAGMA table_info(event)").all().some(column=>column.name==="runId")) {
       this.db.exec("ALTER TABLE event ADD COLUMN runId TEXT")
     }
+    this.db.exec(`CREATE INDEX IF NOT EXISTS event_run ON event(chat,runId,seq);
+      CREATE TABLE IF NOT EXISTS task_continuation(
+        chat TEXT NOT NULL, run TEXT NOT NULL, pending TEXT NOT NULL, nextRun TEXT,
+        PRIMARY KEY(chat,run))`)
+  }
+
+  // A queued turn may continue a task. Later independent turns in the same chat never do.
+  followQueue(chat: string, run: string, pending: string[]) {
+    if (!pending.length) return
+    this.db.query("INSERT OR IGNORE INTO task_continuation(chat,run,pending) VALUES(?,?,?)")
+      .run(chat, run, JSON.stringify(pending))
+  }
+
+  startQueuedTurn(chat: string, queuedId: string, run: string) {
+    this.db.query(`UPDATE task_continuation SET nextRun=?
+      WHERE chat=? AND nextRun IS NULL AND EXISTS
+      (SELECT 1 FROM json_each(pending) WHERE value=?)`).run(run, chat, queuedId)
   }
 
   reserveTask(caller:string,id:string,request:string,workspace:string,fingerprint:string) {
@@ -31,15 +48,31 @@ export class WorkspaceEvents {
     this.db.query("UPDATE local_task SET chat=?,run=? WHERE id=?").run(chat,run,id)
   }
 
-  taskResult(caller:string,id:string) {
+  taskResult(caller:string,id:string, pending: (chat:string)=>string[]) {
     if (!this.db.query("SELECT 1 FROM sqlite_master WHERE name='local_task'").get()) return null
     const task=this.db.query<{workspace:string;chat:string;run:string},[string,string]>(
       "SELECT workspace,chat,run FROM local_task WHERE caller=? AND id=? AND run IS NOT NULL").get(caller,id)
     if (!task) return null
-    const latest=(condition:string)=>this.db.query<{message:string;type:string},[string,string,string]>(
+    return { ...task, ...this.progress(task.workspace,task.chat,task.run,pending(task.chat)) }
+  }
+
+  progress(workspace: string, chat: string, run: string, pending: string[]) {
+    const continuation = this.db.query<{nextRun:string|null;pending:string},[string,string]>(
+      "SELECT nextRun,pending FROM task_continuation WHERE chat=? AND run=?")
+    for (;;) {
+      const link = continuation.get(chat, run)
+      if (!link) break
+      if (!link.nextRun) {
+        const queued = new Set<string>(JSON.parse(link.pending))
+        if (pending.some(id => queued.has(id))) return {last:null, answer:null}
+        break
+      }
+      run = link.nextRun
+    }
+    const latest = (condition:string) => this.db.query<{message:string;type:string},[string,string,string]>(
       "SELECT message,type FROM event WHERE workspace=? AND chat=? AND runId=? AND "+condition+" ORDER BY seq DESC LIMIT 1")
-      .get(task.workspace,task.chat,task.run)
-    return {...task,last:latest("type!='message.received'"),answer:latest("type='message.created'")?.message}
+      .get(workspace,chat,run)
+    return {last:latest("type!='message.received'"), answer:latest("type='message.created'")?.message ?? null}
   }
 
   record(workspace: string,chat: string,entry: TranscriptEntry, runId:string|null) {
@@ -47,6 +80,7 @@ export class WorkspaceEvents {
     let type: string
     if (entry.kind === "assistant_text") type = entry.asyncQuestion ? "input.required" : "message.created"
     else if (entry.kind === "tool_call" && entry.tool.toolKind === "ask_user_question") type = "input.required"
+    else if (entry.kind === "interrupted") type = "run.cancelled"
     else if (entry.kind === "result") type = "run." + ({success:"completed",error:"failed",cancelled:"cancelled"} as const)[entry.subtype]
     else if (entry.kind === "user_prompt") type = "message.received"
     else return

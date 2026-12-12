@@ -287,6 +287,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   let schedules: ScheduleService | undefined
   const agent = new AgentCoordinator({
     getScheduleBridge: chatId => scheduleBridge?.forChat(chatId),
+    onQueuedTurn: (chat,id,run) => workspaceEvents.startQueuedTurn(chat,id,run),
     onScheduleRunState: (id, state) => schedules?.setState(id, state),
     store,
     addons,
@@ -311,7 +312,14 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       router.scheduleBroadcast()
     },
   })
-  store.onTranscriptAppend = (workspace,chat,entry) => workspaceEvents.record(workspace,chat,entry,agent.getActiveRunId(chat))
+  store.onTranscriptAppend = (workspace, chat, entry, recordedRun) => {
+    const run = recordedRun ?? agent.getActiveRunId(chat)
+    if (run && ((entry.kind === "result" && entry.subtype === "success") ||
+        (entry.kind === "interrupted" && entry.hidden))) {
+      workspaceEvents.followQueue(chat, run, store.getQueuedMessages(chat).map(message => message.id))
+    }
+    workspaceEvents.record(workspace, chat, entry, run)
+  }
   try {
     schedules = new ScheduleService(new ScheduleStore(store.dataDir), { events: store, start: (schedule, run) => agent.tryStartScheduledTurn(schedule, run), changed: () => router?.scheduleBroadcast() })
   } catch {
@@ -589,6 +597,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             if (!store.getProject(projectId)) return new Response(null, { status: 404 })
             const response = (data: unknown) => Response.json(data, { headers: { "Cache-Control": "no-store" } })
             if (workspaceRead[2] === "events") {
+              const taskRun = url.searchParams.get("taskRun")
+              if (taskRun) {
+                const chat = url.searchParams.get("chat") ?? ""
+                if (store.getChat(chat)?.projectId !== projectId) return new Response(null,{status:404})
+                const pending = store.getQueuedMessages(chat).map(message => message.id)
+                return response({progress: workspaceEvents.progress(projectId,chat,taskRun,pending)})
+              }
               const raw = url.searchParams.get("after")
               if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) return new Response(null,{status:400})
               return response(workspaceEvents.page(projectId,raw === null ? null : Number(raw)))
