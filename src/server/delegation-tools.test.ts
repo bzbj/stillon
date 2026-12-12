@@ -117,12 +117,12 @@ test("owner tools delegate through two workspaces and verify a file without loca
     } finally {
       await client.close()
     }
-    const submit = (from: string, workspaceId: string) =>
+    const submit = (from: string, workspaceId: string, requestId = crypto.randomUUID()) =>
       call(from, "submit_task", {
         workspaceId,
         text: "test",
         provider: "codex",
-        requestId: crypto.randomUUID(),
+        requestId,
       })
     expect((await call("A", "list_workspaces")).some((w: any) => w.id === c.id)).toBe(true)
     const task = await submit("A", b.id)
@@ -178,20 +178,22 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await followUp()
     expect(await status(task.taskId)).toEqual(completed)
     finish.at(-1)!()
-    for (let i = 0; i < 200 && env.has("B"); i++) {
-      try {
-        await call("B", "list_workspaces")
-      } catch {
-        break
+    // A persisted result can precede coordinator teardown. Retry only the
+    // explicit busy response and keep one request ID for this follow-up.
+    const resume = async () => {
+      const requestId = crypto.randomUUID()
+      const deadline = Date.now() + 2000
+      for (;;) {
+        try {
+          return await submit("A", b.id, requestId)
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== "CONVERSATION_BUSY" || Date.now() >= deadline)
+            throw error
+          await Bun.sleep(10)
+        }
       }
-      await Bun.sleep(5)
     }
-    for (let i = 0; i < 200; i++) {
-      const page = await app.store.getRecentMessagesPage(chatId, 2, 4096)
-      if (page.messages.at(-1)?.kind === "result") break
-      await Bun.sleep(10)
-    }
-    const next = await submit("A", b.id)
+    const next = await resume()
     expect(next.taskId).not.toBe(task.taskId)
     expect((await status(next.taskId)).conversationUrl).toBe(completed.conversationUrl)
     expect(await status(task.taskId)).toEqual(completed)
