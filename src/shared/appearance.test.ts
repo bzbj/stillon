@@ -11,6 +11,27 @@ describe("appearance API", () => {
     })
     expect(normalizeAppearance({ fontSize: NaN, sidebarWidth: null }).sidebarWidth).toBeNull()
   })
+  test("only accent tokens change across presets with native and custom backgrounds", () => {
+    for (const mode of ["light", "dark"] as const) {
+      for (const surface of ["solid", "soft", "glass"] as const) {
+        for (const colors of [{}, { lightBackground: "#ffffff", darkBackground: "#121212" }]) {
+          const settings = { ...defaultAppearance(), ...colors, surface }
+          const baseline = appearanceVariables(settings, mode)
+          const primaries = new Set<string>()
+          for (const palette of APPEARANCE_PALETTES) {
+            const vars = appearanceVariables({ ...settings, palette }, mode)
+            primaries.add(vars["--primary"]!)
+            expect(vars["--ring"]).toBe(vars["--primary"])
+            for (const key of ["--primary", "--primary-foreground", "--ring", "--accent"]) delete vars[key]
+            const neutral = { ...baseline }
+            for (const key of ["--primary", "--primary-foreground", "--ring", "--accent"]) delete neutral[key]
+            expect(vars).toEqual(neutral)
+          }
+          expect(primaries.size).toBe(5)
+        }
+      }
+    }
+  })
   test("partial changes preserve the rest of the skin", () => {
     const current = normalizeAppearance({ palette: "ocean", accent: "#12ABCD", density: "compact", backgroundAsset: `${"a".repeat(64)}.png` })
     expect(mergeAppearance(current, { sidebarWidth: 333 })).toEqual({ ...current, sidebarWidth: 333 })

@@ -35,7 +35,7 @@ describe("personal appearance files", () => {
       await manager.writePatch({ appearance: imported.appearance })
       await manager.writePatch({ appearance: { chatWidth: "wide" } })
       const reloaded = await readAppSettingsSnapshot(manager.filePath)
-      expect(reloaded.appearance).toMatchObject({ palette: "forest", density: "compact", sidebarWidth: 335, chatWidth: "wide", skinName: "Personal", backgroundAsset: imported.appearance.backgroundAsset })
+      expect(reloaded.appearance).toMatchObject({ palette: "moss", density: "compact", sidebarWidth: 335, chatWidth: "wide", skinName: "Personal", backgroundAsset: imported.appearance.backgroundAsset })
       const exported = await exportSkin(first, reloaded.appearance)
       expect(exported.background?.base64).toBe(png.toString("base64"))
       expect(JSON.stringify(exported)).not.toContain(first)

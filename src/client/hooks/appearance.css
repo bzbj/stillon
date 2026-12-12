@@ -20,14 +20,6 @@ html[data-stillon-appearance="custom"] body {
   background-position: center;
   opacity: var(--stillon-wallpaper-opacity, 0);
 }
-html[data-stillon-surface="glass"] [data-stillon-part="workspace"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  pointer-events: none;
-  background-image: var(--stillon-material-backdrop, none);
-}
 html[data-stillon-wallpaper="visible"] [data-stillon-part="page"] {
   background: transparent;
 }
@@ -141,4 +133,20 @@ html [data-stillon-part="workspace-card"][data-workspace-active="true"] {
 [data-stillon-part="workspace-avatar-companion"] {
   position: absolute; z-index: 2; left: -22%; top: 34%; width: 72%; height: 72%;
   border-radius: 50%; background: hsl(var(--background)); padding: 1.5px;
+}
+
+/* Resolve Tailwind colors against the draft, independently of the applied theme. */
+[data-preview-surface] {
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-background: hsl(var(--background));
+  --color-border: hsl(var(--border));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-preview-surface] .bg-primary,
+  [data-preview-card] .bg-primary\/5 {
+    transition: background-color 170ms, color 170ms, border-color 170ms;
+  }
 }
