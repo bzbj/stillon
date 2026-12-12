@@ -37,11 +37,15 @@ export async function agentFiles(
       return reply({ error: "INVALID_REFERENCE" }, 403)
     const [expires, filePath] = JSON.parse(Buffer.from(payload, "base64url").toString())
     if (expires <= Date.now()) return reply({ error: "EXPIRED_REFERENCE" }, 410)
-    return files.content(
+    const response = await files.content(
       req,
       { kind: "project-file", projectId, filePath, address: filePath, markdown: false },
       true,
     )
+    // Streaming relays replace HTTP framing. Preserve the original byte count separately.
+    const length = response.headers.get("content-length")
+    if (length !== null) response.headers.set("x-stillon-file-size", length)
+    return response
   }
   const outputs = url.searchParams.get("view") === "outputs"
   const target = new URL(

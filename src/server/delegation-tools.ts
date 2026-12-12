@@ -103,9 +103,10 @@ async function save(
     const sha256 = hash.digest("hex")
     const check = createHash("sha256")
     for await (const chunk of createReadStream(temp)) check.update(chunk)
+    const size = response.headers.get("x-stillon-file-size") ?? response.headers.get("content-length")
     if (
-      !response.headers.has("content-length") ||
-      bytes !== Number(response.headers.get("content-length")) ||
+      size === null ||
+      bytes !== Number(size) ||
       sha256 !== check.digest("hex") ||
       (expected && sha256 !== expected.toLowerCase())
     )
