@@ -29,7 +29,24 @@ tools only. Provider processes retain their normal operating system permissions.
    the optional expected hash before publishing it in the calling workspace
    root. Existing files are never replaced.
 
-A child may delegate further. Each root turn permits three delegation hops
+### Other computers
+
+On a bound computer, owner turns can explicitly request
+`list_workspaces({"scope":"connected"})`. This returns other computers on the
+bound account and accepted workspace invitations. Match both the computer and
+the workspace. Ask for clarification on ambiguous names. Include `hostId` and
+`workspaceId` in remote submissions, listings and downloads. Poll with the
+entire returned task ID in the original chat. The conversation link opens on
+the target. Downloads land in the initiating workspace. Use updated hosts
+at both ends and a compatible gateway for verified transfers.
+
+A remote task runs with the selected workspace's access. It cannot use the
+target owner's account for onward delegation. Membership is checked again
+on each call. Local calls omit `hostId` and work during Connect outages.
+
+### Local delegation limits
+
+A local child may delegate further. Each root turn permits three delegation hops
 and four concurrent descendants. Returning to an ancestor workspace is blocked.
 Delegation does not confer permission to change schedules. Closing the parent
 turn ends its tool access. Accepted child tasks have their own conversations.
