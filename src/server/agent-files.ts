@@ -41,10 +41,11 @@ export async function agentFiles(
       req,
       { kind: "project-file", projectId, filePath, address: filePath, markdown: false },
       true,
+      url.searchParams.has("chunkOffset") ? Number(url.searchParams.get("chunkOffset")) : undefined,
     )
     // Streaming relays replace HTTP framing. Preserve the original byte count separately.
     const length = response.headers.get("content-length")
-    if (length !== null) response.headers.set("x-stillon-file-size", length)
+    if (length !== null && !response.headers.has("x-stillon-file-size")) response.headers.set("x-stillon-file-size", length)
     return response
   }
   const outputs = url.searchParams.get("view") === "outputs"

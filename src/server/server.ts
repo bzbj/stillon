@@ -331,7 +331,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const disposeStatisticsSettings = appSettings.onChange(() => store.syncStatisticsSettings())
   const localHtmlPreviews = createLocalHtmlPreviewManager()
   const previewFiles = new PreviewFiles(id => store.getProject(id)?.localPath)
-  const delegation = new DelegationTools(agent, store, workspaceEvents, previewFiles, () => actualPort,
+  const delegation = new DelegationTools(agent, store, workspaceEvents, previewFiles, remoteOperations, () => actualPort,
     (payload,valid) => {
       if (!connector) throw new Error("Connect unavailable")
       return connector.workspaceOperation(payload,valid)
@@ -582,7 +582,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
 
           if (url.pathname.startsWith("/api/agent/v1/")) {
             if (ingress.kind !== "local") return new Response(null,{status:403})
-            return await localAgent(req,url,store,agent,workspaceEvents,previewFiles)
+            return await localAgent(req,url,store,agent,workspaceEvents,previewFiles,remoteOperations)
           }
           const delegationLinks = /^\/api\/chats\/([^/]+)\/delegations$/.exec(url.pathname)
           if (delegationLinks && req.method === "GET") {
@@ -623,7 +623,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             }
             if (workspaceRead[2] === "conversations") {
               return response(store.listChatsByProject(projectId).map(({ id, title, provider, updatedAt }) =>
-                ({ id, title, provider, updatedAt })))
+                ({ id, title, provider, updatedAt, runId:agent.getActiveRunId(id) })))
             }
             if (workspaceRead[2] === "presets") {
               const presets = normalizeQuickCommands(appSettings.getSnapshot().quickCommands)

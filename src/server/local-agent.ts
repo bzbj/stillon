@@ -1,3 +1,5 @@
+import { conversationId, controlInput, controlCommand, messagesInput, listInput } from "./conversation-api"
+import type { RemoteOperations } from "./connect/operations"
 import { historyEntry, historyPage, historyQuery } from "./task-history"
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
 import { readFile, lstat } from "node:fs/promises"
@@ -12,6 +14,7 @@ import { agentFiles, reply } from "./agent-files"
 
 const input = z
   .object({
+    conversationId: conversationId.optional(),
     continueTaskId: z.string().uuid().optional(),
     requestId: z.string().uuid(),
     workspaceId: z.string().min(1).max(256),
@@ -42,10 +45,22 @@ export async function localAgent(
   agent: AgentCoordinator,
   events: WorkspaceEvents,
   files: PreviewFiles,
+  receipts: RemoteOperations,
 ) {
   const caller = await authenticate(req, store.dataDir)
   if (!caller) return reply({ error: "AUTH_REQUIRED" }, 401)
-  return agentOperation(req, url, store, agent, events, files, caller)
+  // A separate opt-in belongs to this token only. Rotation invalidates it.
+  const marker = path.join(store.dataDir, "agent-token.conversations")
+  let conversations = false
+  if (url.pathname.endsWith("/tasks") && req.method === "POST" ||
+      /\/(conversations|messages|control)$/.test(url.pathname)) {
+    try {
+      const info = await lstat(marker)
+      conversations = info.isFile() && info.size <= 66 && (process.platform === "win32" || !(info.mode & 0o077))
+        && (await readFile(marker,"utf8")).trim() === caller
+    } catch { /* Absent or unreadable means no history access. */ }
+  }
+  return agentOperation(req, url, store, agent, events, files, receipts, caller, conversations)
 }
 
 export async function agentOperation(
@@ -55,7 +70,9 @@ export async function agentOperation(
   agent: AgentCoordinator,
   events: WorkspaceEvents,
   files: PreviewFiles,
+  receipts: RemoteOperations,
   caller: string,
+  conversations: boolean,
   parent?: { chat: string; context: Delegation },
 ) {
   const route = url.pathname.slice("/api/agent/v1/".length)
@@ -71,6 +88,54 @@ export async function agentOperation(
       caller,
       route === "download",
     )
+  if (req.method === "GET" && (route === "conversations" || route === "messages")) {
+    if (!conversations) return reply({error:"CONVERSATION_ACCESS_REQUIRED"},403)
+    const args = Object.fromEntries(url.searchParams)
+    const parsed = (route === "messages" ? messagesInput : listInput).safeParse(args)
+    if (!parsed.success || Object.keys(args).length !== url.searchParams.size)
+      return reply({error:"INVALID_QUERY"},400)
+    const {workspaceId} = parsed.data
+    if (!store.getProject(workspaceId)) return reply({error:"WORKSPACE_NOT_FOUND"},404)
+    if (route === "conversations")
+      return reply(store.listChatsByProject(workspaceId).map(({id,title,provider,updatedAt}) =>
+        ({id,title,provider,updatedAt,runId:agent.getActiveRunId(id)})))
+    const chat = store.getChat(args.conversationId!)
+    if (!chat || chat.archivedAt || chat.projectId !== workspaceId) return reply({error:"NOT_FOUND"},404)
+    return reply(args.before ? await store.getMessagesPageBefore(chat.id,args.before,20)
+      : await store.getRecentMessagesPage(chat.id,20,256*1024))
+  }
+  if (req.method === "POST" && route === "control") {
+    if (!conversations) return reply({error:"CONVERSATION_ACCESS_REQUIRED"},403)
+    if (Number(req.headers.get("content-length") ?? Infinity)>65536) return reply({error:"BODY_TOO_LARGE"},413)
+    const parsed = controlInput.safeParse(await req.json().catch(()=>null))
+    if (!parsed.success) return reply({error:"INVALID_CONTROL"},400)
+    const {operationId:id,workspaceId,conversationId} = parsed.data
+    const chat = store.getChat(conversationId)
+    if (!store.getProject(workspaceId) || !chat || chat.archivedAt || chat.projectId !== workspaceId)
+      return reply({error:"NOT_FOUND"},404)
+    const command = controlCommand(parsed.data)
+    const owner = JSON.stringify(["agent",caller,workspaceId])
+    try {
+      const prior = receipts.begin(owner,id,command)
+      if (prior) return prior.type === "ack" ? reply(prior.result)
+        : reply({error:prior.type==="error" ? prior.message : "UNAVAILABLE"},409)
+    } catch { return reply({error:"INVALID_OR_CONFLICTING_OPERATION"},409) }
+    try {
+      if (command.type==="chat.cancel") {
+        if (agent.getActiveRunId(chat.id)!==command.runId) throw new Error("Stale run")
+        await agent.cancel(chat.id,{runId:command.runId})
+      } else {
+        agent.restrictScheduleAccess(chat.id)
+        await agent.answerConversationQuestion(command,id)
+      }
+      const result = {operationId:id,accepted:true}
+      receipts.finish(owner,{v:1,type:"ack",id,result})
+      return reply(result)
+    } catch {
+      receipts.finish(owner,{v:1,type:"error",id,message:"CONTROL_UNAVAILABLE"})
+      return reply({error:"CONTROL_UNAVAILABLE"},409)
+    }
+  }
   if (req.method === "GET" && route === "tasks") {
     const query = historyQuery(url.searchParams)
     if (!query) return reply({ error: "INVALID_HISTORY_QUERY" }, 400)
@@ -92,15 +157,18 @@ export async function agentOperation(
     if (!parsed.success) return reply({ error: "INVALID_TASK" }, 400)
     const { workspaceId, requestId, text, provider, continueTaskId } = parsed.data
     if (!store.getProject(workspaceId)) return reply({ error: "WORKSPACE_NOT_FOUND" }, 404)
+    const selected = parsed.data.conversationId
+    if (selected && !conversations) return reply({error:"CONVERSATION_ACCESS_REQUIRED"},403)
+    if (selected && continueTaskId) return reply({error:"INVALID_TASK"},400)
     const id = randomUUID()
-    const fingerprint = digest(JSON.stringify([workspaceId, text, provider, ...(continueTaskId ? [continueTaskId] : [])])).toString("hex")
+    const fingerprint = digest(JSON.stringify([workspaceId, text, provider, ...(selected ? [{conversationId:selected}] : continueTaskId ? [continueTaskId] : [])])).toString("hex")
     const task = events.reserveTask(caller, id, requestId, workspaceId, fingerprint)
     if (task.fingerprint !== fingerprint) return reply({ error: "TASK_REQUEST_CONFLICT" }, 409)
     let chatId: string | undefined
-    if (task.id === id && continueTaskId) {
-      const prior = events.taskResult(caller, continueTaskId, chat => store.getQueuedMessages(chat).map(m => m.id))
-      const chat = prior && prior.workspace === workspaceId ? store.getChat(prior.chat) : null
-      if (!chat || chat.archivedAt || chat.projectId !== workspaceId || !prior) {
+    if (task.id === id && (selected || continueTaskId)) {
+      const prior = continueTaskId && events.taskResult(caller, continueTaskId, chat => store.getQueuedMessages(chat).map(m => m.id))
+      const chat = selected ? store.getChat(selected) : prior && prior.workspace === workspaceId ? store.getChat(prior.chat) : null
+      if (!chat || chat.archivedAt || chat.projectId !== workspaceId) {
         events.releaseUnstartedTask(id)
         return reply({ error: "CONVERSATION_UNAVAILABLE" }, 409)
       }
@@ -108,7 +176,7 @@ export async function agentOperation(
         events.releaseUnstartedTask(id)
         return reply({ error: "PROVIDER_MISMATCH" }, 409)
       }
-      if (!prior.last?.type.startsWith("run.") || !agent.canContinueDelegation(chat.id)) {
+      if ((prior && !prior.last?.type.startsWith("run.")) || !agent.canContinueDelegation(chat.id)) {
         events.releaseUnstartedTask(id)
         return reply({ error: "CONVERSATION_BUSY" }, 409)
       }
