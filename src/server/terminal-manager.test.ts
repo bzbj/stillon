@@ -125,8 +125,19 @@ describeIfSupported("TerminalManager", () => {
     const { manager, getOutput } = await createSession(terminalId)
 
     try {
+      // Split markers so terminal input echo cannot satisfy the output checks.
+      const prompt = "__STILLON_PROMPT__"
+      const fish = path.basename(manager.getSnapshot(terminalId)!.shell) === "fish"
+      manager.write(terminalId, fish
+        ? "function fish_prompt; printf '__STILLON_''PROMPT__'; end\r"
+        : "PS1='__STILLON_''PROMPT__'\r")
+      await waitForOutputToContain(getOutput, prompt)
+      const offset = getOutput().length
       manager.write(terminalId, "\x03")
-      manager.write(terminalId, "printf '__STILLON_AFTER_IDLE_INT__\\n'\r")
+      // Some shells redraw an empty prompt only after a newline.
+      manager.write(terminalId, "\r")
+      await waitForOutputToContain(() => getOutput().slice(offset), prompt)
+      manager.write(terminalId, "printf '__STILLON_AFTER_''IDLE_INT__\\n'\r")
 
       await waitForOutputToContain(getOutput, "__STILLON_AFTER_IDLE_INT__")
 

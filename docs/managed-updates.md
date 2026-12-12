@@ -296,6 +296,13 @@ OS-owned task is needed. Check the installed version's behavior because older
 pinned controllers do not support `--wait-idle`; only for those, submit a plain
 request from an OS-owned task delayed until the initiating turn has ended.
 A prepare-only request cannot also wait for idle.
+
+Allow time for preparation to download, build and verify the candidate. If the
+command goes quiet or the calling tool times out, use `update status` and the
+existing transaction log to follow progress. Continue waiting while the worker
+is preparing the candidate. Diagnose a recorded failure before submitting
+another request.
+
 For custom/unmanaged services, preserve the launcher and follow the source
 workflow; do not silently adopt them into managed updates. The unauthenticated
 `/health?update-setup=1` readiness probe is for legacy setup, not a replacement for

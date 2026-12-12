@@ -1,0 +1,108 @@
+# Agent API v1
+
+**Local-first, Connect-optional.** Use the existing StillOn listener at
+`http://127.0.0.1:3210/api/agent/v1` or the configured Connect HTTPS origin
+with the same path. No extra listener is required. A local caller never needs
+a Connect account. Model providers may need network access.
+
+## Built-in workspace delegation
+
+Ask an agent in an owner conversation to have another workspace prepare a
+report and bring the file back. During an execution turn, StillOn supplies
+the tools through its existing local MCP bridge and CLI fallback. No separate
+skill, local token file or Connect login is needed. The tools work on the
+computer running the agent, including when its owner visits through Connect.
+
+Owner turns can discover all current and future workspaces. Shared users,
+external API submissions and planning turns do not receive this automatic
+grant. The tool handler rechecks access on every call. This governs StillOn
+tools only. Provider processes retain their normal operating system permissions.
+
+1. Use `list_workspaces` to resolve the target and `submit_task` to start
+   a new conversation there. Include a fresh request UUID. Ask for the relative
+   file path and SHA-256 when a deliverable is needed.
+2. Call `get_task` with the task ID and up to 10 seconds of waiting per call.
+   Repeat while running. A task that needs input has a conversation link.
+3. Use `list_files` in the reported directory and pass the matching fileRef
+   to `download_file` with a new filename and the expected hash when available.
+   StillOn verifies the byte count and SHA-256 of the saved copy and checks
+   the optional expected hash before publishing it in the calling workspace
+   root. Existing files are never replaced.
+
+### Other computers
+
+On a bound computer, owner turns can explicitly request
+`list_workspaces({"scope":"connected"})`. This returns other computers on the
+bound account and accepted workspace invitations. Match both the computer and
+the workspace. Ask for clarification on ambiguous names. Include `hostId` and
+`workspaceId` in remote submissions, listings and downloads. Poll with the
+entire returned task ID in the original chat. The conversation link opens on
+the target. Downloads land in the initiating workspace. Use updated hosts
+at both ends and a compatible gateway for verified transfers.
+
+A remote task runs with the selected workspace's access. It cannot use the
+target owner's account for onward delegation. Membership is checked again
+on each call. Local calls omit `hostId` and work during Connect outages.
+
+### Local delegation limits
+
+A local child may delegate further. Each root turn permits three delegation hops
+and four concurrent descendants. Returning to an ancestor workspace is blocked.
+Delegation does not confer permission to change schedules. Closing the parent
+turn ends its tool access. Accepted child tasks have their own conversations.
+
+## External client access
+
+The local API is off until the owner grants access. For a standard install,
+run these commands from the repository after starting the updated server.
+
+```sh
+cd skills/stillon-delegate
+python3 scripts/client.py init-local
+python3 scripts/client.py --local list
+python3 scripts/client.py --local files WORKSPACE_ID --outputs
+python3 scripts/client.py --local download WORKSPACE_ID FILE_REF ./report.xlsx
+```
+
+The local grant permits task execution with the configured agent permissions
+and file reads across all current and future workspaces. Only give it to trusted
+programs. The helper exclusively creates a 32-byte random base64url token in
+`~/.stillon/data/agent-token` (owner-only on Unix). A custom data directory uses
+the same filename. Delete the file to revoke subsequent requests. Protect this
+file and keep it outside shared folders. A password-protected listener still
+requires its normal authenticated session in addition to the grant. The example
+client targets the default accountless local listener.
+
+For remote access, authorize the target computer in Connect under Agent access.
+Select file access if needed. Existing task grants do not acquire file access.
+Store the endpoint and token in a private JSON file with keys `endpoint` and
+`token`. Use `--config PATH` instead of `--local`. Keep local and remote
+credentials separate. Do not transfer a task ID or file reference across grants.
+
+## Operations
+
+Send `Authorization: Bearer TOKEN`. For POST send JSON, Content-Length and the
+matching Origin (scheme, host and port). Use URL-encoded query parameters.
+
+| Method and path | Result |
+| --- | --- |
+| GET /workspaces | Array of workspace IDs and titles |
+| POST /tasks | Submit workspaceId, requestId (UUID), text and optional provider (codex or claude). Returns 202 and taskId |
+| GET /tasks/{taskId} | state, conversationUrl and terminal text when available |
+| GET /files?workspaceId=ID&path=DIR | One directory of entries with truncated flag. Omit path for root |
+| GET /files?workspaceId=ID&view=outputs | Recent output items and partial flag |
+| GET /download?workspaceId=ID&fileRef=REF | Original attachment bytes |
+
+Retry a lost submit response with the same request ID and payload. A conflict
+or unconfirmed result requires checking the conversation before resubmitting.
+When a user queues revisions during a delegated turn, the task stays running
+through those revisions and returns the final reply. Independent messages sent
+after completion have their own results. Stopping the active task returns
+cancelled with empty text. For input_required, use the conversation link. Poll running tasks until completed,
+failed or cancelled. Task and file grants are independent of the browser session.
+
+Files are listed under the WebUI tree and Outputs rules. Use the task response
+to identify the intended deliverable. Recent outputs can belong to other tasks.
+A fileRef identifies a current path, expires after 15 minutes or server restart,
+and requires authorization again on download. Refresh the listing after expiry.
+Verify attachment headers and transfer completion before keeping a download.

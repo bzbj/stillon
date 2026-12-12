@@ -4,10 +4,23 @@ StillOn uses semantic versions for compatibility and working-dog edition names
 for product maturity. The number answers "which build is this?"; the edition
 answers "what kind of StillOn is this?"
 
+Review each proposal against the [three product principles](product-philosophy.md).
+Describe how it helps a workspace retain knowledge about the work and how it
+helps people and agents collaborate through documents. Weigh those benefits
+against startup time, resource use and added complexity. Keep work that coding
+agents already handle in the agents.
+
 This is a direction document, not a delivery calendar. Scope and sequencing may
 change as the project learns from real installations. An edition advances only
 after an explicit project decision; patch and minor releases do not advance it
 automatically.
+
+## Local-first, Connect-optional
+
+Every roadmap change must preserve direct local access on the existing listener.
+The WebUI and [Agent API](agent-api.md) must work without a Connect account or a
+reachable gateway. Keep local authority on the computer and test both cold start
+and loss of the remote service.
 
 ## Why working dogs
 

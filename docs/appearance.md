@@ -1,9 +1,9 @@
 # Personal appearance
 
 Open **Settings → Appearance** to choose Light, Dark or System and a separate accent color.
-StillOn (default), Celadon, Clay, Iris and Moss each have light and dark variants.
+StillOn (default), Cobalt, Clay, Iris and Jade each have light and dark variants.
 Selecting a preset clears the custom accent and keeps backgrounds and wallpaper.
-Older skins map Ocean to Celadon, Forest to Moss, Violet to Iris and Sand to Clay.
+Older skins map Ocean and Celadon to Cobalt, Forest and Moss to Jade, Violet to Iris and Sand to Clay.
 You can also set typography, corners, list density, panel style, sidebar and
 conversation widths, and a local background image. Text colors adjust for the
 selected background and accent.
@@ -78,7 +78,7 @@ without changing the applied appearance. Invalid packages do not alter settings.
     "font": "system",
     "fontSize": 14,
     "cornerRadius": 12,
-    "density": "comfortable",
+    "density": "compact",
     "surface": "soft",
     "sidebarWidth": 300,
     "chatWidth": "wide",
@@ -96,11 +96,11 @@ bounded before parsing; image signatures/dimensions and declared MIME are checke
 
 | Preference | Values / bounds |
 | --- | --- |
-| `palette` | `default`, `celadon`, `clay`, `iris`, `moss` |
+| `palette` | `default`, `cobalt`, `clay`, `iris`, `moss` (Jade) |
 | `accent`, `lightBackground`, `darkBackground` | `#rrggbb` or `null` to use palette |
 | `font` | `body`, `system`, `mono` |
 | `fontSize`, `cornerRadius` | 13–18 px, 4–20 px |
-| `density` | `comfortable`, `compact` |
+| `density` | `dense` (Compact), `compact` (Medium, default), `comfortable` (Spacious) |
 | `surface` | `solid`, `soft`, `glass` |
 | `sidebarWidth` | 220–520 px, or `null` for existing browser width |
 | `chatWidth` | `comfortable`, `wide`, `full` |
@@ -121,7 +121,7 @@ Workspace cards expose `data-workspace-active`, `data-workspace-working` and
 The implementation maps palette primitives to existing semantic tokens such as
 `--background`, `--foreground`, `--primary`, `--border`, `--radius`, then to
 `--stillon-font`, `--stillon-font-size`, `--stillon-row-height`,
-`--stillon-row-padding`, `--stillon-chat-width`, `--stillon-composer-width`,
+`--stillon-row-padding`, `--stillon-header-padding`, `--stillon-chat-width`, `--stillon-composer-width`,
 `--stillon-surface`, `--stillon-surface-shadow`, `--stillon-wallpaper`, and
 `--stillon-wallpaper-opacity`. Skins set documented preference values; the host
 owns selectors and CSS compilation. Mobile keeps its full-screen sidebar.

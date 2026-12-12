@@ -2,6 +2,19 @@ import { describe, expect, test } from "bun:test"
 import { APPEARANCE_PALETTES, appearanceVariables, contrastRatio, defaultAppearance, mergeAppearance, normalizeAppearance, paletteSwatch, readableForeground } from "./appearance"
 
 describe("appearance API", () => {
+  test("Jade preserves the Moss skin ID and uses readable button labels", () => {
+    for (const [mode, color] of [["light", "#068442"], ["dark", "#06ad56"]] as const) {
+      expect(paletteSwatch("moss", mode)[0]).toBe(color)
+      expect(contrastRatio(color, readableForeground(color))).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+  test("Cobalt replaces Ocean and Celadon while preserving custom accents", () => {
+    for (const palette of ["ocean", "celadon", "cobalt"]) {
+      expect(normalizeAppearance({ palette, accent: "#123456" })).toMatchObject({ palette: "cobalt", accent: "#123456" })
+    }
+    expect(paletteSwatch("cobalt", "light")[0]).toBe("#165ce0")
+    expect(paletteSwatch("cobalt", "dark")[0]).toBe("#79aaff")
+  })
   test("old installations and unsupported schemas use built-in defaults", () => {
     for (const value of [undefined, null, [], "custom", { schemaVersion: 2, palette: "forest" }]) expect(normalizeAppearance(value)).toEqual(defaultAppearance())
   })
@@ -47,6 +60,15 @@ describe("appearance API", () => {
       }
     }
   })
+  test("Medium is the default and saved list spacing survives normalization", () => {
+    expect(defaultAppearance().density).toBe("compact")
+    expect(normalizeAppearance({ density: "unknown" }).density).toBe("compact")
+    for (const [density, height, padding] of [["dense", "26px", "1px"], ["compact", "30px", "4px"], ["comfortable", "38px", "8px"]] as const) {
+      const vars = appearanceVariables(normalizeAppearance({ density }), "light")
+      expect(vars["--stillon-row-height"]).toBe(height)
+      expect(vars["--stillon-row-padding"]).toBe(padding)
+    }
+  })
   test("partial changes preserve the rest of the skin", () => {
     const current = normalizeAppearance({ palette: "ocean", accent: "#12ABCD", density: "compact", backgroundAsset: `${"a".repeat(64)}.png` })
     expect(mergeAppearance(current, { sidebarWidth: 333 })).toEqual({ ...current, sidebarWidth: 333 })
@@ -57,7 +79,7 @@ describe("appearance API", () => {
       for (const mode of ["light", "dark"] as const) {
         const variables = appearanceVariables({ ...defaultAppearance(), palette }, mode)
         expect(variables["--stillon-wallpaper"]).toBe("none")
-        expect(variables["--stillon-row-height"]).toBe("38px")
+        expect(variables["--stillon-row-height"]).toBe("30px")
       }
     }
     for (const color of ["#777777", "#888888", "#f4eeff", "#000000", "#cc6677", "#ffffff"]) expect(contrastRatio(color, readableForeground(color))).toBeGreaterThanOrEqual(4.5)

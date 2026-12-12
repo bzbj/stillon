@@ -2,6 +2,8 @@
 
 Thanks for helping improve StillOn.
 
+Use all three [product principles](docs/product-philosophy.md) when designing a feature. Explain the trade-off for additions using the [roadmap guidance](docs/roadmap.md).
+
 ## Development
 
 Install Bun 1.3.14 or newer, then run:
