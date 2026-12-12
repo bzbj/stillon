@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { AgentCoordinator } from "./agent"
+import { AppSettingsManager } from "./app-settings"
 import { EventStore } from "./event-store"
 import { asyncQuestionKey, type AsyncQuestionContext, type TranscriptEntry } from "../shared/types"
 
@@ -56,8 +57,10 @@ async function createHarness(managerOverrides: Record<string, unknown> = {}) {
     stopAll: () => {},
     ...managerOverrides,
   }
+  const settings = new AppSettingsManager(join(dataDir, "settings.json"))
   const coordinator = new AgentCoordinator({
     store,
+    getChatDefaults: () => settings.getSnapshot(),
     onStateChange: () => {},
     codexManager: manager as never,
   })
@@ -101,6 +104,36 @@ describe("AgentCoordinator.answerAsyncQuestion", () => {
     expect(queued[0]!.content).toBe("回答问题：Which output format?\n答案：HTML")
     expect(store.getAsyncQuestionResponse(chatId, KEY)?.status).toBe("queued")
     expect(store.getAsyncQuestionResponse(chatId, KEY)?.localMessageId).toBe(result.localMessageId)
+  })
+
+  test.each(["async", "workspace"])("%s answer starts with the last turn preferences and preserves them", async (entry) => {
+    const starts: unknown[] = []
+    const { store, chatId, coordinator } = await createHarness({
+      startTurn: async (args: unknown) => {
+        starts.push(args)
+        return { provider: "codex", stream: (async function* () {})(), close: () => {} }
+      },
+    })
+    const preferences = {
+      provider: "codex", model: "gpt-6.3-astra",
+      modelOptions: { reasoningEffort: "medium", fastMode: false },
+      permissionMode: "request",
+    } as const
+    await store.setChatTurnPreferences(chatId, preferences)
+    if (entry === "workspace") {
+      await coordinator.answerConversationQuestion({
+        type: "chat.answerConversationQuestion", chatId, messageId: "question-entry", values: ["HTML"],
+      }, "submission-1")
+    } else {
+      await coordinator.answerAsyncQuestion(answerCommand(chatId))
+    }
+    await coordinator["maybeStartNextQueuedMessage"](chatId)
+
+    expect(starts).toHaveLength(1)
+    expect(starts[0]).toMatchObject({
+      model: preferences.model, effort: "medium", serviceTier: undefined, permissionMode: "request",
+    })
+    expect(store.requireChat(chatId).lastTurnPreferences).toEqual(preferences)
   })
 
   test("a repeated submissionId returns the recorded result without a second send", async () => {
