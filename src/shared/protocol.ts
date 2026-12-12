@@ -194,6 +194,7 @@ export type ClientCommand =
   | { type: "chat.markRead"; chatId: string }
   | {
       type: "chat.send"
+      requireIdle?: boolean
       chatId?: string
       projectId?: string
       clientTraceId?: string

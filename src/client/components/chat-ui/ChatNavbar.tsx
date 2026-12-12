@@ -1,3 +1,4 @@
+import { DelegatedConversations } from "./DelegatedConversations"
 import { Clock3, FolderTree, Globe, Menu, MessageCirclePlus } from "lucide-react"
 import { Button } from "../ui/button"
 import { CardHeader } from "../ui/card"
@@ -5,6 +6,8 @@ import type { ProjectRightSidebarVisibilityState } from "../../stores/rightSideb
 import { cn } from "../../lib/utils"
 
 interface Props {
+  delegationChatId?: string
+  running?: boolean
   sidebarCollapsed: boolean
   onOpenSidebar: () => void
   onNewChat: () => void
@@ -16,6 +19,7 @@ interface Props {
 }
 
 export function ChatNavbar({
+  delegationChatId, running,
   sidebarCollapsed,
   onOpenSidebar,
   onNewChat,
@@ -59,6 +63,7 @@ export function ChatNavbar({
 
         <div className="flex-1 min-w-0" />
 
+        {delegationChatId && <DelegatedConversations key={delegationChatId} chatId={delegationChatId} running={!!running} />}
         {localPath && onToggleSchedules ? <Button variant="ghost" size="none" onClick={onToggleSchedules} title="Schedules" aria-label="Schedules" aria-pressed={rightPanel === "schedules"} className="h-9 shrink-0 border-0 px-1.5 hover:!bg-transparent"><Clock3 className="h-4" /></Button> : null}
         {localPath && onToggleFiles ? <Button variant="ghost" size="none" onClick={onToggleFiles} title="Files" aria-label="Files" aria-pressed={rightPanel === "files"} className="h-9 shrink-0 border-0 px-1.5 hover:!bg-transparent"><FolderTree className="h-4" /></Button> : null}
         {localPath && onToggleBrowserPanel ? (

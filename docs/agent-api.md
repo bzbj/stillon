@@ -18,8 +18,8 @@ external API submissions and planning turns do not receive this automatic
 grant. The tool handler rechecks access on every call. This governs StillOn
 tools only. Provider processes retain their normal operating system permissions.
 
-1. Use `list_workspaces` to resolve the target and `submit_task` to start
-   a new conversation there. Include a fresh request UUID. Ask for the relative
+1. Use `list_workspaces` to resolve the target and `submit_task` to send
+   an instruction there. Include a fresh request UUID. Ask for the relative
    file path and SHA-256 when a deliverable is needed.
 2. Call `get_task` with the task ID and up to 10 seconds of waiting per call.
    Repeat while running. A task that needs input has a conversation link.
@@ -28,6 +28,23 @@ tools only. Provider processes retain their normal operating system permissions.
    StillOn verifies the byte count and SHA-256 of the saved copy and checks
    the optional expected hash before publishing it in the calling workspace
    root. Existing files are never replaced.
+
+### Follow-ups
+
+In the same source chat, another submission to the same computer and workspace
+continues the latest delegated conversation. Each turn has its own task ID and
+result. Use a fresh request UUID per turn and reuse it only for identical retries.
+For independent work pass `newConversation: true`. To return to an earlier
+thread, call `list_delegations` and pass the full task ID as `continueTaskId`.
+The two options are mutually exclusive. The owner can also open linked
+conversations from the count in the chat header. Links are recorded from
+the first submission made with this version.
+
+Wait for busy conversations and resolve input requests at the target.
+If a conversation is unavailable, check access and the target before starting
+over. Upgrading both endpoints and the gateway enables all continuation checks.
+External HTTP callers opt into continuation by passing the previous task UUID
+to the same endpoint under the same grant.
 
 ### Other computers
 
@@ -87,7 +104,7 @@ matching Origin (scheme, host and port). Use URL-encoded query parameters.
 | Method and path | Result |
 | --- | --- |
 | GET /workspaces | Array of workspace IDs and titles |
-| POST /tasks | Submit workspaceId, requestId (UUID), text and optional provider (codex or claude). Returns 202 and taskId |
+| POST /tasks | Submit workspaceId, requestId (UUID), text and optional provider (codex or claude) and continueTaskId (UUID). Returns 202 and taskId |
 | GET /tasks/{taskId} | state, conversationUrl and terminal text when available |
 | GET /files?workspaceId=ID&path=DIR | One directory of entries with truncated flag. Omit path for root |
 | GET /files?workspaceId=ID&view=outputs | Recent output items and partial flag |

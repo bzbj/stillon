@@ -16,11 +16,14 @@ const workspaceId = z.string().min(1).max(256)
 const hostId = z.string().regex(/^[a-f0-9]{32}$/)
 const remoteTask = z.string().regex(/^[a-f0-9]{32}:[a-zA-Z0-9_-]{1,256}:[a-f0-9-]{36}$/)
 const schemas = {
+  list_delegations: z.object({}).strict(),
   list_workspaces: z.object({ scope: z.enum(["local", "connected"]).optional() }).strict(),
   submit_task: z
     .object({
       hostId: hostId.optional(),
       workspaceId,
+      newConversation: z.boolean().optional(),
+      continueTaskId: z.union([z.string().uuid(), remoteTask]).optional(),
       requestId: z.string().uuid(),
       text: z.string().min(1).max(12000),
       provider: z.enum(["codex", "claude"]).optional(),
@@ -58,10 +61,11 @@ const schemas = {
     .strict(),
 }
 const descriptions = {
+  list_delegations: "List target conversations and latest task IDs delegated from this chat.",
   list_workspaces:
     "Default local discovery. Set scope to connected for other computers and accepted shares. Select by hostId and workspaceId.",
   submit_task:
-    "Delegate a task locally or use hostId for a connected workspace. Use a fresh requestId UUID, reuse only for identical retries. Ask for the deliverable path and SHA-256.",
+    "Continue the last delegation to this destination by default. Set newConversation=true for independent work or continueTaskId to pick a specific thread. Delegate a task locally or use hostId for a connected workspace. Use a fresh requestId UUID, reuse only for identical retries. Ask for the deliverable path and SHA-256.",
   get_task: "Check a submitted task. Use waitSeconds=10 to wait, repeat while running.",
   list_files:
     "List one workspace directory (relative path), or recent outputs with view=outputs. Use the reported path to identify the correct file.",
@@ -128,6 +132,9 @@ export class DelegationTools {
     private port: () => number,
     private connected: (payload: Record<string, unknown>, valid: () => boolean) => Promise<Response>,
   ) {}
+  private destinations = new Map<string, string>()
+  private sending = new Set<string>()
+
   allowed(chat: string) {
     return Boolean(this.agent.delegationContext(chat))
   }
@@ -174,20 +181,50 @@ export class DelegationTools {
       return result
     }
     switch (name) {
-      case "list_workspaces":
-        if (schemas.list_workspaces.parse(raw).scope === "connected") return (await remote("catalog")).json()
-        return (await operation("workspaces")).json()
+      case "list_delegations":
+        schemas.list_delegations.parse(raw)
+        return this.events.delegationLinks(chat).map(({url,label,task,destination,turns}) => {
+          const [hostId,workspaceId] = destination.split(":")
+          return {hostId:hostId || undefined,workspaceId,label,taskId:task,conversationUrl:url,turns}
+        })
+      case "list_workspaces": {
+        if (schemas.list_workspaces.parse(raw).scope !== "connected")
+          return (await operation("workspaces")).json()
+        const catalog = await (await remote("catalog")).json()
+        for (const host of catalog.computers)
+          for (const workspace of host.workspaces)
+            this.destinations.set(host.hostId+":"+workspace.workspaceId, host.hostName+" · "+workspace.workspaceName)
+        for (const share of catalog.sharedWorkspaces)
+          this.destinations.set(share.hostId+":"+share.workspaceId,share.hostName+" · "+share.workspaceName)
+        return catalog
+      }
       case "submit_task": {
-        const data = schemas.submit_task.parse(raw)
+        const {newConversation,continueTaskId,...data} = schemas.submit_task.parse(raw)
+        if (newConversation && continueTaskId) throw new Error("Choose either newConversation or continueTaskId")
+        const destination = (data.hostId ?? "")+":"+data.workspaceId
         if (data.hostId) {
           if (context.chain.length > 3) throw new Error("Delegation depth exceeded")
-          const receipt = await (await remote("submit", data)).json()
-          return {
-            taskId: [data.hostId, data.workspaceId, z.string().uuid().parse(receipt.taskId)].join(":"),
-          }
+        } else checkDestination(context, data.workspaceId)
+        const lock = chat+":"+destination
+        if (this.sending.has(lock)) throw new Error("Submission in progress. Retry with the same requestId.")
+        this.sending.add(lock)
+        try {
+          const label = data.hostId ? this.destinations.get(destination) ?? "Remote · "+data.workspaceId.slice(0,8)
+            : this.store.getProject(data.workspaceId)?.title ?? "Local workspace"
+          const mode = newConversation ? "new" : continueTaskId ?? "auto"
+          const prior = this.events.planDelegation(chat,destination,data.requestId,mode,label+" · "+data.text.trim().replace(/\s+/g," ").slice(0,64))
+          const prefix = data.hostId ? destination+":" : ""
+          if (prior && (prefix ? !prior.startsWith(prefix) : prior.includes(":")))
+            throw new Error("Task destination mismatch")
+          const input = {...data,...(prior ? {continueTaskId:prior.slice(prefix.length)} : {})}
+          const response = data.hostId ? await remote("submit",input) : await operation("tasks",{},input)
+          const receipt = await response.json()
+          const taskId = prefix + z.string().uuid().parse(receipt.taskId)
+          this.events.recordDelegation(chat,data.requestId,taskId,receipt.conversationUrl ?? null)
+          return {taskId}
+        } finally {
+          this.sending.delete(lock)
         }
-        checkDestination(context, data.workspaceId)
-        return (await operation("tasks", {}, data)).json()
       }
       case "get_task": {
         const { taskId, waitSeconds = 0 } = schemas.get_task.parse(raw)
@@ -198,6 +235,8 @@ export class DelegationTools {
             ? await remote("status", { hostId, workspaceId, taskId: id })
             : await operation("tasks/" + taskId)
           const result = { ...(await response.json()), taskId }
+          if (result.conversationUrl) this.events.linkDelegation(chat,taskId,
+            id ? result.conversationUrl : new URL(result.conversationUrl).pathname)
           if (result.state !== "running" || Date.now() >= end) return result
           await Bun.sleep(Math.min(id ? 3000 : 500, Math.max(0, end - Date.now())))
         }

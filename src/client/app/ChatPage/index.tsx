@@ -875,6 +875,8 @@ export function ChatPage() {
     >
       <CardContent className="flex flex-1 min-h-0 flex-col overflow-hidden p-0 relative">
         <ChatNavbar
+          delegationChatId={showSchedules ? state.activeChatId ?? undefined : undefined}
+          running={state.canCancel}
           sidebarCollapsed={state.sidebarCollapsed}
           onOpenSidebar={state.openSidebar}
           onNewChat={state.handleCompose}
