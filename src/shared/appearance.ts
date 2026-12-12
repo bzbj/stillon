@@ -91,10 +91,10 @@ const paletteColors = {
   cobalt: { light: "#165ce0", dark: "#79aaff" },
   clay: { light: "#a14e39", dark: "#eda28d" },
   iris: { light: "#6541d9", dark: "#b29aff" },
-  moss: { light: "#597322", dark: "#a9d36d" },
+  moss: { light: "#068442", dark: "#06ad56" },
 }
 export const PALETTE_LABELS: Record<AppearancePalette, string> = {
-  default: "StillOn", cobalt: "Cobalt", clay: "Clay", iris: "Iris", moss: "Moss",
+  default: "StillOn", cobalt: "Cobalt", clay: "Clay", iris: "Iris", moss: "Jade",
 }
 export function paletteSwatch(palette: AppearancePalette, mode: "light" | "dark" = "light"): [string, string, string] {
   return [paletteColors[palette][mode], "#ffffff", "#202123"]
