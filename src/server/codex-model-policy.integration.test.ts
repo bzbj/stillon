@@ -46,9 +46,9 @@ test("runtime policy endpoint and two live clients refresh, reject, restore and 
     server = await startStillOnServer({ dataDir, host: "127.0.0.1", port, strictPort: true, openBrowser: false })
     const project = await server.store.openProject(dataDir, "Model test")
     const chat = await server.store.createChat(project.id)
-    await server.store.setChatTurnPreferences(chat.id, { provider: "codex", model: "gpt-6.1-sol",
+    await server.store.setChatTurnPreferences(chat.id, { provider: "codex", model: "gpt-6.2-sol",
       modelOptions: { reasoningEffort: "ultra", fastMode: true }, permissionMode: "full" })
-    await server.store.appendMessage(chat.id, { kind: "system_init", _id: "original-init", createdAt: Date.now(), model: "gpt-6.1-sol",
+    await server.store.appendMessage(chat.id, { kind: "system_init", _id: "original-init", createdAt: Date.now(), model: "gpt-6.2-sol",
       provider: "codex", tools: [], agents: [], slashCommands: [], mcpServers: [] })
     const beforeHistory = await server.store.readAllMessages(chat.id)
     const beforePreferences = structuredClone(server.store.getChat(chat.id)?.lastTurnPreferences)
@@ -59,7 +59,7 @@ test("runtime policy endpoint and two live clients refresh, reject, restore and 
     const initial = await a.command({ type: "settings.readAppSettings" })
     expect(initial.type).toBe("ack")
     expect(a.messages.some((message) => JSON.stringify(message.codexModelPolicy?.policy) === JSON.stringify(BUNDLED_CODEX_MODEL_POLICY))).toBe(true)
-    const future: CodexModelPolicy = { models: [{ id: "future-model", label: "Future Model", aliases: ["gpt-6.1-sol"],
+    const future: CodexModelPolicy = { models: [{ id: "future-model", label: "Future Model", aliases: ["gpt-6.2-sol"],
       supportsEffort: true, supportedReasoningEfforts: ["high"], supportsFastMode: false }],
       roles: { conversation: "future-model", background: "future-model" } }
     await writeFile(path.join(dataDir, "codex-model-policy.json"), JSON.stringify({ schemaVersion: 1, policy: future }))
@@ -99,13 +99,13 @@ test("runtime policy endpoint and two live clients refresh, reject, restore and 
   }
 }, 15_000)
 
-for (const modelId of ["new-codex", "gpt-6.1-terra", "gpt-6.2-sol"]) {
+for (const modelId of ["new-codex", "gpt-6.3-astra", "gpt-6.2-sol"]) {
 test(`${modelId}: discovery confirmation synchronizes clients and survives restart`, async () => {
   const dataDir = await mkdtemp(path.join(tmpdir(), "stillon-selection-integration-"))
   const clients: ReturnType<typeof connect>[] = []
   let server: Awaited<ReturnType<typeof startStillOnServer>> | undefined
   const discovery = { getContext: async () => "test-account", discover: async () => ({ cliVersion: "0.159.2", models: [
-    { id: modelId, model: modelId, displayName: "New Codex", supportedReasoningEfforts: [{ reasoningEffort: "high" }],
+    { id: modelId, model: modelId, displayName: "New Codex", supportedReasoningEfforts: [{ reasoningEffort: modelId === "gpt-6.3-astra" ? "persistent" : "high" }],
       ...(modelId === "gpt-6.2-sol" ? { serviceTiers: [{ id: "priority" }, { id: "ultrafast" }] } : {}) },
   ] }) }
   try {
@@ -115,7 +115,7 @@ test(`${modelId}: discovery confirmation synchronizes clients and survives resta
     server = await startStillOnServer({ dataDir, port, strictPort: true, openBrowser: false, codexModelDiscovery: discovery })
     const project = await server.store.openProject(dataDir, "Selection test")
     const chat = await server.store.createChat(project.id)
-    await server.store.setChatTurnPreferences(chat.id, { provider: "codex", model: "gpt-6.1-sol",
+    await server.store.setChatTurnPreferences(chat.id, { provider: "codex", model: "gpt-6.2-sol",
       modelOptions: { reasoningEffort: "high", fastMode: true }, permissionMode: "full" })
     const before = structuredClone(server.store.getChat(chat.id)?.lastTurnPreferences)
     const a = connect(port), b = connect(port)
@@ -126,6 +126,7 @@ test(`${modelId}: discovery confirmation synchronizes clients and survives resta
     expect(response.type).toBe("ack")
     if (response.type !== "ack") throw new Error("No draft")
     const draft = response.result as any
+    expect(draft.warnings).toEqual([])
     const read = () => fetch(`http://127.0.0.1:${port}/api/codex/model-policy`).then((response) => response.json())
     expect((await read()).policy).toEqual(BUNDLED_CODEX_MODEL_POLICY)
     const selection = { draftId: draft.id, modelIds: [modelId], roles: { conversation: modelId, background: modelId } }
@@ -138,6 +139,7 @@ test(`${modelId}: discovery confirmation synchronizes clients and survives resta
       && message.snapshot.data.policy.models[0]?.id === modelId)).toBe(true)
     expect(server.store.getChat(chat.id)?.lastTurnPreferences).toEqual(before)
     const accepted = (await read()).policy
+    if (modelId === "gpt-6.3-astra") expect(accepted.models[0].supportedReasoningEfforts).toEqual(["persistent"])
     expect(accepted.models[0].supportsFastMode).toBe(modelId !== "new-codex")
     for (const client of clients) client.ws.close()
     await server.stop()

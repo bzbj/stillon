@@ -1,42 +1,35 @@
 {
   "models": [
     {
-      "id": "gpt-6-astra",
-      "label": "GPT-6-Astra",
-      "description": "Our most capable model for complex, demanding work.",
+      "id": "gpt-6.3-astra",
+      "label": "GPT-6.3-Astra",
+      "description": "Our most capable and intuitive model.",
       "supportsEffort": true,
-      "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
-      "supportsFastMode": true
+      "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+      "supportsFastMode": true,
+      "aliases": ["gpt-6-astra", "gpt-6.2-astra"]
     },
     {
-      "id": "gpt-6.1-sol",
-      "label": "GPT-6.1-Sol",
-      "description": "Latest workhorse model for coding and everyday work.",
-      "aliases": ["gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra"],
+      "id": "gpt-6.2-sol",
+      "label": "GPT-6.2-Sol",
+      "description": "Fast, go-to model for coding and everyday work.",
+      "aliases": ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra"],
       "supportsEffort": true,
       "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
-      "supportsFastMode": true
-    },
-    {
-      "id": "gpt-6.1-terra",
-      "label": "GPT-6.1 Terra",
-      "description": "Fast, efficient model for visual reasoning, computer use and writing.",
-      "supportsEffort": true,
-      "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"],
       "supportsFastMode": true
     },
     {
       "id": "gpt-6-luna",
       "label": "GPT-6-Luna",
-      "description": "Efficient model for focused, repeatable work.",
+      "description": "Fast and affordable model for easier tasks.",
       "aliases": ["gpt-5.6-luna"],
       "supportsEffort": true,
-      "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"],
       "supportsFastMode": true
     }
   ],
   "roles": {
-    "conversation": "gpt-6.1-sol",
+    "conversation": "gpt-6.2-sol",
     "background": "gpt-6-luna"
   }
 }

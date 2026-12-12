@@ -23,7 +23,7 @@ test("Automatic passes through without reading or overriding an invalid Codex co
 })
 
 test("HTTPS uses a process-only alias that keeps ChatGPT/API auth endpoint selection", async () => {
-  const f = await fixture('model = "gpt-6.1-sol"\n')
+  const f = await fixture('model = "gpt-6.2-sol"\n')
   const values = overrides(codexApiTransportArgs("https", f.environment))
   expect(values.model_provider).toBe("stillon-openai-https")
   expect(values.model_providers[values.model_provider]).toEqual({

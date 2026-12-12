@@ -253,12 +253,12 @@ describe("StillOnSocket", () => {
   test("installs server policy before first settings callback and updates again on reconnect", () => {
     const socket = new StillOnSocket("ws://localhost/ws")
     const seen: string[] = []
-    socket.subscribe({ type: "app-settings" }, () => seen.push(normalizeCodexModelId("gpt-6.1-sol")))
+    socket.subscribe({ type: "app-settings" }, () => seen.push(normalizeCodexModelId("gpt-6.2-sol")))
     socket.start()
     const ws = FakeWebSocket.instances[0]!
     ws.open()
     const subscription = ws.sent.find((entry) => entry.type === "subscribe")!
-    const policy = { models: [{ id: "next-codex", label: "Next Codex", aliases: ["gpt-6.1-sol"],
+    const policy = { models: [{ id: "next-codex", label: "Next Codex", aliases: ["gpt-6.2-sol"],
       supportsEffort: true, supportedReasoningEfforts: ["high"], supportsFastMode: false }],
       roles: { conversation: "next-codex", background: "next-codex" } }
     ws.receive({ v: 1, type: "snapshot", id: subscription.id,
@@ -274,7 +274,7 @@ describe("StillOnSocket", () => {
       codexModelPolicy: { schemaVersion: 1, revision: "bundled", policy: BUNDLED_CODEX_MODEL_POLICY,
         source: "builtin", filePath: "/models.json", warning: null, canRestore: true },
       snapshot: { type: "app-settings", data: {} } })
-    expect(seen).toEqual(["next-codex", "gpt-6.1-sol"])
+    expect(seen).toEqual(["next-codex", "gpt-6.2-sol"])
     socket.dispose()
   })
 
@@ -308,7 +308,7 @@ describe("StillOnSocket", () => {
       reconnected.receive({ v: 1, type: "ack", id: reconnected.sent[0]!.id,
         codexModelPolicy: { ...devicePolicy, revision: "bundled", policy: BUNDLED_CODEX_MODEL_POLICY, source: "builtin" } })
       reconnected.receive(settings)
-      expect(seen).toEqual(["device-codex", "gpt-6.1-sol"])
+      expect(seen).toEqual(["device-codex", "gpt-6.2-sol"])
     } finally {
       socket.dispose()
     }

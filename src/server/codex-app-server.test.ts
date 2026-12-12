@@ -206,7 +206,7 @@ describe("CodexAppServerManager", () => {
     ])
   })
 
-  test.each(["gpt-5.4", "gpt-6-astra"])("maps %s model, fast mode and reasoning into app-server params", async (model) => {
+  test.each(["gpt-5.4", "gpt-6.3-astra"])("maps %s model, fast mode and reasoning into app-server params", async (model) => {
     const process = new FakeCodexProcess((message, child) => {
       if (message.method === "initialize") {
         child.writeServerMessage({ id: message.id, result: { userAgent: "codex-test" } })
@@ -245,7 +245,7 @@ describe("CodexAppServerManager", () => {
     const turn = await manager.startTurn({
       chatId: "chat-1",
       model,
-      effort: model === "gpt-6-astra" ? "ultra" : "xhigh",
+      effort: model === "gpt-6.3-astra" ? "persistent" : "xhigh",
       serviceTier: "fast",
       content: "Run pwd",
       planMode: false,
@@ -264,7 +264,7 @@ describe("CodexAppServerManager", () => {
     expect(threadStart?.params.model).toBe(model)
     expect(turnStart?.params.model).toBe(model)
     expect(threadStart?.params.serviceTier).toBe("fast")
-    expect(turnStart?.params.effort).toBe(model === "gpt-6-astra" ? "ultra" : "xhigh")
+    expect(turnStart?.params.effort).toBe(model === "gpt-6.3-astra" ? "persistent" : "xhigh")
     expect(turnStart?.params.serviceTier).toBe("fast")
     expect(turnStart?.params.collaborationMode?.settings?.reasoning_effort).toBeNull()
   })
@@ -1714,11 +1714,11 @@ describe("CodexAppServerManager", () => {
     })
     const manager = new CodexAppServerManager({ spawnProcess: () => process as never })
     await manager.startSession({
-      chatId: "chat-1", cwd: "/tmp/project", model: "gpt-6.1-sol", sessionToken: null, permissionMode: "request",
+      chatId: "chat-1", cwd: "/tmp/project", model: "gpt-6.2-sol", sessionToken: null, permissionMode: "request",
     })
     const requests: string[] = []
     const turn = await manager.startTurn({
-      chatId: "chat-1", model: "gpt-6.1-sol", content: "run tests", planMode: false, permissionMode: "request",
+      chatId: "chat-1", model: "gpt-6.2-sol", content: "run tests", planMode: false, permissionMode: "request",
       onToolRequest: async ({ tool }) => {
         if (tool.toolKind !== "ask_user_question") throw new Error("expected approval question")
         requests.push(tool.input.questions[0]?.question ?? "")
@@ -1936,13 +1936,13 @@ test("app-server applies HTTPS only on a safe next-session boundary", async () =
         if (message.id !== undefined) process.writeServerMessage({ id: message.id, result: message.method === "initialize"
           ? { userAgent: "test" }
           : message.method === "turn/start" ? { turn: { id: "turn-transport" } }
-          : { thread: { id: "thread-transport" }, model: "gpt-6.1-sol" } })
+          : { thread: { id: "thread-transport" }, model: "gpt-6.2-sol" } })
       })
       spawned.push({ args, child })
       return child as never
     },
   })
-  const session = { chatId: "transport", cwd: "/tmp/project", model: "gpt-6.1-sol", sessionToken: "thread-transport" }
+  const session = { chatId: "transport", cwd: "/tmp/project", model: "gpt-6.2-sol", sessionToken: "thread-transport" }
   try {
     await manager.startSession(session)
     expect(spawned[0]?.args).toEqual(["app-server"])
@@ -1953,7 +1953,7 @@ test("app-server applies HTTPS only on a safe next-session boundary", async () =
     expect(spawned[1]?.args.join(" ")).toContain("supports_websockets")
     await manager.startSession(session)
     expect(spawned).toHaveLength(2)
-    const turn = await manager.startTurn({ chatId: "transport", model: "gpt-6.1-sol", content: "Hello", planMode: false, onToolRequest: async () => ({}) })
+    const turn = await manager.startTurn({ chatId: "transport", model: "gpt-6.2-sol", content: "Hello", planMode: false, onToolRequest: async () => ({}) })
     mode = "auto"
     await expect(manager.startSession(session)).rejects.toThrow("current Codex turn")
     expect(spawned[1]?.child.killed).toBe(false)

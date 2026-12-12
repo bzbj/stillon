@@ -186,14 +186,14 @@ describe("CodexExecManager", () => {
     await manager.startSession({
       chatId: "chat-1",
       cwd: "/tmp/project",
-      model: "gpt-5.5",
+      model: "gpt-6.3-astra",
       sessionToken: "thread-existing",
     })
 
     const turn = await manager.startTurn({
       chatId: "chat-1",
-      model: "gpt-5.5",
-      effort: "high",
+      model: "gpt-6.3-astra",
+      effort: "persistent",
       content: "Continue",
       planMode: false,
       onToolRequest: async () => ({}),
@@ -205,9 +205,9 @@ describe("CodexExecManager", () => {
       "resume",
       "--json",
       "-m",
-      "gpt-5.5",
+      "gpt-6.3-astra",
       "-c",
-      "model_reasoning_effort=\"high\"",
+      "model_reasoning_effort=\"persistent\"",
       "-c",
       "sandbox_mode=\"danger-full-access\"",
       "-c",

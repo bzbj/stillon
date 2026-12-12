@@ -22,7 +22,7 @@ describe("ChatPreferenceControls", () => {
       <ChatPreferenceControls
         availableProviders={PROVIDERS}
         selectedProvider="codex"
-        model="gpt-6.1-sol"
+        model="gpt-6.2-sol"
         modelOptions={{ reasoningEffort: "xhigh", fastMode: true }}
         onProviderChange={() => {}}
         onModelChange={() => {}}
@@ -31,37 +31,28 @@ describe("ChatPreferenceControls", () => {
     )
 
     expect(html).toContain("Codex")
-    expect(html).toContain("GPT-6.1-Sol")
+    expect(html).toContain("GPT-6.2-Sol")
     expect(html).toContain("XHigh")
     expect(html).toContain("Fast Mode")
     expect(html).not.toContain("Run Mode")
     expect(html).not.toContain("Plan Mode")
   })
 
-  test("renders Astra with Ultra effort and Fast Mode", () => {
+  test("renders Astra with Persistent effort and Fast Mode", () => {
     const html = renderToStaticMarkup(
       <ChatPreferenceControls
         availableProviders={PROVIDERS}
         selectedProvider="codex"
-        model="gpt-6-astra"
-        modelOptions={{ reasoningEffort: "ultra", fastMode: true }}
+        model="gpt-6.3-astra"
+        modelOptions={{ reasoningEffort: "persistent", fastMode: true }}
         onProviderChange={() => {}}
         onModelChange={() => {}}
         onModelOptionChange={() => {}}
       />
     )
 
-    expect(html).toContain("GPT-6-Astra")
-    expect(html).toContain("Ultra")
-    expect(html).toContain("Fast Mode")
-    expect(html).not.toContain('disabled=""')
-  })
-
-  test("renders Terra with an enabled Fast Mode control", () => {
-    const html = renderToStaticMarkup(<ChatPreferenceControls availableProviders={PROVIDERS}
-      onProviderChange={() => {}} selectedProvider="codex" model="gpt-6.1-terra" modelOptions={{ reasoningEffort: "high", fastMode: true }}
-      onModelChange={() => {}} onModelOptionChange={() => {}} />)
-    expect(html).toContain("GPT-6.1 Terra")
+    expect(html).toContain("GPT-6.3-Astra")
+    expect(html).toContain("Persistent")
     expect(html).toContain("Fast Mode")
     expect(html).not.toContain('disabled=""')
   })

@@ -1,13 +1,25 @@
 import { z } from "zod"
 import policy from "./codex-model-policy.json"
 
+export const CODEX_REASONING_OPTIONS = [
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+  { id: "xhigh", label: "XHigh" },
+  { id: "max", label: "Max" },
+  { id: "ultra", label: "Ultra" },
+  { id: "persistent", label: "Persistent" },
+] as const
+
+export const codexEffortSchema = z.enum(CODEX_REASONING_OPTIONS.map(({ id }) => id))
+
 const modelSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   description: z.string().optional(),
   aliases: z.array(z.string().min(1)).optional(),
   supportsEffort: z.boolean(),
-  supportedReasoningEfforts: z.array(z.enum(["low", "medium", "high", "xhigh", "max", "ultra"])).min(1),
+  supportedReasoningEfforts: z.array(codexEffortSchema).min(1),
   supportsFastMode: z.boolean(),
 }).strict()
 

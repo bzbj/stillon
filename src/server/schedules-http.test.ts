@@ -16,7 +16,7 @@ test("schedule DELETE enforces session, origin, Workspace and revision, and ackn
     const project = await events.openProject(path.join(root, "project"))
     const other = await events.openProject(path.join(root, "other"))
     const chat = await events.createChat(project.id)
-    await events.setChatTurnPreferences(chat.id, { provider: "codex", model: "gpt-6.1-sol", modelOptions: { reasoningEffort: "high", fastMode: false }, permissionMode: "request" })
+    await events.setChatTurnPreferences(chat.id, { provider: "codex", model: "gpt-6.2-sol", modelOptions: { reasoningEffort: "high", fastMode: false }, permissionMode: "request" })
     const plans = new ScheduleStore(root)
     const service = new ScheduleService(plans, { events, start: async () => ({ status: "busy" }), changed: () => {} })
     const schedule = service.execute("set_schedule", { message: "Inspect", inMinutes: 1440 }, { projectId: project.id, chatId: chat.id, planning: false, automated: false }) as Schedule

@@ -2305,7 +2305,7 @@ function createFakeStore() {
 describe("AgentCoordinator chat.send defaults for remote callers", () => {
   const providerDefaults = {
     claude: { model: "claude-opus-4-8", modelOptions: { reasoningEffort: "high", contextWindow: "200k" }, permissionMode: "acceptEdits" },
-    codex: { model: "gpt-6.1-terra", modelOptions: { reasoningEffort: "low", fastMode: false }, permissionMode: "full" },
+    codex: { model: "gpt-6-luna", modelOptions: { reasoningEffort: "low", fastMode: false }, permissionMode: "full" },
   } as never
   function setup(defaultProvider: "last_used" | "claude" | "codex" = "codex") {
     const codexManager = {
@@ -2330,21 +2330,21 @@ describe("AgentCoordinator chat.send defaults for remote callers", () => {
   test("a new conversation follows Settings when nothing is specified", async () => {
     const { store, coordinator } = setup("codex")
     await coordinator.send({ type: "chat.send", chatId: "chat-1", content: "hi" })
-    expect(store.chat.lastTurnPreferences).toMatchObject({ provider: "codex", model: "gpt-6.1-terra", modelOptions: { reasoningEffort: "low" }, permissionMode: "full" })
+    expect(store.chat.lastTurnPreferences).toMatchObject({ provider: "codex", model: "gpt-6-luna", modelOptions: { reasoningEffort: "low" }, permissionMode: "full" })
   })
 
   test("what the caller names wins and the rest still follows Settings", async () => {
     const { store, coordinator } = setup("codex")
     await coordinator.send({ type: "chat.send", chatId: "chat-1", content: "hi", effort: "xhigh" })
-    expect(store.chat.lastTurnPreferences).toMatchObject({ provider: "codex", model: "gpt-6.1-terra", modelOptions: { reasoningEffort: "xhigh" } })
+    expect(store.chat.lastTurnPreferences).toMatchObject({ provider: "codex", model: "gpt-6-luna", modelOptions: { reasoningEffort: "xhigh" } })
   })
 
   test("an existing conversation keeps its own model and effort", async () => {
     const { store, coordinator, finished } = setup("claude")
-    await coordinator.send({ type: "chat.send", chatId: "chat-1", content: "one", provider: "codex", model: "gpt-6-astra", effort: "max" })
+    await coordinator.send({ type: "chat.send", chatId: "chat-1", content: "one", provider: "codex", model: "gpt-6.3-astra", effort: "max" })
     await finished(1)
     await coordinator.send({ type: "chat.send", chatId: "chat-1", content: "two" })
-    expect(store.chat.lastTurnPreferences).toMatchObject({ provider: "codex", model: "gpt-6-astra", modelOptions: { reasoningEffort: "max" } })
+    expect(store.chat.lastTurnPreferences).toMatchObject({ provider: "codex", model: "gpt-6.3-astra", modelOptions: { reasoningEffort: "max" } })
   })
 
   test("an existing conversation cannot be moved to another provider", async () => {
@@ -2358,7 +2358,7 @@ describe("AgentCoordinator chat.send defaults for remote callers", () => {
   test("a queued message without settings follows Settings too", async () => {
     const { store, coordinator } = setup("codex")
     await coordinator.enqueue({ type: "message.enqueue", chatId: "chat-1", content: "later" })
-    expect(store.queuedMessages[0]).toMatchObject({ provider: "codex", model: "gpt-6.1-terra", modelOptions: { codex: { reasoningEffort: "low" } } })
+    expect(store.queuedMessages[0]).toMatchObject({ provider: "codex", model: "gpt-6-luna", modelOptions: { codex: { reasoningEffort: "low" } } })
   })
 
   test("an add-on only receives saved choices it still offers", async () => {
@@ -2388,7 +2388,7 @@ describe("AgentCoordinator chat.send defaults for remote callers", () => {
   test("unknown models and unsupported efforts are rejected with the valid choices", async () => {
     const { store, coordinator } = setup()
     await expect(coordinator.send({ type: "chat.send", chatId: "chat-1", content: "hi", provider: "codex", model: "nope" })).rejects.toThrow("Available models: ")
-    await expect(coordinator.send({ type: "chat.send", chatId: "chat-1", content: "hi", provider: "codex", model: "gpt-6.1-terra", effort: "ultra" })).rejects.toThrow("Available efforts: low, medium, high, xhigh, max")
+    await expect(coordinator.send({ type: "chat.send", chatId: "chat-1", content: "hi", provider: "codex", model: "gpt-6-luna", effort: "ultra" })).rejects.toThrow("Available efforts: low, medium, high, xhigh, max")
     expect(store.chat.provider).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 import { claudeModelPolicySchema, type ClaudeModelPolicy } from "./claude-model-policy"
-import { CODEX_MODEL_POLICY, codexModelPolicySchema, type CodexModelPolicy } from "./codex-model-policy"
-export { CODEX_MODEL_POLICY } from "./codex-model-policy"
+import { CODEX_REASONING_OPTIONS, CODEX_MODEL_POLICY, codexModelPolicySchema, type CodexModelPolicy } from "./codex-model-policy"
+export { CODEX_REASONING_OPTIONS, CODEX_MODEL_POLICY } from "./codex-model-policy"
 
 export const STORE_VERSION = 2 as const
 export const PROTOCOL_VERSION = 1 as const
@@ -221,15 +221,6 @@ export const CLAUDE_REASONING_OPTIONS = [
   { id: "high", label: "High" },
   { id: "xhigh", label: "XHigh" },
   { id: "max", label: "Max" },
-] as const satisfies readonly ProviderEffortOption[]
-
-export const CODEX_REASONING_OPTIONS = [
-  { id: "low", label: "Low" },
-  { id: "medium", label: "Medium" },
-  { id: "high", label: "High" },
-  { id: "xhigh", label: "XHigh" },
-  { id: "max", label: "Max" },
-  { id: "ultra", label: "Ultra" },
 ] as const satisfies readonly ProviderEffortOption[]
 
 export type ClaudeReasoningEffort = (typeof CLAUDE_REASONING_OPTIONS)[number]["id"]
