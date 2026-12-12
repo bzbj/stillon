@@ -142,7 +142,12 @@ export function appearanceVariables(raw: AppearanceSettings, mode: "light" | "da
   const primary = a.accent ?? accent
   let softSurface = mix(background, foreground, mode === "dark" ? 0.09 : 0.065)
   if (contrastRatio(softSurface, foreground) < 4.5) softSurface = background
-  const panelSurface = a.surface === "glass" ? `hsl(${hexToHsl(surface)} / ${mode === "dark" ? 0.68 : 0.58})`
+  const glass = a.surface === "glass"
+  const darkGlass = foreground === "#ffffff"
+  // Only the opacity of the active accent varies across the glass.
+  const glassLight = `linear-gradient(155deg, hsl(var(--primary) / ${darkGlass ? 0.19 : 0.16}), hsl(var(--primary) / 0.055) 48%, hsl(var(--primary) / 0.01))`
+  const panelSurface = glass
+    ? `${glassLight}, hsl(${hexToHsl(softSurface)} / ${darkGlass ? 0.56 : 0.44})`
     : `hsl(${hexToHsl(a.surface === "soft" ? softSurface : background)})`
   const variables: Record<string, string> = {
     "--radius": `${a.cornerRadius}px`,
@@ -156,9 +161,10 @@ export function appearanceVariables(raw: AppearanceSettings, mode: "light" | "da
     "--stillon-wallpaper-opacity": String(a.backgroundOpacity),
     "--stillon-surface": panelSurface,
     "--stillon-sidebar-surface": "var(--stillon-surface)",
-    "--stillon-workspace-surface": a.surface === "glass" ? `hsl(${hexToHsl(background)} / 0.42)` : `hsl(${hexToHsl(background)})`,
-    "--stillon-workspace-shadow": a.surface === "soft" ? "0 3px 12px rgb(0 0 0 / 0.08)" : a.surface === "glass" ? "inset 0 1px 0 rgb(255 255 255 / 0.3)" : "none",
-    "--stillon-surface-shadow": a.surface === "solid" ? "none" : a.surface === "soft" ? "0 10px 30px rgb(0 0 0 / 0.10)" : "0 16px 48px rgb(0 0 0 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.35)",
+    "--stillon-workspace-surface": glass ? `rgb(255 255 255 / ${darkGlass ? 0.07 : 0.4})` : `hsl(${hexToHsl(background)})`,
+    "--stillon-workspace-shadow": a.surface === "soft" ? "0 3px 12px rgb(0 0 0 / 0.08)" : glass ? "0 4px 14px rgb(0 0 0 / 0.07), inset 0 1px var(--stillon-glass-edge)" : "none",
+    "--stillon-surface-shadow": a.surface === "solid" ? "none" : a.surface === "soft" ? "0 10px 30px rgb(0 0 0 / 0.10)" : "0 10px 32px rgb(0 0 0 / 0.14), inset 0 1px var(--stillon-glass-edge)",
+    "--stillon-glass-edge": `rgb(255 255 255 / ${darkGlass ? 0.19 : 0.76})`,
   }
   if (a.sidebarWidth !== null) variables["--stillon-sidebar-width"] = `${a.sidebarWidth}px`
   variables["--primary"] = variables["--ring"] = hexToHsl(primary)
