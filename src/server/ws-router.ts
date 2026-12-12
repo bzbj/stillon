@@ -1521,6 +1521,8 @@ export function createWsRouter({
           return
         }
         case "chat.cancel": {
+          if (ws.data.workspaceId && command.runId && command.runId !== agent.getActiveRunId(command.chatId))
+            throw new Error("RUN_UNAVAILABLE")
           await agent.cancel(command.chatId, { runId: command.runId })
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id })
           return

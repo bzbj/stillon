@@ -14,3 +14,12 @@ For external callers, recover active threads with `python3 scripts/client.py his
 For the local computer use --local before each command. Never switch endpoints after a failure. If local access is disabled, the owner can run the init-local command described in docs/agent-api.md.
 
 Use files WORKSPACE_ID [--path RELATIVE_DIRECTORY] or files WORKSPACE_ID --outputs. Identify the intended file from the task reply and listing. Recent files can belong to another task. Use download WORKSPACE_ID FILE_REF DESTINATION with a new destination, and verify the result. References expire and must be refreshed at the same endpoint.
+
+For explicitly authorized history, use `conversations WORKSPACE`, then
+`messages WORKSPACE CHAT [--before CURSOR]`. Resume with `submit` and
+`--conversation-id CHAT`. To interrupt the exact active run use
+`cancel WORKSPACE CHAT RUN --operation-id ID`. For a structured question use
+`answer WORKSPACE CHAT MESSAGE VALUE [VALUE ...] --operation-id ID`.
+Use current Unix milliseconds, a hyphen and a fresh UUID as the operation ID.
+Confirm ambiguous targets and only relay the user's supplied answers. Never
+enable permissions on behalf of an agent.

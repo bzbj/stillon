@@ -127,6 +127,13 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect((await call("A", "list_workspaces")).some((w: any) => w.id === c.id)).toBe(true)
     const task = await submit("A", b.id)
     expect((await call("A", "get_task", { taskId: task.taskId })).state).toBe("running")
+    const [listed] = await call("A","list_conversations",{workspaceId:b.id})
+    expect(listed.runId).toBeTruthy()
+    const selected = {workspaceId:b.id,conversationId:listed.id}
+    expect((await call("A","read_messages",selected)).messages.length).toBeGreaterThan(0)
+    await expect(call("A","read_messages",{...selected,workspaceId:c.id})).rejects.toThrow("NOT_FOUND")
+    const {operationId} = await call("A","new_operation_id",{})
+    await expect(call("A","cancel_run",{...selected,operationId,runId:"stale"})).rejects.toThrow("CONTROL_UNAVAILABLE")
     const child = await submit("B", c.id)
     await expect(submit("C", a.id)).rejects.toThrow("cycle")
     await expect(call("C", "list_schedules")).rejects.toThrow()
@@ -208,6 +215,14 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect(links.filter((l:any)=>l.workspaceId===b.id).map((l:any)=>l.turns)).toEqual([1,2])
     finish.at(-1)!()
     await status(separate.taskId,2)
+    const historic = await app.store.createChat(b.id)
+    const direct = await call("A","submit_task",{workspaceId:b.id,conversationId:historic.id,requestId:crypto.randomUUID(),provider:"codex",text:"continue"})
+    expect((await status(direct.taskId)).conversationUrl.endsWith("/"+historic.id)).toBe(true)
+    const active = (await call("A","list_conversations",{workspaceId:b.id})).find((row:any)=>row.id===historic.id)
+    const stop = {workspaceId:b.id,conversationId:historic.id,runId:active.runId,...await call("A","new_operation_id",{})}
+    expect((await call("A","cancel_run",stop)).status).toBe("cancelled")
+    expect((await call("A","cancel_run",stop)).status).toBe("cancelled")
+    expect((await status(direct.taskId,2)).state).toBe("cancelled")
     const failure = await submit("A", other.id)
     const failedChat = app.store.listChatsByProject(other.id)[0]!.id
     await command({ type: "chat.send", chatId: failedChat, content: "fail launch" })

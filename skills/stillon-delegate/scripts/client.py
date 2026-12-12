@@ -25,6 +25,8 @@ targets.add_argument("--config", type=Path, default=Path.home() / ".config/still
 commands = parser.add_subparsers(dest="action", required=True)
 commands.add_parser("list")
 commands.add_parser("init-local")
+commands.add_parser("allow-conversations")
+commands.add_parser("deny-conversations")
 files = commands.add_parser("files")
 files.add_argument("workspace")
 view = files.add_mutually_exclusive_group()
@@ -40,7 +42,23 @@ history.add_argument("workspace")
 history.add_argument("--before", type=uuid.UUID)
 history.add_argument("--limit", type=int, choices=range(1, 11), default=5)
 submit = commands.add_parser("submit")
-submit.add_argument("--continue-task-id", type=uuid.UUID)
+selector = submit.add_mutually_exclusive_group()
+selector.add_argument("--continue-task-id", type=uuid.UUID)
+selector.add_argument("--conversation-id")
+for action in ("conversations", "messages", "cancel", "answer"):
+    command = commands.add_parser(action)
+    command.add_argument("workspace")
+    if action != "conversations":
+        command.add_argument("conversation")
+    if action == "messages":
+        command.add_argument("--before")
+    if action in ("cancel", "answer"):
+        command.add_argument("--operation-id", required=True)
+    if action == "cancel":
+        command.add_argument("run")
+    if action == "answer":
+        command.add_argument("message")
+        command.add_argument("values", nargs="+")
 submit.add_argument("workspace")
 submit.add_argument("text")
 submit.add_argument("--request-id", type=uuid.UUID, required=True)
@@ -56,6 +74,18 @@ if args.action == "init-local":
     with os.fdopen(os.open(local_key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as output:
         output.write(secrets.token_urlsafe(32))
     print("Local agent access enabled. Remove the agent-token file to revoke access.")
+    sys.exit(0)
+if args.action in ("allow-conversations", "deny-conversations"):
+    if not args.local:
+        parser.error("Use --local for local conversation access")
+    marker = local_key.with_name("agent-token.conversations")
+    if args.action == "deny-conversations":
+        marker.unlink(missing_ok=True)
+    else:
+        import hashlib
+        fingerprint = hashlib.sha256(local_key.read_text().strip().encode()).hexdigest()
+        with os.fdopen(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as output:
+            output.write(fingerprint)
     sys.exit(0)
 config = ({"endpoint": "http://127.0.0.1:3210/api/agent/v1", "token": local_key.read_text().strip()}
           if args.local else json.loads(args.config.read_text()))
@@ -123,6 +153,20 @@ elif args.action == "files":
 elif args.action == "download":
     query = {"workspaceId": args.workspace, "fileRef": args.ref}
     result = call("/download?" + urlencode(query), destination=args.destination)
+elif args.action in ("conversations", "messages"):
+    params = {"workspaceId": args.workspace}
+    if args.action == "messages":
+        params["conversationId"] = args.conversation
+        if args.before:
+            params["before"] = args.before
+    result = call("/" + args.action + "?" + urlencode(params))
+elif args.action in ("cancel", "answer"):
+    data = {"workspaceId": args.workspace, "conversationId": args.conversation, "operationId": args.operation_id}
+    if args.action == "cancel":
+        data["runId"] = args.run
+    else:
+        data.update(messageId=args.message, values=args.values)
+    result = call("/control", data)
 elif args.action == "history":
     params = {"workspaceId": args.workspace, "limit": args.limit}
     if args.before:
@@ -130,6 +174,8 @@ elif args.action == "history":
     result = call("/tasks?" + urlencode(params))
 elif args.action == "submit":
     data = {"workspaceId": args.workspace, "text": args.text, "requestId": str(args.request_id)}
+    if args.conversation_id is not None:
+        data["conversationId"] = args.conversation_id
     if args.continue_task_id:
         data["continueTaskId"] = str(args.continue_task_id)
     if args.provider:

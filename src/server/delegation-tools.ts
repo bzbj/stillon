@@ -1,3 +1,5 @@
+import { listInput, messagesInput, cancelInput, answerInput, conversationId } from "./conversation-api"
+import type { RemoteOperations } from "./connect/operations"
 import { checkDestination } from "./delegation"
 import { z } from "zod"
 import { createHash, randomUUID } from "node:crypto"
@@ -15,13 +17,20 @@ import { agentOperation } from "./local-agent"
 const workspaceId = z.string().min(1).max(256)
 const hostId = z.string().regex(/^[a-f0-9]{32}$/)
 const remoteTask = z.string().regex(/^[a-f0-9]{32}:[a-zA-Z0-9_-]{1,256}:[a-f0-9-]{36}$/)
+const destination = {hostId:hostId.optional()}
 const schemas = {
+  new_operation_id: z.object({}).strict(),
+  list_conversations: listInput.extend(destination),
+  read_messages: messagesInput.extend(destination),
+  cancel_run: cancelInput.extend(destination),
+  answer_question: answerInput.extend(destination),
   list_delegations: z.object({}).strict(),
   list_workspaces: z.object({ scope: z.enum(["local", "connected"]).optional() }).strict(),
   submit_task: z
     .object({
       hostId: hostId.optional(),
       workspaceId,
+      conversationId: conversationId.optional(),
       newConversation: z.boolean().optional(),
       continueTaskId: z.union([z.string().uuid(), remoteTask]).optional(),
       requestId: z.string().uuid(),
@@ -61,11 +70,16 @@ const schemas = {
     .strict(),
 }
 const descriptions = {
+  new_operation_id: "Generate an operationId for cancel_run or answer_question. Reuse only for an identical retry.",
+  list_conversations: "List active conversations in a selected workspace with current run IDs.",
+  read_messages: "Read a page of messages. Use olderCursor as before for older messages.",
+  cancel_run: "Stop only the specified current run when requested by the owner.",
+  answer_question: "Submit user-provided answers to a structured question in order. Never infer an approval.",
   list_delegations: "List target conversations and latest task IDs delegated from this chat.",
   list_workspaces:
     "Default local discovery. Set scope to connected for other computers and accepted shares. Select by hostId and workspaceId.",
   submit_task:
-    "Continue the last delegation to this destination by default. Set newConversation=true for independent work or continueTaskId to pick a specific thread. Delegate a task locally or use hostId for a connected workspace. Use a fresh requestId UUID, reuse only for identical retries. Ask for the deliverable path and SHA-256.",
+    "Use conversationId to resume an existing authorized chat. Continue the last delegation to this destination by default. Set newConversation=true for independent work or continueTaskId to pick a specific thread. Delegate a task locally or use hostId for a connected workspace. Use a fresh requestId UUID, reuse only for identical retries. Ask for the deliverable path and SHA-256.",
   get_task: "Check a submitted task. Use waitSeconds=10 to wait, repeat while running.",
   list_files:
     "List one workspace directory (relative path), or recent outputs with view=outputs. Use the reported path to identify the correct file.",
@@ -129,6 +143,7 @@ export class DelegationTools {
     private store: EventStore,
     private events: WorkspaceEvents,
     private files: PreviewFiles,
+    private receipts: RemoteOperations,
     private port: () => number,
     private connected: (payload: Record<string, unknown>, valid: () => boolean) => Promise<Response>,
   ) {}
@@ -170,7 +185,9 @@ export class DelegationTools {
         this.agent,
         this.events,
         this.files,
+        this.receipts,
         "chat:" + chat,
+        true,
         { chat, context },
       )
       if (!valid()) {
@@ -181,6 +198,23 @@ export class DelegationTools {
       return result
     }
     switch (name) {
+      case "new_operation_id":
+        schemas.new_operation_id.parse(raw)
+        return {operationId:Date.now()+"-"+randomUUID()}
+      case "list_conversations":
+      case "read_messages": {
+        const {hostId,...args} = schemas[name].parse(raw)
+        const route = name==="list_conversations" ? "conversations" : "messages"
+        if (hostId) return (await remote(route,{hostId,...args})).json()
+        return (await operation(route,args)).json()
+      }
+      case "answer_question":
+      case "cancel_run": {
+        const {hostId,...input} = schemas[name].parse(raw)
+        if (hostId) return (await remote("control",{hostId,workspaceId:input.workspaceId,input})).json()
+        checkDestination(context,input.workspaceId)
+        return (await operation("control",{},input)).json()
+      }
       case "list_delegations":
         schemas.list_delegations.parse(raw)
         return this.events.delegationLinks(chat).map(({url,label,task,destination,turns}) => {
@@ -200,7 +234,7 @@ export class DelegationTools {
       }
       case "submit_task": {
         const {newConversation,continueTaskId,...data} = schemas.submit_task.parse(raw)
-        if (newConversation && continueTaskId) throw new Error("Choose either newConversation or continueTaskId")
+        if ([newConversation,continueTaskId,data.conversationId].filter(Boolean).length>1) throw new Error("Choose only one conversation selector")
         const destination = (data.hostId ?? "")+":"+data.workspaceId
         if (data.hostId) {
           if (context.chain.length > 3) throw new Error("Delegation depth exceeded")
@@ -211,7 +245,7 @@ export class DelegationTools {
         try {
           const label = data.hostId ? this.destinations.get(destination) ?? "Remote · "+data.workspaceId.slice(0,8)
             : this.store.getProject(data.workspaceId)?.title ?? "Local workspace"
-          const mode = newConversation ? "new" : continueTaskId ?? "auto"
+          const mode = data.conversationId ? "chat:"+data.conversationId : newConversation ? "new" : continueTaskId ?? "auto"
           const prior = this.events.planDelegation(chat,destination,data.requestId,mode,label+" · "+data.text.trim().replace(/\s+/g," ").slice(0,64))
           const prefix = data.hostId ? destination+":" : ""
           if (prior && (prefix ? !prior.startsWith(prefix) : prior.includes(":")))

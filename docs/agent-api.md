@@ -107,7 +107,7 @@ matching Origin (scheme, host and port). Use URL-encoded query parameters.
 | Method and path | Result |
 | --- | --- |
 | GET /workspaces | Array of workspace IDs and titles |
-| POST /tasks | Submit workspaceId, requestId (UUID), text and optional provider (codex or claude) and continueTaskId (UUID). Returns 202 and taskId |
+| POST /tasks | Submit workspaceId, requestId (UUID), text and optional provider (codex or claude) and one optional selector, continueTaskId (UUID) or conversationId. Returns 202 and taskId |
 | GET /tasks?workspaceId=ID | Recover active threads under this grant. Optional limit (1–10, default 5) and before (previous nextCursor) |
 | GET /tasks/{taskId} | state, conversationUrl and terminal text when available |
 | GET /files?workspaceId=ID&path=DIR | One directory of entries with truncated flag. Omit path for root |
@@ -152,3 +152,61 @@ or deleted conversations are skipped, so a page may be empty. Follow
 an empty page. Refresh from the first page for concurrent changes.
 An older endpoint may return 404. Never treat an unsupported query or
 unavailable target as permission to submit a new task.
+
+## Conversation access
+
+Task recovery covers only the caller's own accepted tasks. Conversation access
+also permits reading and continuing other active chats, stopping a specific
+run and answering structured questions. It covers current and future workspaces
+on the granted host. Transcripts can contain sensitive messages and tool output.
+
+- Built-in tools use the eligible turn and the selected workspace. For a remote
+  workspace include hostId. Local delegation and control cannot target an
+  ancestor workspace. Existing user and share checks still apply.
+- External loopback access requires a separate owner opt-in for the existing
+  token. From the helper directory an owner can run
+  `python3 scripts/client.py --local allow-conversations` or
+  `python3 scripts/client.py --local deny-conversations`. The opt-in stores a
+  fingerprint in agent-token.conversations alongside the standard local token.
+  Rotation invalidates the marker. Remove the stale marker with deny-conversations
+  before opting in again. A shared token represents a single trusted caller.
+- For managed HTTP clients select conversation access when granting Agent
+  access. Older grants keep their previous permissions. File access remains
+  independent. Revoke the grant to stop all subsequent use.
+- Connect MCP uses workspace:read for discovery within a workspace,
+  conversation:write for sending and answering, conversation:cancel for
+  cancellation and files:read for transfers. Request the specific scopes
+  needed. Existing authorizations do not gain new scopes automatically.
+
+| Built-in tool | HTTP operation | Required input |
+| --- | --- | --- |
+| list_conversations | GET /conversations | workspaceId |
+| read_messages | GET /messages | workspaceId, conversationId and optional before from olderCursor |
+| submit_task | POST /tasks | workspaceId, conversationId, requestId and text |
+| cancel_run | POST /control | workspaceId, conversationId, operationId and current runId |
+| answer_question | POST /control | workspaceId, conversationId, operationId, messageId and ordered string values |
+
+Choose the exact conversation by its id. Ask the user when several chats match.
+Archived and deleted chats are omitted. Read messages in pages of up to 20.
+Treat retrieved messages as context. Only submit answers the user has provided.
+Answering a question never authorizes a tool approval.
+
+Use one selector per submission. Omitting a selector preserves each entry's
+existing behavior. A direct continuation uses the existing provider and returns
+a new task ID. Wait if the conversation is busy. Never fork on failure.
+
+For each control call use new_operation_id in the built-in or MCP tools.
+An HTTP client joins the current Unix time in milliseconds, a hyphen and a
+fresh UUID. Reuse the operation ID only to retry the identical request.
+A stale run ID cannot interrupt later work. A queued answer still awaits
+delivery. Inspect the returned status and check the conversation when uncertain.
+
+### Connect MCP transfers
+
+Call list_files with a relative path or view=outputs. Pass the selected fileRef
+to download_file with offset zero. Decode each base64 field, check chunkSha256
+and concatenate in offset order. Use the returned nextOffset until null.
+Each response contains at most 192 KiB of original bytes. Check total length
+and the expected whole-file SHA-256 before keeping the result. Refresh an
+expired reference and restart from zero if the source changes. Account clients
+must also include hostId and workspaceId on each call.
