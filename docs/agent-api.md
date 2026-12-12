@@ -5,6 +5,9 @@
 with the same path. No extra listener is required. A local caller never needs
 a Connect account. Model providers may need network access.
 
+See the [capability matrix](capabilities.md) to choose between the built-in
+tools, HTTP task API and Connect MCP conversation tools.
+
 ## Built-in workspace delegation
 
 Ask an agent in an owner conversation to have another workspace prepare a
@@ -66,7 +69,7 @@ on each call. Local calls omit `hostId` and work during Connect outages.
 A local child may delegate further. Each root turn permits three delegation hops
 and four concurrent descendants. Returning to an ancestor workspace is blocked.
 Delegation does not confer permission to change schedules. Closing the parent
-turn ends its tool access. Accepted child tasks have their own conversations.
+turn ends its tool access. A follow-up can reuse the child conversation while retaining a separate task result.
 
 ## External client access
 

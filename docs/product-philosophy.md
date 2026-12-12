@@ -19,3 +19,16 @@ We expect AI models and coding agents to improve rapidly. Even a highly capable 
 StillOn is designed for people whose work produces documents. Designers deliver slide decks and design files. Finance and business analysts deliver spreadsheets and reports. Consultants deliver documents their clients can use. These files are the work people need to find, open, revise and share.
 
 People should be able to organize a workspace in familiar folders and recognize the current deliverable without having to learn Git. A person returning to a project should be able to see what they contributed, what the agent changed and what still needs their judgment. An agent joining the same workspace should be able to discover the available materials, understand its assignment and pick up where the last person or agent left off.
+
+## How the three principles guide architecture
+
+**Capability-first, Interface-independent.** A person can start a report in
+the browser, ask an agent to revise it and open the result in the original
+conversation. An authorized integration should be able to request the same
+operation without driving the browser. Keep the workspace context, file rules
+and meaning of each action consistent across these paths. Give each caller
+only the access granted for that action.
+
+Together with **Local-first, Connect-optional**, this keeps the local path
+short and lets developers build their own interfaces. See the
+[capability and permission matrix](capabilities.md) for current coverage.
