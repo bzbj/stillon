@@ -32,6 +32,21 @@ describe("appearance API", () => {
       }
     }
   })
+  test("Glass lighting uses only the active accent and stays off cards and opaque panels", () => {
+    for (const mode of ["light", "dark"] as const) {
+      for (const palette of APPEARANCE_PALETTES) {
+        const settings = { ...defaultAppearance(), palette }
+        const glass = appearanceVariables({ ...settings, surface: "glass" }, mode)
+        const panel = glass["--stillon-surface"]!
+        expect(panel).toStartWith("linear-gradient(")
+        expect(panel.match(/hsl\(var\(--primary\) \/ [\d.]+\)/g)).toHaveLength(3)
+        expect(glass["--stillon-workspace-surface"]).not.toContain("gradient(")
+        for (const surface of ["solid", "soft"] as const) {
+          expect(appearanceVariables({ ...settings, surface }, mode)["--stillon-surface"]).not.toContain("gradient(")
+        }
+      }
+    }
+  })
   test("partial changes preserve the rest of the skin", () => {
     const current = normalizeAppearance({ palette: "ocean", accent: "#12ABCD", density: "compact", backgroundAsset: `${"a".repeat(64)}.png` })
     expect(mergeAppearance(current, { sidebarWidth: 333 })).toEqual({ ...current, sidebarWidth: 333 })

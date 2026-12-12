@@ -11,7 +11,8 @@ selected background and accent.
 Background images cover the conversation sidebar, new conversation page, Settings
 and chat area. Workspace cards keep a clear reading surface over that background.
 Solid uses flat bordered panels; Soft places raised workspace cards on a tinted
-panel; Glass uses translucent, frosted panels over a stable background.
+panel; Glass adds a subtle gradient in the selected accent color to the frosted
+sidebar and message box. The page background stays unchanged.
 
 ![Workspace cards and their conversations in Soft](images/workspace-sidebar.png)
 
