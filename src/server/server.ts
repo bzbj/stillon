@@ -584,6 +584,15 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             if (ingress.kind !== "local") return new Response(null,{status:403})
             return await localAgent(req,url,store,agent,workspaceEvents,previewFiles)
           }
+          const delegationLinks = /^\/api\/chats\/([^/]+)\/delegations$/.exec(url.pathname)
+          if (delegationLinks && req.method === "GET") {
+            if (!(ingress.kind === "local" || (ingress.kind === "remote" && !ingress.workspaceId)))
+              return new Response(null,{status:403})
+            const parent = delegationLinks[1]!
+            if (!store.getChat(parent)) return new Response(null,{status:404})
+            const links = workspaceEvents.delegationLinks(parent).map(({url,label,turns}) => ({url,label,turns}))
+            return Response.json(links,{headers:{"Cache-Control":"no-store"}})
+          }
           const agentFile = /^\/api\/projects\/([^/]+)\/agent-(files|download)$/.exec(url.pathname)
           if (agentFile && req.method==="GET") {
             if (ingress.kind!=="remote" || !ingress.actorId || ingress.workspaceId!==agentFile[1])

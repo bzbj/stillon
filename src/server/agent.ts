@@ -1020,8 +1020,15 @@ export class AgentCoordinator {
     return this.isChatBusy(chatId) ? this.delegations.get(chatId) : undefined
   }
 
+  canContinueDelegation(chatId: string) {
+    const chat = this.store.getChat(chatId)
+    return !!chat && !chat.archivedAt && !this.isChatBusy(chatId) && !this.control(chatId).steering &&
+      !this.store.getQueuedMessages(chatId).length
+  }
+
   async delegate(parent:string, context:Delegation, command:Extract<ClientCommand,{type:"chat.send"}>) {
-    if (this.delegationContext(parent)!==context || !command.projectId || command.chatId)
+    if (this.delegationContext(parent)!==context || !command.projectId ||
+        (command.chatId && this.store.getChat(command.chatId)?.projectId !== command.projectId))
       throw new Error("Delegation unavailable")
     checkDestination(context,command.projectId)
     let active=context.pending.count
@@ -1956,6 +1963,8 @@ export class AgentCoordinator {
   }
 
   async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean; delegation?:Delegation }) {
+    if (rawCommand.requireIdle && rawCommand.chatId && !this.canContinueDelegation(rawCommand.chatId))
+      throw new DelegationBusyError("CONVERSATION_BUSY")
     const command = this.resolveSendDefaults(rawCommand)
     const requestedProvider = (command.chatId ? this.store.requireChat(command.chatId).provider : null) ?? command.provider
     if (isAddonProvider(requestedProvider)) {

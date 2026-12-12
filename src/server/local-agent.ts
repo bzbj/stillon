@@ -11,6 +11,7 @@ import { agentFiles, reply } from "./agent-files"
 
 const input = z
   .object({
+    continueTaskId: z.string().uuid().optional(),
     requestId: z.string().uuid(),
     workspaceId: z.string().min(1).max(256),
     text: z.string().trim().min(1).max(12000),
@@ -74,15 +75,33 @@ export async function agentOperation(
       return reply({ error: "BODY_TOO_LARGE" }, 413)
     const parsed = input.safeParse(await req.json().catch(() => null))
     if (!parsed.success) return reply({ error: "INVALID_TASK" }, 400)
-    const { workspaceId, requestId, text, provider } = parsed.data
+    const { workspaceId, requestId, text, provider, continueTaskId } = parsed.data
     if (!store.getProject(workspaceId)) return reply({ error: "WORKSPACE_NOT_FOUND" }, 404)
     const id = randomUUID()
-    const fingerprint = digest(JSON.stringify([workspaceId, text, provider])).toString("hex")
+    const fingerprint = digest(JSON.stringify([workspaceId, text, provider, ...(continueTaskId ? [continueTaskId] : [])])).toString("hex")
     const task = events.reserveTask(caller, id, requestId, workspaceId, fingerprint)
     if (task.fingerprint !== fingerprint) return reply({ error: "TASK_REQUEST_CONFLICT" }, 409)
+    let chatId: string | undefined
+    if (task.id === id && continueTaskId) {
+      const prior = events.taskResult(caller, continueTaskId, chat => store.getQueuedMessages(chat).map(m => m.id))
+      const chat = prior && prior.workspace === workspaceId ? store.getChat(prior.chat) : null
+      if (!chat || chat.archivedAt || chat.projectId !== workspaceId || !prior) {
+        events.releaseUnstartedTask(id)
+        return reply({ error: "CONVERSATION_UNAVAILABLE" }, 409)
+      }
+      if (provider && chat.provider && provider !== chat.provider) {
+        events.releaseUnstartedTask(id)
+        return reply({ error: "PROVIDER_MISMATCH" }, 409)
+      }
+      if (!prior.last?.type.startsWith("run.") || !agent.canContinueDelegation(chat.id)) {
+        events.releaseUnstartedTask(id)
+        return reply({ error: "CONVERSATION_BUSY" }, 409)
+      }
+      chatId = chat.id
+    }
     if (task.id === id) {
       try {
-        const command = { type: "chat.send" as const, projectId: workspaceId, content: text, provider }
+        const command = { type: "chat.send" as const, projectId: workspaceId, content: text, provider, chatId, ...(chatId ? { requireIdle: true } : {}) }
         const sent = parent
           ? await agent.delegate(parent.chat, parent.context, command)
           : await agent.send(command)
@@ -96,7 +115,8 @@ export async function agentOperation(
         return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
       }
     } else if (!task.run) return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
-    return reply({ taskId: task.id }, 202)
+    const accepted = events.taskResult(caller, task.id, () => [])
+    return reply({ taskId: task.id, ...(parent && accepted ? { conversationUrl: "/chat/" + encodeURIComponent(accepted.chat) } : {}) }, 202)
   }
   if (req.method === "GET" && route.startsWith("tasks/")) {
     const taskId = route.slice(6)

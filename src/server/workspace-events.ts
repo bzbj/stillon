@@ -15,6 +15,11 @@ export class WorkspaceEvents {
       this.db.exec("ALTER TABLE event ADD COLUMN runId TEXT")
     }
     this.db.exec(`CREATE INDEX IF NOT EXISTS event_run ON event(chat,runId,seq);
+      CREATE TABLE IF NOT EXISTS delegation_turn(
+        parent TEXT NOT NULL, destination TEXT NOT NULL, request TEXT NOT NULL,
+        mode TEXT NOT NULL, prior TEXT, task TEXT, url TEXT, label TEXT NOT NULL,
+        PRIMARY KEY(parent,request));
+      CREATE INDEX IF NOT EXISTS delegation_destination ON delegation_turn(parent,destination);
       CREATE TABLE IF NOT EXISTS task_continuation(
         chat TEXT NOT NULL, run TEXT NOT NULL, pending TEXT NOT NULL, nextRun TEXT,
         PRIMARY KEY(chat,run))`)
@@ -31,6 +36,41 @@ export class WorkspaceEvents {
     this.db.query(`UPDATE task_continuation SET nextRun=?
       WHERE chat=? AND nextRun IS NULL AND EXISTS
       (SELECT 1 FROM json_each(pending) WHERE value=?)`).run(run, chat, queuedId)
+  }
+
+  // Freeze the chosen predecessor before sending. A retry must never attach to a later turn.
+  planDelegation(parent:string, destination:string, request:string, mode:string, label:string) {
+    const saved = this.db.query<{destination:string; mode:string; prior:string|null},[string,string]>(
+      "SELECT destination,mode,prior FROM delegation_turn WHERE parent=? AND request=?").get(parent,request)
+    if (saved) {
+      if (saved.destination !== destination || saved.mode !== mode) throw new Error("TASK_REQUEST_CONFLICT")
+      return saved.prior
+    }
+    const latest = this.db.query<{task:string},[string,string]>(
+      "SELECT task FROM delegation_turn WHERE parent=? AND destination=? AND task IS NOT NULL ORDER BY rowid DESC LIMIT 1"
+    ).get(parent,destination)
+    const prior = mode === "new" ? null : mode === "auto" ? latest?.task ?? null : mode
+    this.db.query("INSERT INTO delegation_turn(parent,destination,request,mode,prior,label) VALUES(?,?,?,?,?,?)")
+      .run(parent,destination,request,mode,prior,prior
+        ? this.db.query<{label:string},[string,string]>("SELECT label FROM delegation_turn WHERE parent=? AND task=?").get(parent,prior)?.label ?? label
+        : label)
+    return prior
+  }
+
+  recordDelegation(parent:string, request:string, task:string, url:string|null) {
+    this.db.query("UPDATE delegation_turn SET task=?,url=COALESCE(?,url) WHERE parent=? AND request=?")
+      .run(task,url,parent,request)
+  }
+
+  linkDelegation(parent:string, task:string, url:string) {
+    this.db.query("UPDATE delegation_turn SET url=? WHERE parent=? AND task=? AND url IS NULL")
+      .run(url,parent,task)
+  }
+
+  delegationLinks(parent:string) {
+    return this.db.query<{url:string;label:string;task:string;destination:string;turns:number},[string]>(
+      `SELECT url,label,task,destination,count(*) AS turns,max(rowid) AS latest FROM delegation_turn
+       WHERE parent=? AND url IS NOT NULL GROUP BY url ORDER BY latest DESC`).all(parent)
   }
 
   reserveTask(caller:string,id:string,request:string,workspace:string,fingerprint:string) {

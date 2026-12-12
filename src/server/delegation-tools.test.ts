@@ -186,6 +186,26 @@ test("owner tools delegate through two workspaces and verify a file without loca
       }
       await Bun.sleep(5)
     }
+    for (let i = 0; i < 200; i++) {
+      const page = await app.store.getRecentMessagesPage(chatId, 2, 4096)
+      if (page.messages.at(-1)?.kind === "result") break
+      await Bun.sleep(10)
+    }
+    const next = await submit("A", b.id)
+    expect(next.taskId).not.toBe(task.taskId)
+    expect((await status(next.taskId)).conversationUrl).toBe(completed.conversationUrl)
+    expect(await status(task.taskId)).toEqual(completed)
+    await expect(submit("A", b.id)).rejects.toThrow("BUSY")
+    finish.at(-1)!()
+    expect((await status(next.taskId,2)).state).toBe("completed")
+    const separate = await call("A","submit_task",{
+      workspaceId:b.id, text:"independent", provider:"codex", requestId:crypto.randomUUID(), newConversation:true,
+    })
+    expect((await status(separate.taskId)).conversationUrl).not.toBe(completed.conversationUrl)
+    const links = await call("A","list_delegations",{})
+    expect(links.filter((l:any)=>l.workspaceId===b.id).map((l:any)=>l.turns)).toEqual([1,2])
+    finish.at(-1)!()
+    await status(separate.taskId,2)
     const failure = await submit("A", other.id)
     const failedChat = app.store.listChatsByProject(other.id)[0]!.id
     await command({ type: "chat.send", chatId: failedChat, content: "fail launch" })
