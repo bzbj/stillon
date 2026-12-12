@@ -161,6 +161,13 @@ try {
     const theme = p.locator("section").filter({ has: p.getByRole("heading", { name: "Theme", exact: true }) })
     assert.equal(await theme.getByRole("button", { name: "Choose image", exact: true }).count(), 1)
     assert.equal(await p.getByText("Notification Sounds", { exact: true }).count(), 0)
+    const density = p.getByRole("group", { name: "Density", exact: true })
+    const selectedDensity = density.locator('button[aria-pressed="true"]')
+    if (i === 0) assert.equal(await selectedDensity.innerText(), "Medium")
+    for (const [name, gap] of [["Spacious", "12px"], ["Medium", "8px"], ["Compact", "5px"]] as const) {
+      await density.getByRole("button", { name, exact: true }).click()
+      assert.equal(await p.locator("[data-preview-conversations]").evaluate(el => getComputedStyle(el).rowGap), gap)
+    }
     const accents = p.getByRole("group", { name: "Accent color", exact: true })
     const preview = p.locator('[aria-label="Skin preview"]')
     for (const mode of ["Light", "Dark"]) {
@@ -186,6 +193,7 @@ try {
     await accents.locator('button[aria-pressed="true"]').waitFor()
     assert.equal(await accents.locator('button[aria-pressed="true"]').innerText(), i === 0 ? "Moss" : "Celadon")
     await p.screenshot({ path: path.join(output, entries[i]!.name + "-appearance.png"), fullPage: true })
+    assert.equal(await selectedDensity.innerText(), "Compact")
     await p.getByRole("button", { name: "Sound", exact: true }).click()
     await p.waitForURL("**/settings/sound")
     const sound = p.getByRole("region", { name: "Sound settings", exact: true })

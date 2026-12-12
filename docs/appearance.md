@@ -78,7 +78,7 @@ without changing the applied appearance. Invalid packages do not alter settings.
     "font": "system",
     "fontSize": 14,
     "cornerRadius": 12,
-    "density": "comfortable",
+    "density": "compact",
     "surface": "soft",
     "sidebarWidth": 300,
     "chatWidth": "wide",
@@ -100,7 +100,7 @@ bounded before parsing; image signatures/dimensions and declared MIME are checke
 | `accent`, `lightBackground`, `darkBackground` | `#rrggbb` or `null` to use palette |
 | `font` | `body`, `system`, `mono` |
 | `fontSize`, `cornerRadius` | 13–18 px, 4–20 px |
-| `density` | `comfortable`, `compact` |
+| `density` | `dense` (Compact), `compact` (Medium, default), `comfortable` (Spacious) |
 | `surface` | `solid`, `soft`, `glass` |
 | `sidebarWidth` | 220–520 px, or `null` for existing browser width |
 | `chatWidth` | `comfortable`, `wide`, `full` |
@@ -121,7 +121,7 @@ Workspace cards expose `data-workspace-active`, `data-workspace-working` and
 The implementation maps palette primitives to existing semantic tokens such as
 `--background`, `--foreground`, `--primary`, `--border`, `--radius`, then to
 `--stillon-font`, `--stillon-font-size`, `--stillon-row-height`,
-`--stillon-row-padding`, `--stillon-chat-width`, `--stillon-composer-width`,
+`--stillon-row-padding`, `--stillon-header-padding`, `--stillon-chat-width`, `--stillon-composer-width`,
 `--stillon-surface`, `--stillon-surface-shadow`, `--stillon-wallpaper`, and
 `--stillon-wallpaper-opacity`. Skins set documented preference values; the host
 owns selectors and CSS compilation. Mobile keeps its full-screen sidebar.
