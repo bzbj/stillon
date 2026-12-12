@@ -4,6 +4,8 @@
 
 A workspace should open instantly, even on a modest computer. Someone opening it at their desk or from a phone should be able to pick up their work straight away.
 
+**Local-first, Connect-optional.** A person at the computer can open the WebUI and use the local Agent API directly, even when Connect is unavailable. Remote access adds a way to reach the same work.
+
 Keep StillOn small in scope, too. Leave to coding agents the work they are built to do. When an agent learns to do that work better, people using StillOn should benefit directly.
 
 ## 2. Build each workspace around a kind of work

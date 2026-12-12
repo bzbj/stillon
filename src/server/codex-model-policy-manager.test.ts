@@ -9,7 +9,7 @@ import type { DiscoveredCodexModel } from "./codex-model-discovery"
 import { CodexModelPolicyManager } from "./codex-model-policy-manager"
 
 function replacementPolicy(id = "future-codex"): CodexModelPolicy {
-  return { models: [{ id, label: "Future Codex", aliases: ["gpt-6.1-sol", "gpt-6-sol"],
+  return { models: [{ id, label: "Future Codex", aliases: ["gpt-6.2-sol", "gpt-6-sol"],
     supportsEffort: true, supportedReasoningEfforts: ["low", "high"], supportsFastMode: false }],
     roles: { conversation: id, background: id } }
 }
@@ -33,8 +33,8 @@ describe("runtime Codex model configuration", () => {
     const accepted = await manager.refresh()
     expect(getCodexModelForRole("background")).toBe("future-codex")
     expect(getServerProviderCatalog("codex").models.map((model) => model.id)).toEqual(["future-codex"])
-    expect(normalizeServerModel("codex", "gpt-6.1-sol")).toBe("future-codex")
-    expect(normalizeCodexPreference({ model: "gpt-6.1-sol", modelOptions: { reasoningEffort: "ultra", fastMode: true } }))
+    expect(normalizeServerModel("codex", "gpt-6.2-sol")).toBe("future-codex")
+    expect(normalizeCodexPreference({ model: "gpt-6.2-sol", modelOptions: { reasoningEffort: "ultra", fastMode: true } }))
       .toMatchObject({ model: "future-codex", modelOptions: { reasoningEffort: "low", fastMode: false } })
     for (const invalid of ["{", JSON.stringify({ schemaVersion: 2, policy: replacementPolicy() }),
       JSON.stringify({ schemaVersion: 1, policy: { ...replacementPolicy(), roles: { conversation: "missing", background: "future-codex" } } })]) {
@@ -80,7 +80,7 @@ describe("runtime Codex model configuration", () => {
     await mkdir(journalPath)
     await expect(manager.refresh()).rejects.toThrow()
     expect(manager.getSnapshot().policy).toEqual(BUNDLED_CODEX_MODEL_POLICY)
-    expect(normalizeServerModel("codex")).toBe("gpt-6.1-sol")
+    expect(normalizeServerModel("codex")).toBe("gpt-6.2-sol")
     const fileBeforeRestore = await readFile(manager.filePath, "utf8")
     await expect(manager.restore("builtin")).rejects.toThrow()
     expect(await readFile(manager.filePath, "utf8")).toBe(fileBeforeRestore)
@@ -100,9 +100,9 @@ describe("runtime Codex model configuration", () => {
 })
 
 const discovered = () => ({ cliVersion: "0.159.2", models: [
-  { id: "gpt-6.1-sol", model: "gpt-6.1-sol", displayName: "Sol", supportedReasoningEfforts: [{ reasoningEffort: "high" }] },
+  { id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "Sol", supportedReasoningEfforts: [{ reasoningEffort: "high" }] },
   { id: "gpt-6-sol", model: "gpt-6-sol", displayName: "Previous Sol", supportedReasoningEfforts: [{ reasoningEffort: "medium" }] },
-  { id: "future", model: "future", displayName: "Future", supportedReasoningEfforts: [{ reasoningEffort: "high" }, { reasoningEffort: "new-effort" }] },
+  { id: "future", model: "future", displayName: "Future", supportedReasoningEfforts: [{ reasoningEffort: "high" }, { reasoningEffort: "persistent" }, { reasoningEffort: "new-effort" }] },
   { id: "incompatible", model: "incompatible", displayName: "Incompatible", supportedReasoningEfforts: [{ reasoningEffort: "new-effort" }] },
   { id: "no-effort", model: "no-effort", displayName: "No effort", supportedReasoningEfforts: [] },
 ] })
@@ -121,13 +121,13 @@ test("discovery is a read-only draft; explicit selection persists capabilities, 
   expect(draft.candidates.find((candidate) => candidate.model.id === "future")?.model.supportsFastMode).toBe(false)
   expect(draft.candidates.find((candidate) => candidate.model.id === "no-effort")?.disabledReason).toBeDefined()
   expect(draft.warnings.length).toBe(2)
-  const selection = { draftId: draft.id, modelIds: ["gpt-6.1-sol", "gpt-6-sol", "future"], roles: { conversation: "gpt-6.1-sol", background: "future" } }
+  const selection = { draftId: draft.id, modelIds: ["gpt-6.2-sol", "gpt-6-sol", "future"], roles: { conversation: "gpt-6.2-sol", background: "future" } }
   const accepted = await manager.applySelection(selection)
   expect(accepted.policy.models.map((model) => model.id)).toEqual(selection.modelIds)
   expect(accepted.policy.models[0]?.aliases).not.toContain("gpt-6-sol")
   expect(accepted.policy.models[0]?.aliases).toContain("gpt-5.6-sol")
   expect(accepted.policy.models[0]?.supportsFastMode).toBe(true)
-  expect(accepted.policy.models[2]?.supportedReasoningEfforts).toEqual(["high"])
+  expect(accepted.policy.models[2]?.supportedReasoningEfforts).toEqual(["high", "persistent"])
   expect(accepted.policy.roles).toEqual(selection.roles)
   const restarted = new CodexModelPolicyManager(directory)
   await restarted.initialize()
@@ -221,16 +221,17 @@ test("expired confirmation and context changes during discovery preserve active 
 })
 
 for (const [id, speedMetadata, previouslySelected] of [
-  ["gpt-6.1-terra", {}, false],
-  ["gpt-6.1-terra", {}, true],
+  ["gpt-6.3-astra", {}, false],
+  ["gpt-6.3-astra", {}, true],
   ["gpt-6.2-sol", { serviceTiers: [{ id: "priority" }, { id: "ultrafast" }] }, true],
-  ["gpt-6.2-astra", { additionalSpeedTiers: ["fast"] }, true],
+  ["new-astra", { additionalSpeedTiers: ["fast"] }, true],
 ] satisfies [string, Pick<DiscoveredCodexModel, "serviceTiers" | "additionalSpeedTiers">, boolean][]) {
   test(`${id}: discovery imports Fast (previously selected: ${previouslySelected}) and preserves Standard`, async () => {
-    const model = { ...BUNDLED_CODEX_MODEL_POLICY.models.find((model) => model.id === "gpt-6.1-terra")!,
+    const model = { ...BUNDLED_CODEX_MODEL_POLICY.models.find((model) => model.id === "gpt-6.3-astra")!,
       id, label: id, aliases: [] }
     const policy = structuredClone(BUNDLED_CODEX_MODEL_POLICY)
-    policy.models = policy.models.filter((model) => model.id !== "gpt-6.1-terra")
+    policy.models = policy.models.filter((model) => model.id !== id)
+    policy.roles.conversation = policy.roles.background
     if (previouslySelected) policy.models.push({ ...model, supportsFastMode: false })
     const manager = new CodexModelPolicyManager(directory, {
       getContext: async () => "account",

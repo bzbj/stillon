@@ -1,6 +1,6 @@
 /** Public, data-only appearance API. Never interpret skin values as CSS or JS. */
 export const APPEARANCE_API = 1
-export const APPEARANCE_PALETTES = ["default", "ocean", "forest", "violet", "sand"] as const
+export const APPEARANCE_PALETTES = ["default", "celadon", "clay", "iris", "moss"] as const
 export type AppearancePalette = typeof APPEARANCE_PALETTES[number]
 export interface AppearanceSettings {
   schemaVersion: 1
@@ -45,7 +45,7 @@ export function normalizeAppearance(value: unknown): AppearanceSettings {
   if (v.schemaVersion !== undefined && v.schemaVersion !== APPEARANCE_API) return d
   return {
     schemaVersion: 1,
-    palette: APPEARANCE_PALETTES.includes(v.palette as AppearancePalette) ? v.palette as AppearancePalette : d.palette,
+    palette: parsePalette(v.palette) ?? d.palette,
     accent: isAppearanceColor(v.accent) ? v.accent.toLowerCase() : null,
     lightBackground: isAppearanceColor(v.lightBackground) ? v.lightBackground.toLowerCase() : null,
     darkBackground: isAppearanceColor(v.darkBackground) ? v.darkBackground.toLowerCase() : null,
@@ -75,17 +75,29 @@ export interface SkinPackage {
   background?: { mimeType: "image/png" | "image/jpeg" | "image/webp"; base64: string }
 }
 
-const paletteColors: Record<AppearancePalette, [string, string, string]> = {
-  default: ["#24334d", "#ffffff", "#202123"],
-  ocean: ["#0879b5", "#f1f7fa", "#111d29"],
-  forest: ["#287954", "#f3f7f2", "#14231d"],
-  violet: ["#7550b2", "#f7f4fc", "#201a2d"],
-  sand: ["#976321", "#faf6ee", "#28221b"],
+export function parsePalette(value: unknown): AppearancePalette | undefined {
+  switch (value) {
+    case "ocean": return "celadon"
+    case "forest": return "moss"
+    case "violet": return "iris"
+    case "sand": return "clay"
+    default: return APPEARANCE_PALETTES.find(id => id === value)
+  }
+}
+
+const paletteColors = {
+  default: { light: "#24334d", dark: "#b3c9ed" },
+  celadon: { light: "#00766f", dark: "#58d5cc" },
+  clay: { light: "#a14e39", dark: "#eda28d" },
+  iris: { light: "#6541d9", dark: "#b29aff" },
+  moss: { light: "#597322", dark: "#a9d36d" },
 }
 export const PALETTE_LABELS: Record<AppearancePalette, string> = {
-  default: "StillOn", ocean: "Ocean", forest: "Forest", violet: "Violet", sand: "Sand",
+  default: "StillOn", celadon: "Celadon", clay: "Clay", iris: "Iris", moss: "Moss",
 }
-export function paletteSwatch(palette: AppearancePalette) { return paletteColors[palette] }
+export function paletteSwatch(palette: AppearancePalette, mode: "light" | "dark" = "light"): [string, string, string] {
+  return [paletteColors[palette][mode], "#ffffff", "#202123"]
+}
 function rgb(hex: string) { return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) }
 function mix(a: string, b: string, amount: number) {
   const first = rgb(a), second = rgb(b)
@@ -117,7 +129,7 @@ export function hexToHsl(hex: string) {
 /** Map primitives onto the existing semantic tokens and stable component aliases. */
 export function appearanceVariables(raw: AppearanceSettings, mode: "light" | "dark"): Record<string, string> {
   const a = normalizeAppearance(raw)
-  const [accent, light, dark] = paletteColors[a.palette]
+  const [accent, light, dark] = paletteSwatch(a.palette, mode)
   const background = (mode === "dark" ? a.darkBackground : a.lightBackground) ?? (mode === "dark" ? dark : light)
   const foreground = readableForeground(background)
   let surface = mix(background, foreground, mode === "dark" ? 0.04 : 0.025)
@@ -127,12 +139,16 @@ export function appearanceVariables(raw: AppearanceSettings, mode: "light" | "da
     const candidate = mix(background, foreground, amount)
     if (Math.min(contrastRatio(background, candidate), contrastRatio(surface, candidate)) >= 4.5) { mutedForeground = candidate; break }
   }
-  const primary = a.accent ?? (a.palette === "default" && mode === "dark" ? "#fafafa" : accent)
+  const primary = a.accent ?? accent
   let softSurface = mix(background, foreground, mode === "dark" ? 0.09 : 0.065)
   if (contrastRatio(softSurface, foreground) < 4.5) softSurface = background
-  const panelSurface = a.surface === "glass" ? `hsl(${hexToHsl(surface)} / ${mode === "dark" ? 0.68 : 0.58})`
+  const glass = a.surface === "glass"
+  const darkGlass = foreground === "#ffffff"
+  // Only the opacity of the active accent varies across the glass.
+  const glassLight = `linear-gradient(155deg, hsl(var(--primary) / ${darkGlass ? 0.19 : 0.16}), hsl(var(--primary) / 0.055) 48%, hsl(var(--primary) / 0.01))`
+  const panelSurface = glass
+    ? `${glassLight}, hsl(${hexToHsl(softSurface)} / ${darkGlass ? 0.56 : 0.44})`
     : `hsl(${hexToHsl(a.surface === "soft" ? softSurface : background)})`
-  const tint = hexToHsl(a.accent ?? accent)
   const variables: Record<string, string> = {
     "--radius": `${a.cornerRadius}px`,
     "--stillon-font": a.font === "system" ? "system-ui, -apple-system, 'Segoe UI', sans-serif" : a.font === "mono" ? "ui-monospace, SFMono-Regular, Consolas, monospace" : "'Body', sans-serif",
@@ -145,20 +161,23 @@ export function appearanceVariables(raw: AppearanceSettings, mode: "light" | "da
     "--stillon-wallpaper-opacity": String(a.backgroundOpacity),
     "--stillon-surface": panelSurface,
     "--stillon-sidebar-surface": "var(--stillon-surface)",
-    "--stillon-workspace-surface": a.surface === "glass" ? `hsl(${hexToHsl(background)} / 0.42)` : `hsl(${hexToHsl(background)})`,
-    "--stillon-workspace-shadow": a.surface === "soft" ? "0 3px 12px rgb(0 0 0 / 0.08)" : a.surface === "glass" ? "inset 0 1px 0 rgb(255 255 255 / 0.3)" : "none",
-    "--stillon-surface-shadow": a.surface === "solid" ? "none" : a.surface === "soft" ? "0 10px 30px rgb(0 0 0 / 0.10)" : "0 16px 48px rgb(0 0 0 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.35)",
-    "--stillon-material-backdrop": a.surface === "glass" ? `radial-gradient(ellipse at 0% 5%, hsl(${tint} / 0.22), transparent 65%), radial-gradient(ellipse at 100% 85%, hsl(${tint} / 0.13), transparent 60%)` : "none",
+    "--stillon-workspace-surface": glass ? `rgb(255 255 255 / ${darkGlass ? 0.07 : 0.4})` : `hsl(${hexToHsl(background)})`,
+    "--stillon-workspace-shadow": a.surface === "soft" ? "0 3px 12px rgb(0 0 0 / 0.08)" : glass ? "0 4px 14px rgb(0 0 0 / 0.07), inset 0 1px var(--stillon-glass-edge)" : "none",
+    "--stillon-surface-shadow": a.surface === "solid" ? "none" : a.surface === "soft" ? "0 10px 30px rgb(0 0 0 / 0.10)" : "0 10px 32px rgb(0 0 0 / 0.14), inset 0 1px var(--stillon-glass-edge)",
+    "--stillon-glass-edge": `rgb(255 255 255 / ${darkGlass ? 0.19 : 0.76})`,
   }
   if (a.sidebarWidth !== null) variables["--stillon-sidebar-width"] = `${a.sidebarWidth}px`
-  // Preserve the exact built-in colors for the default palette unless edited.
-  if (a.palette !== "default" || a.accent || a.lightBackground || a.darkBackground) {
+  variables["--primary"] = variables["--ring"] = hexToHsl(primary)
+  variables["--primary-foreground"] = hexToHsl(readableForeground(primary))
+  variables["--accent"] = hexToHsl(mix(background, primary, 0.1))
+  // Keep the native neutral tokens unless the active background is customized.
+  if (mode === "dark" ? a.darkBackground : a.lightBackground) {
     const colors = {
       background, foreground, card: surface, "card-foreground": foreground, popover: surface, "popover-foreground": foreground,
-      primary, "primary-foreground": readableForeground(primary), secondary: surface, "secondary-foreground": foreground,
-      muted: surface, "muted-foreground": mutedForeground, accent: mix(background, primary, 0.1),
+      secondary: surface, "secondary-foreground": foreground,
+      muted: surface, "muted-foreground": mutedForeground,
       "accent-foreground": foreground, border: mix(background, foreground, 0.18), input: mix(background, foreground, 0.15),
-      ring: primary, "muted-icon": mix(background, foreground, 0.55),
+      "muted-icon": mix(background, foreground, 0.55),
     }
     for (const [key, value] of Object.entries(colors)) variables[`--${key}`] = hexToHsl(value)
   }

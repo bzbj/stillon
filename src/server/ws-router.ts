@@ -1207,7 +1207,7 @@ export function createWsRouter({
     const { command, id } = message
     try {
       if (ws.data.remoteOwnerId && ["browser.killLocalHttpServer", "system.openExternal",
-        "settings.generateSourceUpgradePrompt", "settings.requestManagedUpdate"].includes(command.type)) throw new Error("This action is available only on the computer itself.")
+        "settings.generateSourceUpgradePrompt"].includes(command.type)) throw new Error("This action is available only on the computer itself.")
       switch (command.type) {
         case "system.ping": {
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id })

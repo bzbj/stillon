@@ -7,6 +7,11 @@ startup. The file lives outside the installed runtime and survives application
 updates. Model catalog changes no longer require a frontend rebuild or an
 application release.
 
+The bundled catalog includes GPT-6.3-Astra (through Persistent), GPT-6.2-Sol
+(the conversation default, through Ultra), and GPT-6-Luna (the background
+default, through Max). Existing installations keep their saved catalog. To add
+Persistent to a saved Astra entry, fetch and confirm the updated capabilities.
+
 Open **Settings → Providers → Codex Model Configuration → Fetch models from
 Codex** after updating Codex CLI. This starts an isolated `codex app-server`
 metadata connection and fetches all visible models through `model/list`. It
@@ -58,10 +63,10 @@ The local file wraps the same validated policy used by the bundled catalog:
   "policy": {
     "models": [
       {
-        "id": "gpt-6.1-sol",
-        "label": "GPT-6.1-Sol",
+        "id": "gpt-6.2-sol",
+        "label": "GPT-6.2-Sol",
         "description": "Coding and everyday work",
-        "aliases": ["gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra"],
+        "aliases": ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra"],
         "supportsEffort": true,
         "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
         "supportsFastMode": true
@@ -70,12 +75,12 @@ The local file wraps the same validated policy used by the bundled catalog:
         "id": "gpt-6-luna",
         "label": "GPT-6-Luna",
         "supportsEffort": true,
-        "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
+        "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"],
         "supportsFastMode": true
       }
     ],
     "roles": {
-      "conversation": "gpt-6.1-sol",
+      "conversation": "gpt-6.2-sol",
       "background": "gpt-6-luna"
     }
   }

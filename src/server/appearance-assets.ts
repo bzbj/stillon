@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { link, lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileTypeFromBuffer } from "file-type"
-import { APPEARANCE_API, BACKGROUND_ASSET_PATTERN, defaultAppearance, normalizeAppearance, type AppearanceSettings, type SkinPackage } from "../shared/appearance"
+import { APPEARANCE_API, BACKGROUND_ASSET_PATTERN, defaultAppearance, normalizeAppearance, parsePalette, type AppearanceSettings, type SkinPackage } from "../shared/appearance"
 
 export const MAX_BACKGROUND_BYTES = 2 * 1024 * 1024
 export const MAX_SKIN_BYTES = 3 * 1024 * 1024
@@ -135,6 +135,7 @@ function validateSkinValues(value: Record<string, unknown>) {
   const allowed = Object.keys(defaultAppearance()).filter((key) => key !== "backgroundAsset" && key !== "skinName")
   for (const [key, raw] of Object.entries(value)) {
     if (!allowed.includes(key)) throw new AppearanceError(`Unsupported skin setting: ${key.slice(0, 40)}.`)
+    if (key === "palette" && parsePalette(raw)) continue
     if (JSON.stringify(raw) !== JSON.stringify(normalized[key as keyof AppearanceSettings]) && !(typeof raw === "string" && raw.toLowerCase() === normalized[key as keyof AppearanceSettings])) {
       throw new AppearanceError(`Invalid skin setting: ${key}.`)
     }

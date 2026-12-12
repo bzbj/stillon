@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import type { CodexReasoningEffort } from "../shared/types"
 import path from "node:path"
 import {
   BUNDLED_CODEX_MODEL_POLICY,
+  codexEffortSchema,
   codexModelPolicyFileSchema,
   type CodexModelPolicy,
   type CodexModelPolicySnapshot,
@@ -156,20 +158,24 @@ export class CodexModelPolicyManager {
     const candidates: CodexModelSelectionDraft["candidates"] = result.models.map((entry) => {
       const existing = base.policy.models.find((model) => model.id === entry.model)
       const efforts = entry.supportedReasoningEfforts.map((effort) => effort.reasoningEffort)
-      const recognized = [...new Set(efforts.filter((effort): effort is "low" | "medium" | "high" | "xhigh" | "max" | "ultra" =>
-        ["low", "medium", "high", "xhigh", "max", "ultra"].includes(effort)))]
-      const unknown = efforts.filter((effort) => !recognized.includes(effort as typeof recognized[number]))
+      const recognized = new Set<CodexReasoningEffort>()
+      const unknown: string[] = []
+      for (const effort of efforts) {
+        const result = codexEffortSchema.safeParse(effort)
+        if (result.success) recognized.add(result.data)
+        else unknown.push(effort)
+      }
       if (unknown.length) warnings.push(`${entry.displayName}: unsupported reasoning options omitted (${unknown.join(", ")}).`)
       const disabledReason = entry.inputModalities && !entry.inputModalities.includes("text")
         ? "This model does not support text input in StillOn."
-        : !recognized.length ? "This model does not provide reasoning options this StillOn version supports." : undefined
+        : !recognized.size ? "This model does not provide reasoning options this StillOn version supports." : undefined
       return {
         available: true, ...(disabledReason ? { disabledReason } : {}),
         model: { id: entry.model, label: entry.displayName,
           ...(entry.description ? { description: entry.description } : {}),
           ...(existing?.aliases ? { aliases: existing.aliases } : {}),
-          supportsEffort: recognized.length > 0,
-          supportedReasoningEfforts: recognized.length ? recognized : ["low"],
+          supportsEffort: recognized.size > 0,
+          supportedReasoningEfforts: recognized.size ? [...recognized] : ["low"],
           supportsFastMode: entry.serviceTiers?.some(({ id }) => id === "priority" || id === "fast")
             ?? entry.additionalSpeedTiers?.includes("fast")
             ?? BUNDLED_CODEX_MODEL_POLICY.models.find((model) => model.id === entry.model)?.supportsFastMode

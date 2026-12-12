@@ -16,7 +16,7 @@ async function fixture(start: (schedule: Schedule, run: ScheduleRun) => Promise<
   const events = new EventStore(root); await events.initialize()
   const project = await events.openProject(path.join(root, "project")), other = await events.openProject(path.join(root, "other"))
   const chat = await events.createChat(project.id), secondChat = await events.createChat(project.id), foreignChat = await events.createChat(other.id)
-  for (const target of [chat, secondChat, foreignChat]) await events.setChatTurnPreferences(target.id, { provider: "codex", model: "gpt-6.1-sol", modelOptions: { reasoningEffort: "high", fastMode: false }, permissionMode: "request" })
+  for (const target of [chat, secondChat, foreignChat]) await events.setChatTurnPreferences(target.id, { provider: "codex", model: "gpt-6.2-sol", modelOptions: { reasoningEffort: "high", fastMode: false }, permissionMode: "request" })
   const store = new ScheduleStore(root); let clock = 1000000
   const service = new ScheduleService(store, { events, start, changed: () => {}, now: () => clock })
   cleanup.push(async () => { await service.stop(); service.close() })

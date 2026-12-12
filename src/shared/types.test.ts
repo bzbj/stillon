@@ -27,25 +27,26 @@ describe("shared model normalization", () => {
   })
 
   test("normalizes legacy Codex aliases and defaults to the configured catalog model", () => {
-    expect(normalizeCodexModelId()).toBe("gpt-6.1-sol")
-    expect(normalizeCodexModelId("gpt-5-codex")).toBe("gpt-6.1-sol")
-    for (const alias of ["gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra"]) {
-      expect(normalizeCodexModelId(alias)).toBe("gpt-6.1-sol")
+    expect(normalizeCodexModelId()).toBe("gpt-6.2-sol")
+    expect(normalizeCodexModelId("gpt-5-codex")).toBe("gpt-6.2-sol")
+    for (const alias of ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra"]) {
+      expect(normalizeCodexModelId(alias)).toBe("gpt-6.2-sol")
     }
   })
 
   test("recognizes Astra and all of its reasoning efforts and Fast Mode", () => {
-    expect(normalizeCodexModelId("gpt-6-astra")).toBe("gpt-6-astra")
-    expect(getCodexReasoningOptions("gpt-6-astra")).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"])
-    expect(supportsCodexFastMode("gpt-6-astra")).toBe(true)
+    expect(normalizeCodexModelId("gpt-6-astra")).toBe("gpt-6.3-astra")
+    expect(normalizeCodexModelId("gpt-6.3-astra")).toBe("gpt-6.3-astra")
+    expect(getCodexReasoningOptions("gpt-6.3-astra")).toEqual(["low", "medium", "high", "xhigh", "max", "ultra", "persistent"])
+    expect(supportsCodexFastMode("gpt-6.3-astra")).toBe(true)
   })
 
   test("uses model-specific Codex effort and Fast Mode metadata", () => {
-    expect(CODEX_MODELS.map((model) => model.id)).toEqual(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"])
-    expect(getCodexReasoningOptions("gpt-6.1-sol")).toContain("ultra")
-    expect(getCodexReasoningOptions("gpt-6-luna")).toContain("ultra")
+    expect(CODEX_MODELS.map((model) => model.id)).toEqual(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"])
+    expect(getCodexReasoningOptions("gpt-6.2-sol")).toContain("ultra")
+    expect(getCodexReasoningOptions("gpt-6-luna")).not.toContain("ultra")
     expect(getCodexReasoningOptions("gpt-6-luna")).toContain("max")
-    expect(supportsCodexFastMode("gpt-6.1-sol")).toBe(true)
+    expect(supportsCodexFastMode("gpt-6.2-sol")).toBe(true)
     expect(supportsCodexFastMode("gpt-6-luna")).toBe(true)
     expect(normalizeCodexModelId("gpt-5.6-luna")).toBe("gpt-6-luna")
   })

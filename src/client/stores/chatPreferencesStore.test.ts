@@ -15,7 +15,7 @@ afterEach(() => {
 describe("migrateChatPreferencesState", () => {
   test("preserves Astra preferences in saved defaults, chats, and legacy composers", () => {
     const preference = {
-      model: "gpt-6-astra",
+      model: "gpt-6.3-astra",
       modelOptions: { reasoningEffort: "ultra" as const, fastMode: true },
       permissionMode: "auto" as const,
     }
@@ -144,7 +144,7 @@ describe("migrateChatPreferencesState", () => {
     })
   })
 
-  test("rewrites persisted Codex defaults to gpt-6.1-sol during migration", () => {
+  test("rewrites persisted Codex defaults to gpt-6.2-sol during migration", () => {
     const migrated = migrateChatPreferencesState({
       defaultProvider: "last_used",
       providerDefaults: {
@@ -156,7 +156,7 @@ describe("migrateChatPreferencesState", () => {
     })
 
     expect(migrated.providerDefaults.codex).toEqual({
-      model: "gpt-6.1-sol",
+      model: "gpt-6.2-sol",
       modelOptions: { reasoningEffort: "low", fastMode: true },
       permissionMode: "full",
     })
@@ -192,7 +192,7 @@ describe("migrateChatPreferencesState", () => {
     })
     expect(migrated.chatStates.chatA).toEqual({
       provider: "codex",
-      model: "gpt-6.1-sol",
+      model: "gpt-6.2-sol",
       modelOptions: { reasoningEffort: "medium", fastMode: false },
       permissionMode: "full",
     })
@@ -401,7 +401,7 @@ describe("chat preference store", () => {
 
     store.setComposerState(NEW_CHAT_COMPOSER_ID, {
       provider: "codex",
-      model: "gpt-6.1-sol",
+      model: "gpt-6.2-sol",
       modelOptions: { reasoningEffort: "low", fastMode: true },
       permissionMode: "full",
     })
@@ -415,7 +415,7 @@ describe("chat preference store", () => {
 
     expect(useChatPreferencesStore.getState().getComposerState(NEW_CHAT_COMPOSER_ID)).toEqual({
       provider: "codex",
-      model: "gpt-6.1-sol",
+      model: "gpt-6.2-sol",
       modelOptions: { reasoningEffort: "low", fastMode: true },
       permissionMode: "full",
     })
@@ -459,7 +459,7 @@ describe("chat preference store", () => {
     const store = useChatPreferencesStore.getState()
     store.syncComposerForChatFromServer("chat-a", {
       provider: "codex",
-      model: "gpt-6.1-sol",
+      model: "gpt-6.2-sol",
       modelOptions: { reasoningEffort: "high", fastMode: false },
       permissionMode: "full",
     })
@@ -482,7 +482,7 @@ describe("chat preference store", () => {
     const store = useChatPreferencesStore.getState()
     store.syncComposerForChatFromServer("chat-a", {
       provider: "codex",
-      model: "gpt-6.1-sol",
+      model: "gpt-6.2-sol",
       modelOptions: { reasoningEffort: "high", fastMode: false },
       permissionMode: "full",
     })
@@ -496,7 +496,7 @@ describe("chat preference store", () => {
 
     expect(useChatPreferencesStore.getState().getComposerState("chat-a")).toEqual({
       provider: "codex",
-      model: "gpt-6.1-sol",
+      model: "gpt-6.2-sol",
       modelOptions: { reasoningEffort: "ultra", fastMode: false },
       permissionMode: "full",
     })
@@ -538,7 +538,7 @@ describe("new conversation defaults across entry points", () => {
       modelOptions: { reasoningEffort: "low", fastMode: false }, permissionMode: "auto" }
     expect(store.getComposerState(NEW_CHAT_COMPOSER_ID)).toEqual(expected)
     store.initializeComposerForChat("project-new", { sourceState: {
-      provider: "codex", model: "gpt-6-astra",
+      provider: "codex", model: "gpt-6.3-astra",
       modelOptions: { reasoningEffort: "ultra", fastMode: true }, permissionMode: "full",
     } })
     expect(store.getComposerState("project-new")).toEqual(expected)
@@ -547,7 +547,7 @@ describe("new conversation defaults across entry points", () => {
   test("returning home resets previous draft selections to Settings defaults", () => {
     const store = useChatPreferencesStore.getState()
     store.setComposerState(NEW_CHAT_COMPOSER_ID, {
-      provider: "codex", model: "gpt-6-astra",
+      provider: "codex", model: "gpt-6.3-astra",
       modelOptions: { reasoningEffort: "ultra", fastMode: false }, permissionMode: "auto",
     })
     store.initializeComposerForChat(NEW_CHAT_COMPOSER_ID)

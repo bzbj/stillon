@@ -165,7 +165,7 @@ describe("AppSettingsManager", () => {
     const manager = new AppSettingsManager(filePath)
     await manager.initialize()
     const preference = {
-      model: "gpt-6-astra",
+      model: "gpt-6.3-astra",
       modelOptions: { reasoningEffort: "ultra" as const, fastMode: true },
       permissionMode: "auto" as const,
     }

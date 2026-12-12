@@ -4,12 +4,16 @@ StillOn uses semantic versions for compatibility and working-dog edition names
 for product maturity. The number answers "which build is this?"; the edition
 answers "what kind of StillOn is this?"
 
+Review each proposal against the [three product principles](product-philosophy.md).
+Describe how it helps a workspace retain knowledge about the work and how it
+helps people and agents collaborate through documents. Weigh those benefits
+against startup time, resource use and added complexity. Keep work that coding
+agents already handle in the agents.
+
 This is a direction document, not a delivery calendar. Scope and sequencing may
 change as the project learns from real installations. An edition advances only
 after an explicit project decision; patch and minor releases do not advance it
 automatically.
-
-Revisit all three [product principles](product-philosophy.md) whenever the roadmap changes. Every feature should advance the principles and remain compatible with all three. Each addition puts pressure on StillOn’s lightweight design. Include it only when the gains for the workspace as a lasting home for task-specific knowledge and for people working with agents on documents are substantial enough to justify the added complexity. Leave work that belongs to coding agents to those agents.
 
 ## Why working dogs
 

@@ -44,12 +44,12 @@ describe("provider catalog normalization", () => {
   })
 
   test("normalizes Codex model options and fast mode defaults", () => {
-    expect(normalizeCodexModelOptions("gpt-6.1-sol", undefined)).toEqual({
+    expect(normalizeCodexModelOptions("gpt-6.2-sol", undefined)).toEqual({
       reasoningEffort: "xhigh",
       fastMode: true,
     })
 
-    const normalized = normalizeCodexModelOptions("gpt-6.1-sol", {
+    const normalized = normalizeCodexModelOptions("gpt-6.2-sol", {
       codex: {
         reasoningEffort: "ultra",
         fastMode: true,
@@ -63,8 +63,8 @@ describe("provider catalog normalization", () => {
     expect(codexServiceTierFromModelOptions(normalized)).toBe("fast")
 
     expect(normalizeCodexModelOptions("gpt-6-luna", {
-      codex: { reasoningEffort: "ultra", fastMode: true },
-    })).toEqual({ reasoningEffort: "ultra", fastMode: true })
+      codex: { reasoningEffort: "max", fastMode: true },
+    })).toEqual({ reasoningEffort: "max", fastMode: true })
 
     expect(normalizeCodexModelOptions("gpt-5.4-mini", {
       codex: { reasoningEffort: "high", fastMode: true },
@@ -72,10 +72,10 @@ describe("provider catalog normalization", () => {
   })
 
   test("keeps Astra model, reasoning effort, and service tier through server normalization", () => {
-    expect(normalizeServerModel("codex", "gpt-6-astra")).toBe("gpt-6-astra")
-    for (const reasoningEffort of ["low", "medium", "high", "xhigh", "max", "ultra"] as const) {
+    expect(normalizeServerModel("codex", "gpt-6.3-astra")).toBe("gpt-6.3-astra")
+    for (const reasoningEffort of ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"] as const) {
       for (const fastMode of [true, false]) {
-        const normalized = normalizeCodexModelOptions("gpt-6-astra", {
+        const normalized = normalizeCodexModelOptions("gpt-6.3-astra", {
           codex: { reasoningEffort, fastMode },
         })
         expect(normalized).toEqual({ reasoningEffort, fastMode })
@@ -88,8 +88,8 @@ describe("provider catalog normalization", () => {
     expect(normalizeServerModel("codex")).toBe(getCodexModelForRole("conversation"))
     expect(normalizeServerModel("claude", "fable")).toBe("claude-fable-5")
     expect(normalizeServerModel("claude", "opus")).toBe("claude-opus-4-8")
-    expect(normalizeServerModel("codex", "gpt-5-codex")).toBe("gpt-6.1-sol")
-    expect(normalizeServerModel("codex", "gpt-6-sol")).toBe("gpt-6.1-sol")
+    expect(normalizeServerModel("codex", "gpt-5-codex")).toBe("gpt-6.2-sol")
+    expect(normalizeServerModel("codex", "gpt-6-sol")).toBe("gpt-6.2-sol")
   })
 
   test("resolves Claude API model ids for 1m context window", () => {
