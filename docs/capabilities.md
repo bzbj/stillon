@@ -1,7 +1,8 @@
 # StillOn capabilities and permissions
 
-0.8.4 development baseline. HTTP task recovery and the Python helper options
-require the updated endpoint and client. The other entries describe 0.8.3.
+0.8.4 development baseline. Conversation access, execution control, HTTP
+recovery and MCP file tools require the corresponding endpoint updates.
+Availability depends on the caller's grant and the selected workspace.
 
 ## Choose an entry
 
@@ -19,13 +20,13 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | --- | --- | --- | --- | --- |
 | Discover workspaces | Local workspace list or Connect computer and share selection | list_workspaces, local by default or connected | GET /workspaces on the granted computer | list_workspaces for account access, get_workspace_binding for a workspace |
 | Start work | Send in a new chat, delegate via agent | submit_task, newConversation for independent work | POST /tasks starts fresh by default | create_conversation then send_message |
-| Continue work | Open the target chat or ask the source agent | Automatic per source and destination, or continueTaskId | POST /tasks with continueTaskId under the same grant | send_message with chat ID |
+| Continue work | Open the target chat or ask the source agent | Automatic, continueTaskId or conversationId | POST /tasks with continueTaskId or authorized conversationId | send_message with chat ID |
 | Recover delegated threads | Source chat header with links and turn counts | list_delegations for this source chat | GET /tasks for the current grant and workspace | — |
-| List active conversations and read messages | Sidebar and chat | — | — | list_conversations and read_messages |
+| List active conversations and read messages | Sidebar and chat | list_conversations and read_messages | GET /conversations and /messages | list_conversations and read_messages |
 | Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} | Conversation messages and events only |
-| Stop work | Cancel in the target chat | — | — | — |
-| Answer a question | Respond in the target chat | get_task reports input_required and a link | Task status and link | answer_question for supported conversation questions |
-| List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access | — |
+| Stop work | Cancel in the target chat | cancel_run | POST /control with runId | cancel_run with conversation:cancel |
+| Answer a question | Respond in the target chat | answer_question | POST /control with messageId and values | answer_question for supported conversation questions |
+| List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access | list_files and download_file with files:read |
 | Manage schedules | Workspace schedules | list_schedules, set_schedule and delete_schedule when authorized | — | — |
 | Subscribe to future events | — | — | — | subscribe_webhook and unsubscribe_webhook with event access |
 
@@ -45,7 +46,8 @@ the entry has no dedicated operation. Browser columns assume owner access.
 - **HTTP.** Use the [Agent API](agent-api.md) on one authorized host. The local
   grant covers present and future workspaces. Remote file access requires an
   explicit grant. Task lookup and continuation are caller-bound. A task UUID
-  cannot select an arbitrary chat. A browser login alone cannot authorize
+  cannot select an arbitrary chat. Direct history and control require explicit
+  conversation access. A browser login alone cannot authorize
   an external task request.
 - **Connect MCP.** Inspect tools/list for the current authorization. Account
   access can discover owned computers and accepted shares. Supply hostId and
@@ -59,7 +61,7 @@ the entry has no dedicated operation. Browser columns assume owner access.
 1. Resolve one computer, workspace and conversation under the calling identity.
    For built-in delegation the default is the latest recorded thread for the
    same source chat and destination. Independent topics need an explicit new
-   thread. Choosing an earlier thread requires its full task ID.
+   thread. Select prior work by its full task ID or an authorized conversation ID.
 2. Give each submission a distinct request ID. Retry identical submissions with
    the same ID. Connect MCP writes use new_operation_id. Keep task IDs, chat
    IDs, request IDs and file references distinct.
@@ -82,9 +84,10 @@ Browser and built-in lists stay scoped to their source chat.
    Deny another source, another grant, a revoked share and a file-disabled grant.
    Test a busy target, explicit fork and return to the earlier thread.
 
-History search, answering questions and cancellation need separate permission
-decisions. Existing MCP conversation operations provide a starting point.
-Adding a task-history endpoint must not grant these operations implicitly.
+Control requests must identify the exact active run or structured question.
+Check duplicate and conflicting operation IDs, stale cancellation, guest scope
+and denial after revocation. Reassemble a multi-part file and compare it
+byte for byte. See [conversation access](agent-api.md#conversation-access).
 
 ## Evidence for maintainers
 

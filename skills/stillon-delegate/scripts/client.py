@@ -174,7 +174,7 @@ elif args.action == "history":
     result = call("/tasks?" + urlencode(params))
 elif args.action == "submit":
     data = {"workspaceId": args.workspace, "text": args.text, "requestId": str(args.request_id)}
-    if args.conversation_id:
+    if args.conversation_id is not None:
         data["conversationId"] = args.conversation_id
     if args.continue_task_id:
         data["continueTaskId"] = str(args.continue_task_id)
