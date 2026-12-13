@@ -55,6 +55,25 @@ the entry has no dedicated operation. Browser columns assume owner access.
   conversation access. A browser login alone cannot authorize
   an external task request.
 
+## Owner task delivery
+
+The source chat owns each [follow-up](agent-api.md#asynchronous-task-delivery-in-the-built-in-tools).
+Local work uses the local event journal without a Connect dependency. Across
+computers on one account, negotiated heartbeats carry identifiers, revisions
+and status. Results and questions are fetched separately under the original
+task grant. The source device caches the latest snapshot (up to 16,000 text
+characters) and shows up to 50 cards. Allow several heartbeats for delivery.
+Remote tracking expires after seven days. Check the original task after expiry.
+
+The owner can read cards or answer an outstanding question from loopback or
+the authenticated owner entry. Shared visitors and external tokens receive no
+card access. Each answer requires explicit input and a fresh operation ID.
+Recheck the question on its executing host. A stale answer fails closed.
+A queued review requires an unchanged, successful source turn, an idle Codex
+chat and a completed result with no open questions. It has read-only sandbox
+permissions and no StillOn delegation or scheduling grant. An uncertain launch
+requires manual inspection. Replayed notifications cannot start a second review.
+
 ## What should stay consistent
 
 1. Resolve one computer, workspace and conversation under the calling identity.

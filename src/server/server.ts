@@ -66,6 +66,8 @@ import { createSourceUpgradePromptGenerator } from "./source-upgrade-prompt"
 import { serveStaticAsset } from "./static-assets"
 import { appendHttpTiming } from "../shared/http-timing"
 import { randomToken } from "./connect/crypto"
+import { TaskFollowups } from "./task-followup"
+import { asyncQuestionKey } from "../shared/types"
 import { createConnector, type ConnectorOptions } from "./connect/connector"
 import { validateIngress, remoteOperationOwner } from "./connect/ingress"
 import { handleConnectLocal } from "./connect/local-api"
@@ -283,10 +285,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       port: server.port!,
     }),
   })
+  let followups: TaskFollowups
   let scheduleBridge: ScheduleToolBridge | undefined
   let schedules: ScheduleService | undefined
   const agent = new AgentCoordinator({
     getScheduleBridge: chatId => scheduleBridge?.forChat(chatId),
+    onAnswerChange: chat => followups.changed(chat),
+    onQueuedAnswer: (chat,key,id)=>followups.queuedAnswer(chat,key,id),
     onQueuedTurn: (chat,id,run) => workspaceEvents.startQueuedTurn(chat,id,run),
     onScheduleRunState: (id, state) => schedules?.setState(id, state),
     store,
@@ -301,6 +306,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       new QuickResponseAdapter({ getEnvironment: getAgentEnvironment, getCodexApiTransport }),
     ),
     onStateChange: (chatId?: string, options?: { immediate?: boolean }) => {
+      followups?.idle(chatId)
       if (chatId) {
         if (options?.immediate) {
           void router.broadcastChatStateImmediately(chatId)
@@ -319,6 +325,10 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       workspaceEvents.followQueue(chat, run, store.getQueuedMessages(chat).map(message => message.id))
     }
     workspaceEvents.record(workspace, chat, entry, run)
+    if(entry.kind==="assistant_text" && entry.asyncQuestion)followups.question(chat,asyncQuestionKey(entry.asyncQuestion),entry._id)
+    if(entry.kind==="result" || entry.kind==="interrupted" || entry.kind==="tool_result" ||
+        (entry.kind==="assistant_text" && entry.asyncQuestion) || (entry.kind==="tool_call" && entry.tool.toolKind==="ask_user_question"))
+      followups.changed(chat)
   }
   try {
     schedules = new ScheduleService(new ScheduleStore(store.dataDir), { events: store, start: (schedule, run) => agent.tryStartScheduledTurn(schedule, run), changed: () => router?.scheduleBroadcast() })
@@ -331,11 +341,15 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const disposeStatisticsSettings = appSettings.onChange(() => store.syncStatisticsSettings())
   const localHtmlPreviews = createLocalHtmlPreviewManager()
   const previewFiles = new PreviewFiles(id => store.getProject(id)?.localPath)
+  followups=new TaskFollowups(workspaceEvents,store,agent,(payload,valid)=>{
+    if(!connector)throw Error("Connect unavailable")
+    return connector.workspaceOperation(payload,valid)
+  },()=>!shuttingDown && !managedUpdate.paused)
   const delegation = new DelegationTools(agent, store, workspaceEvents, previewFiles, remoteOperations, () => actualPort,
     (payload,valid) => {
       if (!connector) throw new Error("Connect unavailable")
       return connector.workspaceOperation(payload,valid)
-    })
+    },followups,()=>connector?.supportsTaskDelivery() ?? false)
   try {
     scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId), delegation)
   } catch {
@@ -586,6 +600,18 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             if (ingress.kind !== "local") return new Response(null,{status:403})
             return await localAgent(req,url,store,agent,workspaceEvents,previewFiles,remoteOperations)
           }
+          const taskCards=/^\/api\/chats\/([^/]+)\/task-deliveries$/.exec(url.pathname)
+          if(taskCards){
+            if(!(ingress.kind==="local" || (ingress.kind==="remote" && !ingress.workspaceId)))return new Response(null,{status:403})
+            const parent=taskCards[1]!
+            if(!store.getChat(parent))return new Response(null,{status:404})
+            if(req.method==="POST"){
+              if(!req.headers.has("origin") || !req.headers.get("content-type")?.startsWith("application/json") ||
+                Number(req.headers.get("content-length")??Infinity)>65536 || managedUpdate.paused)return new Response(null,{status:403})
+              try{await followups.control(parent,await req.json())}catch{return new Response(null,{status:409})}
+            }else if(req.method!=="GET")return new Response(null,{status:405})
+            return Response.json(followups.cards(parent),{headers:{"Cache-Control":"no-store"}})
+          }
           const delegationLinks = /^\/api\/chats\/([^/]+)\/delegations$/.exec(url.pathname)
           if (delegationLinks && req.method === "GET") {
             if (!(ingress.kind === "local" || (ingress.kind === "remote" && !ingress.workspaceId)))
@@ -616,12 +642,17 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               if (taskRun) {
                 const chat = url.searchParams.get("chat") ?? ""
                 if (store.getChat(chat)?.projectId !== projectId) return new Response(null,{status:404})
+                if(url.searchParams.get("follow")==="1"){
+                  if(ingress.kind!=="remote" || ingress.workspaceId!==projectId || ingress.actorId!==ingress.ownerId)
+                    return new Response(null,{status:403})
+                  return response(await followups.read(projectId,chat,taskRun))
+                }
                 const pending = store.getQueuedMessages(chat).map(message => message.id)
                 return response({progress: workspaceEvents.progress(projectId,chat,taskRun,pending)})
               }
               const raw = url.searchParams.get("after")
               if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) return new Response(null,{status:400})
-              return response(workspaceEvents.page(projectId,raw === null ? null : Number(raw)))
+              return response({...workspaceEvents.page(projectId,raw === null ? null : Number(raw)),taskDelivery:1})
             }
             if (workspaceRead[2] === "conversations") {
               return response(store.listChatsByProject(projectId).map(({ id, title, provider, updatedAt }) =>
@@ -887,7 +918,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     }
   }
 
-  connector = await createConnector({ ...options.connect, origin: options.connect?.origin ?? process.env.STILLON_CONNECT_ORIGIN,
+  connector = await createConnector({ ...options.connect, followups, origin: options.connect?.origin ?? process.env.STILLON_CONNECT_ORIGIN,
     dataDir: store.dataDir, localSecret, targetOrigin: `http://${hostname === "::" ? "[::1]" : hostname === "0.0.0.0" ? "127.0.0.1" : hostname}:${actualPort}`,
     name: () => appSettings.getSnapshot().machineName,
     workspaces: () => [...store.state.projectsById.values()].filter(p => !p.deletedAt).map(p => ({ id: p.id, title: (p.sidebarTitle ?? p.title).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 256) || "Workspace" })) })
@@ -895,6 +926,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   // Binding the server is the startup critical path. Provider history is
   // discovered incrementally afterwards, while saved sidebar projects are
   // already available to the first connected client.
+  followups.schedule()
   schedules?.start()
   const backgroundDiscoveryTimer = setTimeout(() => {
     void refreshDiscovery()
@@ -913,6 +945,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       serverOperationAbortController.abort()
       forceDiscoveryRefreshPending = false
       await connector?.stop()
+      await followups.stop()
       await previewBrowser.close()
       await previewFiles.close()
 

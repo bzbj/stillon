@@ -25,7 +25,13 @@ interface DeviceState {
 export class ConnectorError extends Error {
   constructor(public code: string, public status = 503) { super(code) }
 }
+import type {TaskBeat,TaskDelivery} from "../../shared/task-followup"
 export interface ConnectorOptions {
+  followups?: {
+    beat:(device:string)=>TaskBeat
+    receive:(device:string, sent:TaskBeat, data:TaskDelivery)=>void
+    connection:(device:string,online:boolean)=>void
+  }
   dataDir: string
   targetOrigin: string
   localSecret: string
@@ -92,6 +98,7 @@ export async function createConnector(options: ConnectorOptions) {
   }
   let origin: string | null = null
   try { origin = state?.origin ?? (typeof configuredOrigin === "string" ? validOrigin(configuredOrigin) : null) } catch { error = "INVALID_SERVICE_ORIGIN" }
+  let supportsTasks=false
   let status: ConnectLocalStatus["state"] = state?.pendingUnbind ? "revocation-pending" : state?.paused ? "paused" : state?.binding ? "connecting" : state?.enrollment ? "pending" : "unbound"
   let adapter: ReturnType<typeof startRemoteAdapter> | null = null
   let frpc: ReturnType<typeof Bun.spawn> | null = null
@@ -222,9 +229,11 @@ export async function createConnector(options: ConnectorOptions) {
   async function startTransport(expectedRevision: number) {
     await transportStopping
     const binary = await executable()
-    const result = await prove<{ token: string; generation: number; epoch: number; gatewayPublicKey: string; hostOrigin: string;
+    const result = await prove<{ taskDelivery?:number; token: string; generation: number; epoch: number; gatewayPublicKey: string; hostOrigin: string;
       tunnel: { hostname: string; port: number; protocol: "wss" | "websocket" }; protocol: number }>("connect", { instanceId, protocol: CONNECT_PROTOCOL, workspaceSharing: 1 })
     if (expectedRevision !== revision || stopped || !state?.binding || state.paused || state.pendingUnbind) return
+    supportsTasks=result.taskDelivery===1
+    options.followups?.connection(state.binding.hostId,false)
     if (result.protocol !== CONNECT_PROTOCOL) throw new ConnectorError("UPGRADE_REQUIRED")
     await transportStopping
     const routeVersion = routing!.version
@@ -334,8 +343,11 @@ export async function createConnector(options: ConnectorOptions) {
       const heartbeatTransportRevision = transportRevision
       const requested = adapter?.activeLeases() ?? []
       const displayName = options.name().trim().slice(0, 80) || "My computer"
-      const result = await prove<{ state: "online" | "connecting"; leases: { id: string; token: string }[] }>("heartbeat", {
-        instanceId, generation, leases: requested, name: displayName, ...(options.workspaces ? { workspaces: options.workspaces() } : {}),
+      const device=state.binding.hostId
+      let sent:TaskBeat|undefined
+      try{if(supportsTasks)sent=options.followups?.beat(device)}catch{/* Do not interrupt leases. */}
+      const result = await prove<{ taskDelivery?:TaskDelivery; state: "online" | "connecting"; leases: { id: string; token: string }[] }>("heartbeat", {
+        instanceId, generation, leases: requested, ...(sent?{taskDelivery:sent}:{}), name: displayName, ...(options.workspaces ? { workspaces: options.workspaces() } : {}),
       })
       if (currentRevision !== revision || stopped) return
       if (heartbeatTransportRevision !== transportRevision) return
@@ -347,6 +359,10 @@ export async function createConnector(options: ConnectorOptions) {
       if (result.state === "online") { routing?.online(); tunnelFailure = null }
       if (state.name !== displayName) { state.name = displayName; state.binding.name = displayName; await save() }
       adapter?.renew(result.leases, requested); status = result.state; error = undefined; nextBeat = now() + CONNECT_HEARTBEAT_MS
+      try{
+        options.followups?.connection(device,status==="online")
+        if(sent && result.taskDelivery)options.followups?.receive(device,sent,result.taskDelivery)
+      }catch{/* Unconfirmed batches are redelivered. */}
     } catch (caught) {
       if (currentRevision !== revision || stopped) return
       error = caught instanceof ConnectorError ? caught.code : "SERVICE_UNAVAILABLE"
@@ -401,6 +417,7 @@ export async function createConnector(options: ConnectorOptions) {
         return { ...result, ...snapshot }
       } catch (error) { sharingCache.invalidate(); throw error }
     },
+    supportsTaskDelivery:()=>supportsTasks,
     async workspaceOperation(payload: Record<string,unknown>, valid: () => boolean) {
       const source = state
       if (!origin || !source?.binding || source.pendingUnbind) throw new ConnectorError("NOT_BOUND",409)

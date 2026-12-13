@@ -5,7 +5,7 @@ import type { TranscriptEntry } from "../shared/types"
 
 // Only routing metadata enters the notification feed. Content stays in the transcript.
 export class WorkspaceEvents {
-  private db: Database
+  readonly db: Database
   constructor(dataDir: string) {
     this.db = new Database(path.join(dataDir,"workspace-events.sqlite"),{create:true})
     this.db.exec(`PRAGMA journal_mode=WAL;
@@ -109,6 +109,27 @@ export class WorkspaceEvents {
       "SELECT workspace,chat,run FROM local_task WHERE caller=? AND id=? AND run IS NOT NULL").get(caller,id)
     if (!task) return null
     return { ...task, ...this.progress(task.workspace,task.chat,task.run,pending(task.chat)) }
+  }
+
+  // The answer to a non-blocking question can be queued after the original run ended.
+  followAnswer(chat:string, question:string, queuedId:string) {
+    const row = this.db.query<{runId:string},[string,string]>(
+      "SELECT runId FROM event WHERE chat=? AND message=? AND type='input.required'").get(chat,question)
+    if (!row?.runId) return
+    const run = this.chain(chat,row.runId).at(-1)!
+    this.followQueue(chat,run,[queuedId])
+    this.db.query("UPDATE task_continuation SET pending=json_insert(pending,'$[#]',?) WHERE chat=? AND run=? AND nextRun IS NULL AND NOT EXISTS(SELECT 1 FROM json_each(pending) WHERE value=?)")
+      .run(queuedId,chat,run,queuedId)
+  }
+
+  chain(chat:string, root:string) {
+    const chain = [root]
+    const next = this.db.query<{nextRun:string|null},[string,string]>("SELECT nextRun FROM task_continuation WHERE chat=? AND run=?")
+    for (;;) {
+      const run = next.get(chat,chain.at(-1)!)?.nextRun
+      if (!run || chain.includes(run)) return chain
+      chain.push(run)
+    }
   }
 
   progress(workspace: string, chat: string, run: string, pending: string[]) {
