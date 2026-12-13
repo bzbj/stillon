@@ -23,10 +23,14 @@ import { prepareRuntimeTransport } from "../connect/transport"
 
 export interface DesktopInstallation { schema: 1; runtime: string; phase: "staged" | "installed" }
 
-interface DesktopReceipt { service: ServiceRegistration; updaterFile: string; updaterHash: string; updaterNativeHash?: string }
+interface DesktopReceipt { service: ServiceRegistration; updaterFile?: string; updaterHash?: string; updaterNativeHash?: string }
 
 export async function saveDesktopReceipt(deployment: UpdateDeployment) {
   const launch = { ...deployment.launch, args: [deployment.controller, "serve", deployment.root], workingDirectory: deployment.root, environmentFile: undefined }
+  if (deployment.controllerUpdates) {
+    await atomicJson(path.join(deployment.root, "desktop-receipt.json"), { service: await captureServiceRegistration(deployment.platform, launch) })
+    return
+  }
   const updaterFile = deployment.platform === "win32" ? path.join(deployment.root, "updater-task.xml")
     : path.join(deployment.launch.homeDirectory, "Library", "LaunchAgents", `${UPDATE_AGENT}.plist`)
   const receipt: DesktopReceipt = { service: await captureServiceRegistration(deployment.platform, launch), updaterFile,
@@ -37,6 +41,10 @@ export async function saveDesktopReceipt(deployment: UpdateDeployment) {
 export async function verifyDesktopReceipt(root: string) {
   const receipt = await json<DesktopReceipt>(path.join(root, "desktop-receipt.json"))
   await verifyServiceRegistration(receipt.service)
+  if (receipt.updaterFile === undefined) {
+    if (!(await json<UpdateDeployment>(path.join(root, "deployment.json"))).controllerUpdates) throw new Error("Missing updater ownership record")
+    return receipt
+  }
   if (await hashServiceFile(receipt.updaterFile) !== receipt.updaterHash
     || (receipt.service.platform === "win32" && await windowsServiceHash(runServiceCommand, UPDATE_TASK) !== receipt.updaterNativeHash)) {
     throw new Error("The updater service definition changed. Review the custom service before uninstalling.")
@@ -98,7 +106,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       return
     }
     if (["queued", "installing", "verifying", "restoring", "recovery-required"].includes(setup.phase)) {
-      throw new Error("StillOn setup or recovery is still pending. Reopen StillOn after the independent updater finishes.")
+      throw new Error("StillOn setup or recovery is still pending. Reopen StillOn after setup finishes.")
     }
   }
   const sourceBundle = await verifyBundle(source, target)
@@ -184,7 +192,7 @@ export async function uninstallDesktop() {
   const receipt = await verifyDesktopReceipt(root)
   // Capture both verified native identities before deleting their task files.
   // Task Scheduler /End alone can leave an updater console holding this folder.
-  const updaterCommand = deployment.platform === "win32" ? await windowsServiceCommand(receipt.updaterFile) : null
+  const updaterCommand = deployment.platform === "win32" && receipt.updaterFile ? await windowsServiceCommand(receipt.updaterFile) : null
   const serviceCommand = deployment.platform === "win32" ? await windowsServiceCommand(receipt.service.serviceFile) : null
   if (await leaseAlive(root)) throw new Error("Wait for the current update to finish before uninstalling")
   if (await exists(path.join(root, "request.json"))) throw new Error("Wait for the queued update to finish before uninstalling")
@@ -204,16 +212,18 @@ export async function uninstallDesktop() {
     // /Delete removes future scheduling without interrupting a running process.
     // Keep its encoded parent alive until the ownership-checked tree stop:
     // /End first can orphan children and lose that command identity.
-    assertCommandSucceeded("Remove updater", await runServiceCommand("schtasks.exe", ["/Delete", "/TN", UPDATE_TASK, "/F"]))
+    if (updaterCommand) assertCommandSucceeded("Remove updater", await runServiceCommand("schtasks.exe", ["/Delete", "/TN", UPDATE_TASK, "/F"]))
     assertCommandSucceeded("Remove application task", await runServiceCommand("schtasks.exe", ["/Delete", "/TN", WINDOWS_TASK_NAME, "/F"]))
-    await stopWindowsEncodedProcesses(updaterCommand!)
+    if (updaterCommand) await stopWindowsEncodedProcesses(updaterCommand)
     await stopWindowsEncodedProcesses(serviceCommand!)
     await resolveServiceBackend("win32").uninstall(context)
   } else {
-    const domain = `gui/${process.getuid!()}`
-    const result = await runServiceCommand("/bin/launchctl", ["bootout", `${domain}/${UPDATE_AGENT}`])
-    if (![0, 3, 113].includes(result.code ?? -1)) assertCommandSucceeded("Unload updater", result)
-    await unlink(path.join(deployment.launch.homeDirectory, "Library", "LaunchAgents", `${UPDATE_AGENT}.plist`)).catch((error) => { if (error.code !== "ENOENT") throw error })
+    if (receipt.updaterFile) {
+      const domain = `gui/${process.getuid!()}`
+      const result = await runServiceCommand("/bin/launchctl", ["bootout", `${domain}/${UPDATE_AGENT}`])
+      if (![0, 3, 113].includes(result.code ?? -1)) assertCommandSucceeded("Unload updater", result)
+      await unlink(path.join(deployment.launch.homeDirectory, "Library", "LaunchAgents", `${UPDATE_AGENT}.plist`)).catch((error) => { if (error.code !== "ENOENT") throw error })
+    }
     await resolveServiceBackend("darwin").uninstall(context)
   }
   if (deployment.platform === "darwin") await rm(agentDirectory(deployment.launch.homeDirectory), { recursive: true, force: true })

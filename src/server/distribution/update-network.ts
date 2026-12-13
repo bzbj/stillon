@@ -25,7 +25,9 @@ export async function releaseResponse(
   network: NodeJS.ProcessEnv | undefined,
   fetcher: (url: URL | string, init: RequestInit) => Promise<Response> = fetch,
 ) {
-  const init = { signal: AbortSignal.timeout(300_000), headers: { Accept: "application/octet-stream" } }
+  const discovery = url.endsWith("/latest.json") || url.endsWith("/releases/latest")
+  const init = { signal: AbortSignal.timeout(discovery ? 12_000 : 300_000),
+    headers: { Accept: discovery ? "application/json" : "application/octet-stream" } }
   if (!network) return fetcher(url, init)
 
   // GitHub redirects to signed asset URLs. Re-evaluate bypass rules for

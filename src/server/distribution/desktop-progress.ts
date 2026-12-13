@@ -42,7 +42,7 @@ export async function waitForDesktopTransition(root: string, options: {
     if (["failed", "rolled-back", "recovery-required"].includes(state.phase)) throw new Error(state.error ?? "Desktop migration needs recovery; your original installation and data have been kept.")
     if (state.phase === "succeeded") { progress("StillOn is ready."); return }
     if (state.phase !== previous) {
-      progress(state.phase === "queued" ? "Waiting for the independent updater…" : "Updating StillOn and verifying the service… This may take several minutes.")
+      progress(state.phase === "queued" ? "Waiting for installation to start…" : "Updating StillOn and verifying the service… This may take several minutes.")
       previous = state.phase
     }
     if (now() >= deadline) throw new Error("StillOn is still updating in the background. Reopen StillOn to check its progress; do not reinstall while the update is running.")

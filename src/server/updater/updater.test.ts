@@ -367,3 +367,78 @@ describe("durable update and recovery", () => {
     expect(Object.keys(await manifest(root, true))).toEqual(["public/dist/custom.png"])
   })
 })
+
+test("obsolete package requests cannot replace a successful result, including legacy writers", async () => {
+  const root = await temp()
+  const config = deployment(root)
+  const runtime = config.launch.workingDirectory
+  await mkdir(runtime)
+  await atomicJson(path.join(root, "control.json"), { runtime })
+  await atomicJson(path.join(runtime, (await import("../distribution/bundle")).BUNDLE_FILE), {})
+  await atomicJson(path.join(runtime, "package.json"), { version: "0.8.4" })
+  const state = { phase: "succeeded", targetTag: "v0.8.4", id: "previous" }
+  await atomicJson(path.join(root, "state.json"), state)
+  for (let i = 0; i < 100; i++) {
+    await expect(enqueueUpdate(config, i % 2 ? "v0.7.9" : "0.8.4")).rejects.toThrow("No update needed")
+  }
+  await enqueueUpdate(config, "0.8.5")
+  await atomicJson(path.join(runtime, "package.json"), { version: "0.8.5" })
+  await claimRequest(config)
+  expect(await json<typeof state>(path.join(root, "state.json"))).toEqual(state)
+  for (const file of ["request.json", "transactions"]) {
+    await expect(readFile(path.join(root, file))).rejects.toMatchObject({ code: "ENOENT" })
+  }
+})
+
+test("desktop confirmations share a durable request and old versions return the running status", async () => {
+  const { APP_VERSION } = await import("../../shared/branding")
+  const { createManagedUpdateApi } = await import("./api")
+  const { BUNDLE_FILE } = await import("../distribution/bundle")
+  const root = await temp()
+  const config = deployment(root)
+  const runtime = config.launch.workingDirectory
+  await mkdir(runtime)
+  await atomicJson(path.join(runtime, BUNDLE_FILE), {})
+  await atomicJson(path.join(runtime, "package.json"), { version: APP_VERSION })
+  await atomicJson(path.join(root, "deployment.json"), config)
+  await atomicJson(path.join(root, "control.json"), { runtime })
+  await writeFile(config.controller, "idleWaitStartedAt waiting-for-idle")
+  let wakes = 0
+  const makeApi = () => createManagedUpdateApi(runtime, root, async () => { wakes++ }, async () => "v99.0.0")
+  const api = makeApi()
+  for (const tag of ["0.0.1", APP_VERSION]) {
+    expect(await api.request(tag, false)).toMatchObject({ runningVersion: APP_VERSION, enabled: true })
+  }
+  expect(wakes).toBe(0)
+  await expect(api.request("99.0.0")).rejects.toThrow("explicitly confirm")
+  await expect(api.request("99.0.0", false)).rejects.toThrow("Prepare this release")
+  expect((await api.read()).autoDownload).toBe(true)
+  await api.setAutoDownload!(false)
+  expect((await makeApi().read(true)).autoDownload).toBe(false)
+  expect(wakes).toBe(0)
+  await api.setAutoDownload!(true)
+  const auto = await makeApi().read(true)
+  expect(auto.prepareOnly).toBe(true)
+  await claimRequest(config)
+  const queued = await json<UpdateState>(path.join(root, "state.json"))
+  expect(queued.idleWaitSeconds).toBeUndefined()
+  await atomicJson(path.join(root, "state.json"), { ...queued, phase: "failed" })
+  expect((await api.read(true)).phase).toBe("failed")
+  expect(wakes).toBe(1)
+  await api.setAutoDownload!(false)
+  await api.request("99.0.0", true)
+  await claimRequest(config)
+  const manual = await json<UpdateState>(path.join(root, "state.json"))
+  await atomicJson(path.join(root, "state.json"), { ...manual, phase: "prepared" })
+  await expect(api.request("99.0.1", false)).rejects.toThrow("Prepare this release")
+  const results = await Promise.all([api.request("99.0.0", false), api.request("v99.0.0", false)])
+  expect(results[0]).toEqual(results[1])
+  expect(await api.request("v99.0.0", false)).toMatchObject({ targetTag: "v99.0.0", phase: "queued", busy: true })
+  await claimRequest(config)
+  const state = await json<UpdateState>(path.join(root, "state.json"))
+  expect(state.idleWaitSeconds).toBe(43200)
+  await atomicJson(path.join(root, "state.json"), { ...state, phase: "waiting-for-idle" })
+  expect((await api.request("99.0.0", false)).phase).toBe("waiting-for-idle")
+  await expect(api.request("99.0.1", false)).rejects.toThrow("already pending")
+  expect(wakes).toBe(3)
+})

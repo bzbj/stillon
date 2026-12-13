@@ -224,6 +224,7 @@ function StillOnLayout({ cacheScope, sidebarView, startupCheckId }: { cacheScope
   }, [state.setSidebarWidth])
   const sidebarElement = useMemo(() => (
     state.appSettings || sidebarView ? <StillOnSidebar
+      socket={state.socket}
       onResizeSidebar={handleSidebarResize}
       sidebarWidth={state.sidebarWidth}
       data={state.sidebarData}
@@ -264,6 +265,7 @@ function StillOnLayout({ cacheScope, sidebarView, startupCheckId }: { cacheScope
     /> : <aside className="hidden w-64 shrink-0 border-r border-border p-5 text-sm text-muted-foreground md:block" aria-busy="true"><p role="status">Loading workspace preferences…</p></aside>
   ), [
     sidebarView,
+    state.socket,
     handleSidebarResize,
     state.sidebarWidth,
     state.workspaceCollapseVersions,

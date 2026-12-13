@@ -1,17 +1,20 @@
 import path from "node:path"
+import { APP_VERSION } from "../../shared/branding"
 import type { ManagedUpdateStatus } from "../../shared/protocol"
+import { releaseCheck } from "../distribution/release-check"
 import { BUNDLE_FILE } from "../distribution/bundle"
 import { enqueueUpdate } from "./engine"
-import { exists, json } from "./files"
-import { desktopTransitionPending, MAX_IDLE_WAIT_SECONDS, FINISHED_PHASES, updateRoot, type UpdateControl, type UpdateDeployment, type UpdateState } from "./model"
+import { atomicJson, exists, json } from "./files"
+import { newerRelease, releaseTag, desktopTransitionPending, MAX_IDLE_WAIT_SECONDS, FINISHED_PHASES, updateRoot, type UpdateControl, type UpdateDeployment, type UpdateState } from "./model"
 import { wakeUpdateWorker } from "./native"
 
 export interface ManagedUpdateApi {
-  read: () => Promise<ManagedUpdateStatus>
+  setAutoDownload?: (enabled: boolean) => Promise<ManagedUpdateStatus>
+  read: (discover?: boolean) => Promise<ManagedUpdateStatus>
   request: (targetTag: string, prepareOnly?: boolean) => Promise<ManagedUpdateStatus>
 }
 
-export function createManagedUpdateApi(runtime: string, root = updateRoot()): ManagedUpdateApi {
+export function createManagedUpdateApi(runtime: string, root = updateRoot(), wake = wakeUpdateWorker, check = releaseCheck()): ManagedUpdateApi {
   // Older controllers are pinned outside the running release and have no capability endpoint.
   let worker: { file: string; supportsWait: boolean } | undefined
   async function supportsIdleWait(file: string) {
@@ -34,8 +37,37 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot()): Ma
     if (normalize(control.runtime) !== normalize(runtime)) return null
     return deployment
   }
+  const preference = path.join(root, "download-preference.json")
+  async function automatic() {
+    if (!await exists(preference)) return true
+    return (await json<{ enabled: boolean }>(preference)).enabled === true
+  }
+  let availableTag: string | undefined
+  // Loopback and Connect all share this API. Join simultaneous confirmations
+  // before the exclusive request file has even been flushed.
+  let submitting: { tag: string; prepareOnly: boolean; result: Promise<ManagedUpdateStatus> } | undefined
+  async function submit(tag: string, prepareOnly: boolean): Promise<ManagedUpdateStatus> {
+    const deployment = await configuredDeployment()
+    if (!deployment) throw new Error("This running instance is not configured for managed updates.")
+    const status = await api.read()
+    if (!status.deferredInstall) throw new Error("This controller does not support deferred installation.")
+    if (status.channel === "package") {
+      if (!newerRelease(tag, APP_VERSION)) return status
+      if (status.busy && status.targetTag === tag && status.prepareOnly === prepareOnly) return status
+    }
+    await enqueueUpdate(deployment, tag, prepareOnly, prepareOnly ? undefined : MAX_IDLE_WAIT_SECONDS,
+      !prepareOnly)
+    await wake(deployment)
+    return { ...status, message: undefined, downloadPercent: undefined, phase: "queued", targetTag: tag, prepareOnly, busy: true }
+  }
   const api: ManagedUpdateApi = {
-    async read() {
+    async setAutoDownload(enabled) {
+      const current = await api.read()
+      if (typeof enabled !== "boolean" || !current.enabled || current.channel !== "package") throw new Error("Desktop updates unavailable.")
+      await atomicJson(preference, { enabled })
+      return api.read()
+    },
+    async read(discover = false) {
       const channel = await exists(path.join(runtime, BUNDLE_FILE)) ? "package" as const : "source" as const
       const deployment = await configuredDeployment()
       if (!deployment) return { enabled: false, channel, message: "One-time native service setup is required. Custom deployments can continue using installation analysis." }
@@ -49,19 +81,34 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot()): Ma
         const progress = path.join(root, "transactions", state.id, "download.json")
         if (await exists(progress)) downloadPercent = (await json<{ percent: number }>(progress)).percent
       }
-      return { enabled: true, deferredInstall: await supportsIdleWait(deployment.controller), downloadPercent, channel, platform: deployment.platform, architecture: deployment.architecture,
+      const deferredInstall = await supportsIdleWait(deployment.controller)
+      if (discover && channel === "package" && deferredInstall && (!state || FINISHED_PHASES.has(state.phase))) {
+        const tag = await check({ enabled: true, platform: deployment.platform, architecture: deployment.architecture })
+        availableTag = tag && newerRelease(tag, APP_VERSION) ? tag : undefined
+        // Re-read after network I/O. A different tab may have disabled downloads
+        // or submitted a request. Never retry a failed version automatically.
+        const current = await api.read()
+        if (availableTag && current.autoDownload && !current.busy && current.targetTag !== availableTag &&
+            !(current.phase === "prepared" && current.targetTag && newerRelease(current.targetTag, APP_VERSION))) {
+          return api.request(availableTag, true)
+        }
+        return current
+      }
+      const autoDownload = channel === "package" ? await automatic() : undefined
+      return { enabled: true, runningVersion: APP_VERSION, autoDownload, availableTag, deferredInstall, downloadPercent, channel, platform: deployment.platform, architecture: deployment.architecture,
         ...(state ? { phase: state.phase, targetTag: state.targetTag, prepareOnly: state.prepareOnly,
           busy: await desktopTransitionPending(root) || !FINISHED_PHASES.has(state.phase), message: [state.error, state.recoveryError ? `Recovery: ${state.recoveryError}` : null].filter(Boolean).join(" ") || undefined } : {}),
       }
     },
-    async request(targetTag, prepareOnly = false) {
-      const deployment = await configuredDeployment()
-      if (!deployment) throw new Error("This running instance is not managed by the independent updater.")
-      if (!await supportsIdleWait(deployment.controller)) throw new Error("This controller does not support deferred installation.")
-      await enqueueUpdate(deployment, targetTag, prepareOnly, prepareOnly ? undefined : MAX_IDLE_WAIT_SECONDS, !prepareOnly)
-      await wakeUpdateWorker(deployment)
-      return { enabled: true, deferredInstall: true, channel: await exists(path.join(runtime, BUNDLE_FILE)) ? "package" : "source", platform: deployment.platform, architecture: deployment.architecture,
-        phase: "queued", targetTag, prepareOnly, busy: true }
+    async request(targetTag, prepareOnly) {
+      if (typeof prepareOnly !== "boolean") throw new Error("Choose preparation or explicitly confirm installation.")
+      const tag = releaseTag(targetTag)
+      if (submitting) {
+        if (submitting.tag === tag && submitting.prepareOnly === prepareOnly) return submitting.result
+        throw new Error("Another update request is being submitted.")
+      }
+      submitting = { tag, prepareOnly, result: submit(tag, prepareOnly) }
+      try { return await submitting.result } finally { submitting = undefined }
     },
   }
   return api

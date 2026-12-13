@@ -73,6 +73,9 @@ export interface SourceUpgradePromptResult {
 }
 
 export interface ManagedUpdateStatus {
+  autoDownload?: boolean
+  availableTag?: string
+  runningVersion?: string
   deferredInstall?: boolean
   downloadPercent?: number
   enabled: boolean
@@ -153,7 +156,8 @@ export type ClientCommand =
   | { type: "settings.readLlmProvider" }
   | { type: "settings.readSubscriptionUsage" }
   | { type: "settings.generateSourceUpgradePrompt"; targetTag: string }
-  | { type: "settings.readManagedUpdateStatus" }
+  | { type: "settings.setUpdateAutoDownload"; enabled: boolean }
+  | { type: "settings.readManagedUpdateStatus"; discover?: boolean }
   | { type: "settings.requestManagedUpdate"; targetTag: string; prepareOnly?: boolean }
   | { type: "skills.search"; query: string; limit?: number }
   | { type: "skills.install"; source: string; skillId: string }

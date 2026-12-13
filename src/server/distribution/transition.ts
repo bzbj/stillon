@@ -11,7 +11,7 @@ import { UpdateEngine, probeRuntime, verifyRuntime } from "../updater/engine"
 import { withWorkerLease } from "../updater/lease"
 import { atomicJson, exists, json, manifest, sameManifest, type Manifest } from "../updater/files"
 import { FINISHED_PHASES, newerRelease, releaseTag, type UpdateControl, type UpdateDeployment, type UpdateRunnerStatus, type UpdateState } from "../updater/model"
-import { DEFAULT_WORKER, installUpdateWorker, macosUpdaterPlist, wakeUpdateWorker, windowsUpdaterXml, type WorkerIdentity } from "../updater/native"
+import { DEFAULT_WORKER, retireInstaller, installUpdateWorker, macosUpdaterPlist, wakeUpdateWorker, windowsUpdaterXml, type WorkerIdentity } from "../updater/native"
 import { stopWindowsEncodedProcesses } from "../updater/processes"
 import { captureServiceRegistration, verifyServiceRegistration, windowsServiceCommand, windowsServiceHash, type ServiceRegistration } from "../updater/registration"
 import { bunRelativePath, copyBundle, sha256, verifyBundle } from "./bundle"
@@ -32,7 +32,7 @@ export interface DesktopTransition {
   oldDeployment: UpdateDeployment
   newDeployment: UpdateDeployment
   app: NativeSnapshot
-  updater: NativeSnapshot
+  updater?: NativeSnapshot
   metadata: Record<string, unknown | null>
   sourceManifest: Manifest
   environmentHash?: string
@@ -76,20 +76,20 @@ async function captureKnownServices(deployment: UpdateDeployment) {
   const app = await captureServiceRegistration(deployment.platform, launch)
   const appBytes = Buffer.from(await readFile(app.serviceFile))
   const file = updaterFile(deployment)
-  const updaterBytes = Buffer.from(await readFile(file))
+  const updaterBytes = deployment.controllerUpdates ? undefined : Buffer.from(await readFile(file))
   if (deployment.platform === "darwin") {
-    if (appBytes.toString() !== generateLaunchAgentPlist(launch) || updaterBytes.toString() !== macosUpdaterPlist(deployment)) {
+    if (appBytes.toString() !== generateLaunchAgentPlist(launch) || (updaterBytes && updaterBytes.toString() !== macosUpdaterPlist(deployment))) {
       throw new Error("The native service has custom settings. Review those settings before migrating.")
     }
-    return { app: { file: app.serviceFile, bytes: appBytes.toString("base64"), registration: app }, updater: { file, bytes: updaterBytes.toString("base64") } }
+    return { app: { file: app.serviceFile, bytes: appBytes.toString("base64"), registration: app }, updater: updaterBytes && { file, bytes: updaterBytes.toString("base64") } }
   }
   const identity = await runServiceCommand("whoami.exe", [])
   assertCommandSucceeded("Inspect Windows service identity", identity)
   const appText = appBytes.toString("utf16le").replace(/^\uFEFF/, "")
   if (appText !== buildWindowsTaskXml(launch, identity.stdout.trim())) throw new Error("The Windows service has custom settings. Review them before migrating.")
-  const command = await windowsServiceCommand(file)
+  const command = updaterBytes ? await windowsServiceCommand(file) : undefined
   const expected = windowsUpdaterXml(deployment, identity.stdout.trim()).match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)?.[1]
-  if (command !== expected) throw new Error("The updater launch command changed. Review it before migrating.")
+  if (updaterBytes && command !== expected) throw new Error("The updater launch command changed. Review it before migrating.")
   async function nativeXml(task: string, expectedCommand: string) {
     const result = await runServiceCommand("schtasks.exe", ["/Query", "/TN", task, "/XML"])
     assertCommandSucceeded("Inspect registered task", result)
@@ -98,7 +98,7 @@ async function captureKnownServices(deployment: UpdateDeployment) {
   }
   return { app: { file: app.serviceFile, bytes: appBytes.toString("base64"), registration: app,
     nativeXml: await nativeXml("StillOn", encodeWindowsPowerShell(buildWindowsServicePowerShell(launch))) },
-    updater: { file, bytes: updaterBytes.toString("base64"), command, nativeXml: await nativeXml(DEFAULT_WORKER.task, command) } }
+    updater: updaterBytes && command ? { file, bytes: updaterBytes.toString("base64"), command, nativeXml: await nativeXml(DEFAULT_WORKER.task, command) } : undefined }
 }
 
 /** Stage immutable bytes; no Git, install, build, data access or service replacement. */
@@ -118,7 +118,7 @@ export async function requestDesktopTransition(source: string, root: string) {
   }
   const oldDeployment = await json<UpdateDeployment>(path.join(root, "deployment.json"))
   if (oldDeployment.schema !== 1 || await realpath(oldDeployment.root) !== root || oldDeployment.dataRoot !== path.join(oldDeployment.launch.homeDirectory, ".stillon")) throw new Error("Unsupported managed installation layout.")
-  if (await leaseAlive(root)) throw new Error("Wait for the independent updater before migrating.")
+  if (await leaseAlive(root)) throw new Error("Wait for the current update to finish before migrating.")
   await assertIdle(oldDeployment)
   const oldRuntime = (await json<UpdateControl>(path.join(root, "control.json"))).runtime
   const bundle = await verifyBundle(source, oldDeployment)
@@ -142,7 +142,7 @@ export async function requestDesktopTransition(source: string, root: string) {
   await copyFile(path.join(newRuntime, "runtime/controller.js"), controller)
   const previousEntry = path.join(oldDeployment.launch.workingDirectory, "bin", "stillon")
   if (!oldDeployment.launch.args.includes(previousEntry)) throw new Error("Unrecognized source service CLI layout.")
-  const newDeployment: UpdateDeployment = { ...oldDeployment, root, controller, launch: { ...oldDeployment.launch, executable,
+  const newDeployment: UpdateDeployment = { ...oldDeployment, controllerUpdates: true, root, controller, launch: { ...oldDeployment.launch, executable,
     responsibleExecutable: oldDeployment.platform === "darwin" ? agentExecutable(oldDeployment.launch.homeDirectory) : undefined,
     workingDirectory: newRuntime, args: oldDeployment.launch.args.map(arg => arg === previousEntry ? path.join(newRuntime, "bin", "stillon") : arg) } }
   const metadata: Record<string, unknown | null> = {}
@@ -206,21 +206,30 @@ export function nativeTransitionEffects(t: DesktopTransition): TransitionNativeE
   return {
     async check() {
       await verifyServiceRegistration(t.app.registration!)
+      if (!t.updater) {
+        if (!old.controllerUpdates) throw new Error("Missing legacy updater snapshot")
+        return
+      }
       if (sha256(await Bun.file(t.updater.file).bytes()) !== sha256(Buffer.from(t.updater.bytes, "base64"))) throw new Error("Updater settings changed during migration preparation.")
       if (old.platform === "win32" && t.updater.nativeXml && sha256(t.updater.nativeXml.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim()) !== await windowsServiceHash(runServiceCommand, DEFAULT_WORKER.task)) throw new Error("Registered updater changed during preparation.")
     },
-    stopUpdater: () => stopNative(old, true, t.updater.command),
+    async stopUpdater() {
+      if (!t.updater) return
+      await stopNative(old, true, t.updater.command)
+      if (old.platform === "win32") assertCommandSucceeded("Retire legacy updater", await runServiceCommand("schtasks.exe", ["/Delete", "/TN", DEFAULT_WORKER.task, "/F"]))
+      await unlink(t.updater.file)
+    },
     async install() {
       if (old.platform === "win32") await stopNative(old, false, t.app.registration?.windowsCommand)
       await resolveServiceBackend(next.platform).install({ launch: managedLaunch(next), run: runServiceCommand, log: console.log, warn: console.warn })
-      await installUpdateWorker(next)
+      if (!next.controllerUpdates) await installUpdateWorker(next)
     },
     async restore() {
       if (old.platform === "win32") await stopNative(next, false, encodeWindowsPowerShell(buildWindowsServicePowerShell(managedLaunch(next))))
       await restoreSnapshot(old, t.app, "StillOn", "com.bzbj.stillon")
-      await restoreSnapshot(old, t.updater, DEFAULT_WORKER.task, DEFAULT_WORKER.agent)
+      if (t.updater) await restoreSnapshot(old, t.updater, DEFAULT_WORKER.task, DEFAULT_WORKER.agent)
     },
-    restoreUpdater: () => restoreSnapshot(old, t.updater, DEFAULT_WORKER.task, DEFAULT_WORKER.agent),
+    async restoreUpdater() { if (t.updater) await restoreSnapshot(old, t.updater, DEFAULT_WORKER.task, DEFAULT_WORKER.agent) },
     receipt: () => saveDesktopReceipt(next),
   }
 }
@@ -330,8 +339,5 @@ export async function runDesktopTransitionWorker(root: string) {
   const result = await json<DesktopTransition>(path.join(root, TRANSITION_FILE))
   if (!TERMINAL.has(result.phase)) return
   // The main lease has been released. It is now safe to retire this helper.
-  const file = updaterFile(t.newDeployment, TRANSITION_WORKER)
-  await unlink(file).catch(error => { if (error.code !== "ENOENT") throw error })
-  if (t.newDeployment.platform === "win32") await runServiceCommand("schtasks.exe", ["/Delete", "/TN", TRANSITION_WORKER.task, "/F"])
-  else await runServiceCommand("/bin/launchctl", ["bootout", "gui/" + process.getuid!() + "/" + TRANSITION_WORKER.agent])
+  await retireInstaller(t.newDeployment, TRANSITION_WORKER)
 }

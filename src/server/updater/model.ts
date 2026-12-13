@@ -8,6 +8,8 @@ export type UpdatePhase = "queued" | "preparing" | "prepared" | "waiting-for-idl
   | "starting" | "verifying" | "rolling-back" | "recovery-required" | "succeeded" | "rolled-back" | "failed"
 
 export interface UpdateDeployment {
+  /** Absent on legacy installations with an OS-scheduled update task. */
+  controllerUpdates?: true
   schema: 1
   platform: UpdatePlatform
   architecture: UpdateArchitecture
@@ -23,6 +25,7 @@ export interface UpdateState {
   phase: UpdatePhase
   targetTag: string
   prepareOnly: boolean
+  requirePrepared?: boolean
   oldRuntime: string
   newRuntime: string
   updatedAt: string

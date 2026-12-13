@@ -130,3 +130,34 @@ a wider rollout. Use a regular browser if an embedded browser limits downloads.
 - [Turn permissions](../src/server/agent.ts) and [schedule bridge](../src/server/schedule-tools.ts).
   Run the paired
   gateway tests when changing remote behavior.
+
+## Desktop updates (next installer)
+
+An owner opening the workspace in a browser can see a quiet update link
+in the sidebar. The host checks stillon.cc with a GitHub fallback on demand
+and caches successful checks for a day. No tray process, system notification
+or modal is involved. Opening the link only navigates to Settings → About.
+The service controller continues an approved update after the page closes.
+
+Settings uses the existing host-authorized update commands locally and over
+Connect. Workspace guests have no update access. The host owner can
+toggle automatic downloads in Settings → About. The choice is shared across
+local and Connect sessions on that computer. By default, release discovery
+can queue preparation only. In manual mode only **Prepare** starts a download.
+Both modes require a separate **Update when idle** action for the exact prepared
+version. An obsolete package request cannot replace
+the last recorded result. Network errors can be retried. Check Settings for
+failure details and the active version after restart.
+
+The installer also refreshes the pinned controller and launcher. For older
+installations including 0.8.4, use the newer installer once to get mirror
+support and retire the recurring updater. A runtime-only update can leave an older installation
+dependent on GitHub. Only use trusted
+downloads. The preview installers lack publisher signatures and notarization.
+
+The host reports its running version on each managed status read. About
+refreshes the version after reconnecting and names the target computer.
+Confirmations for the same package and intent join the active request.
+A different version cannot replace work in progress. Requests for an already
+installed or older package return the current status. Recovery is reported
+as complete only after the previous runtime passes verification.

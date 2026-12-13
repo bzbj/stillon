@@ -47,6 +47,7 @@ let update: ManagedUpdateStatus = { enabled: false }
 const requests: boolean[] = []
 const managedUpdate = {
   read: async () => update,
+  setAutoDownload: async (enabled: boolean) => (update = { ...update, autoDownload: enabled }),
   request: async (targetTag: string, prepareOnly = false) => {
     requests.push(prepareOnly)
     update = { ...update, targetTag, prepareOnly, busy: true,
@@ -93,7 +94,8 @@ try {
     context.setDefaultTimeout(45_000)
     if (entry.cookie) await context.addCookies(entry.cookie.split("; ").map(c => { const i = c.indexOf("="); return { name: c.slice(0, i), value: c.slice(i + 1), url: entry.origin } }))
     await context.route("https://api.github.com/repos/bzbj/stillon/releases", route => route.fulfill({ json: [
-      { id: 2, name: "Latest fixture release", tag_name: "v9.0.0", html_url: "https://github.com/bzbj/stillon/releases/tag/v9.0.0", published_at: "2026-01-02T00:00:00Z", body: "Latest fixture notes", prerelease: false, draft: false },
+      { id: 2, name: "Latest fixture release", tag_name: "v9.0.0", html_url: "https://github.com/bzbj/stillon/releases/tag/v9.0.0", published_at: "2026-01-02T00:00:00Z", body: "Latest fixture notes",
+        assets: [{ name: "stillon-release.json" }, { name: "stillon-v9.0.0-darwin-arm64.tar.gz" }], prerelease: false, draft: false },
       { id: 1, name: "Older fixture release", tag_name: "v0.1.0", html_url: "https://github.com/bzbj/stillon/releases/tag/v0.1.0", published_at: "2026-01-01T00:00:00Z", body: "Older fixture notes", prerelease: false, draft: false },
     ] }))
     const page = await context.newPage()
@@ -264,6 +266,41 @@ try {
     await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
     assert.deepEqual(requests, [true, false])
     checks.push(entries[i]!.name + ": managed download, progress, reload, verified install and idle handoff")
+
+    update = { enabled: true, deferredInstall: true, channel: "package", platform: "darwin", architecture: "arm64", availableTag: "v9.0.0", autoDownload: true }
+    requests.length = 0
+    await downloader.goto(entries[i]!.origin + "/")
+    await downloader.getByRole("button", { name: /StillOn v9.0.0 available/ }).click()
+    await downloader.waitForURL("**/settings/about")
+    assert.equal(requests.length, 0)
+    const toggle = downloader.getByRole("checkbox", { name: /Automatically download updates/ })
+    await toggle.waitFor()
+    assert(await toggle.isChecked())
+    await toggle.uncheck()
+    await eventually(async () => update.autoDownload, value => value === false)
+    await installer.reload()
+    const saved = installer.getByRole("checkbox", { name: /Automatically download updates/ })
+    await saved.waitFor()
+    assert.equal(await saved.isChecked(), false)
+    await installer.getByRole("button", { name: "Prepare", exact: true }).click()
+    await installer.getByRole("button", { name: "Downloading 42%" }).waitFor()
+    assert.deepEqual(requests, [true])
+    update = { ...update, phase: "prepared", busy: false, downloadPercent: undefined }
+    await downloader.reload()
+    const confirm = downloader.getByRole("button", { name: "Update when idle", exact: true })
+    await confirm.waitFor()
+    assert.deepEqual(requests, [true])
+    await confirm.click()
+    await eventually(async () => requests.length, n => n === 2)
+    await installer.reload()
+    await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
+    assert.deepEqual(requests, [true, false])
+    assert.equal(update.targetTag, "v9.0.0")
+    update = { ...update, busy: false, phase: "succeeded", availableTag: undefined, runningVersion: "9.0.0" }
+    await installer.getByText("Updated to v9.0.0.", { exact: true }).waitFor()
+    await installer.getByText(/Version 9\.0\.0$/).first().waitFor()
+    assert.equal(await installer.getByRole("button", { name: "Update when idle" }).count(), 0)
+    checks.push(entries[i]!.name + ": manual download preference and explicit install survive reload and shows the live version after restart")
   }
   if (pages.length > 1) {
     await settings(pages[0]!, 0, "about")

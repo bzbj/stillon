@@ -22,6 +22,8 @@ import { ChatRow } from "../components/chat-ui/sidebar/ChatRow"
 import { LocalProjectsSection } from "../components/chat-ui/sidebar/LocalProjectsSection"
 import { getResolvedKeybindings } from "../lib/keybindings"
 import type { KeybindingsSnapshot, SidebarData, SidebarChatRow, SidebarView } from "../../shared/types"
+import type { ManagedUpdateStatus } from "../../shared/protocol"
+import type { StillOnState } from "./useStillOnState"
 import type { SocketStatus } from "./socket"
 import {
   getSidebarJumpTargetIndex,
@@ -89,6 +91,7 @@ export function getConnectionStatusPresentation(
 }
 
 interface StillOnSidebarProps {
+  socket?: StillOnState["socket"]
   data: SidebarData
   onViewChange?: (view: SidebarView) => void
   activeChatId: string | null
@@ -129,6 +132,7 @@ interface StillOnSidebarProps {
 }
 
 function StillOnSidebarImpl({
+  socket,
   data,
   onViewChange,
   activeChatId,
@@ -442,6 +446,28 @@ function StillOnSidebarImpl({
   }, [isResizingSidebar, onResizeSidebar])
 
   const isSettingsActive = location.pathname.startsWith("/settings")
+  const [availableTag, setAvailableTag] = useState<string>()
+  useEffect(() => {
+    setAvailableTag(undefined)
+    if (!socket || guest || !ready || connectionStatus !== "connected" || isSettingsActive) return
+    let active = true
+    const check = async () => {
+      if (document.hidden) return
+      try {
+        const status = await socket.command<ManagedUpdateStatus>({ type: "settings.readManagedUpdateStatus", discover: true })
+        if (active) setAvailableTag(status.prepareOnly && (status.busy || status.phase === "prepared")
+          ? status.targetTag : status.busy ? undefined : status.availableTag)
+      } catch { /* Offline work stays available. */ }
+    }
+    void check()
+    const timer = setInterval(check, 86_400_000)
+    document.addEventListener("visibilitychange", check)
+    return () => {
+      active = false
+      clearInterval(timer)
+      document.removeEventListener("visibilitychange", check)
+    }
+  }, [socket, guest, ready, connectionStatus, isSettingsActive])
   const isConnecting = connectionStatus === "connecting" || !ready
   const showInitialLoading = snapshotStatus === "empty" && data.projectGroups.length === 0 && isConnecting
   const connectionPresentation = getConnectionStatusPresentation(connectionStatus, ready, snapshotStatus)
@@ -680,7 +706,12 @@ function StillOnSidebarImpl({
           {collapseSaveError ? <button type="button" onClick={retryCollapseSave} className="shrink-0 underline">Retry</button> : null}
         </div> : null}
         <div className="border-t border-border p-2">
-            <button
+          {!guest && availableTag && <button type="button"
+            className="w-full rounded-lg px-3 py-2 text-left text-xs text-logo hover:bg-muted"
+            onClick={() => { navigate("/settings/about"); onClose() }}>
+            StillOn {availableTag} available →
+          </button>}
+          <button
             type="button"
             onClick={() => {
               navigate(guest ? "/settings/remote" : "/settings")

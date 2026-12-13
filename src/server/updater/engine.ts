@@ -17,9 +17,9 @@ export interface UpdateEffects {
 }
 
 export interface UpdateEngineOptions {
-  /** Poll interval for a deferred upgrade; the native worker polls every five seconds. */
+  /** Poll interval for a deferred upgrade; the controller polls every five seconds. */
   idlePollMs?: number
-  /** How long one scheduled worker invocation waits before yielding to the OS timer. */
+  /** How long one idle check session runs before yielding. */
   idleSessionMs?: number
   now?: () => number
   sleep?: (milliseconds: number) => Promise<void>
@@ -98,9 +98,9 @@ export class UpdateEngine {
   }
 
   /**
-   * Keeps one scheduled worker invocation polling the authenticated native idle
+   * Polls the authenticated native idle
    * check. A user turn that starts afterwards is handled by pausing again, and a
-   * session that ends while StillOn stays busy returns to the OS timer without
+   * session that ends while StillOn stays busy returns to the supervisor without
    * changing the application.
    */
   private async waitForIdleTurn(): Promise<boolean> {
@@ -167,7 +167,7 @@ export class UpdateEngine {
     // Recovery has its own failure boundary: do not retry rollback in the
     // upgrade catch block or replace the original error with a recovery error.
     if (SWITCH_PHASES.has(this.state.phase)) {
-      await this.recover(this.state.error ?? "An interrupted switch was recovered by the independent updater.")
+      await this.recover(this.state.error ?? "An interrupted switch was recovered by StillOn.")
       return
     }
     try {
@@ -354,6 +354,11 @@ export async function probeRuntime(deployment: UpdateDeployment, runtime: string
   }
 }
 
+async function obsoletePackage(runtime: string, tag: string) {
+  if (!await exists(path.join(runtime, BUNDLE_FILE))) return false
+  return !newerRelease(tag, (await json<{ version: string }>(path.join(runtime, "package.json"))).version)
+}
+
 export async function enqueueUpdate(deployment: UpdateDeployment, target: string, prepareOnly = false, idleWaitSeconds?: number, requirePrepared = false) {
   if (await desktopTransitionPending(deployment.root)) throw new Error("Wait for the desktop migration or recovery to finish.")
   const tag = releaseTag(target)
@@ -373,12 +378,14 @@ export async function enqueueUpdate(deployment: UpdateDeployment, target: string
     const stateFile = path.join(deployment.root, "state.json")
     const previous = await exists(stateFile) ? await json<UpdateState>(stateFile) : null
     if (previous && !FINISHED_PHASES.has(previous.phase)) throw new Error("An update or recovery is already pending.")
-    if (requirePrepared && !(previous?.phase === "prepared" && previous.prepareOnly && previous.targetTag === tag)) {
+    const control = await json<UpdateControl>(path.join(deployment.root, "control.json"))
+    if (requirePrepared && !(previous?.phase === "prepared" && previous.prepareOnly &&
+        previous.targetTag === tag && previous.oldRuntime === control.runtime)) {
       throw new Error("Prepare this release before installing it.")
     }
-    const control = await json<UpdateControl>(path.join(deployment.root, "control.json"))
+    if (await obsoletePackage(control.runtime, tag)) throw new Error("No update needed. The active version is already this new or newer.")
     const id = randomUUID()
-    const state: UpdateState = { id, targetTag: tag, prepareOnly, oldRuntime: control.runtime,
+    const state: UpdateState = { id, targetTag: tag, prepareOnly, requirePrepared, oldRuntime: control.runtime,
       newRuntime: inside(path.join(deployment.root, "releases"), `${id}/${tag}`), phase: "queued", updatedAt: new Date().toISOString(),
       ...(idleWaitSeconds === undefined ? {} : { idleWaitSeconds }) }
     await handle.writeFile(JSON.stringify(state))
@@ -405,6 +412,12 @@ export async function claimRequest(deployment: UpdateDeployment) {
     const previous = await json<UpdateState>(file)
     if (previous.id === candidate.id) { await unlink(request); return }
     if (!FINISHED_PHASES.has(previous.phase)) return
+  }
+  // Legacy writers and a runtime switch after enqueue can both leave stale requests.
+  const active = await json<UpdateControl>(path.join(deployment.root, "control.json"))
+  if (active.runtime !== candidate.oldRuntime || await obsoletePackage(active.runtime, candidate.targetTag)) {
+    await unlink(request)
+    return
   }
   await atomicJson(file, candidate)
   await unlink(request)
