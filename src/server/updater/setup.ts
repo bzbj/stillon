@@ -47,7 +47,7 @@ export async function runSetupTransaction(deployment: UpdateDeployment, effects:
   }
   try {
     if (SETUP_SWITCH_PHASES.has(state.phase)) {
-      await restore("An interrupted first-time setup was recovered by the independent worker.")
+      await restore("An interrupted first-time setup was recovered by the installer.")
       return false
     }
     await effects.check()

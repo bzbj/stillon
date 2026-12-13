@@ -40,7 +40,7 @@ export function ManagedUpgradePanel({ targetTag, onRead, onRequest, initialStatu
         const value = await callbacks.current.onRead()
         if (!cancelled) { setStatus(value); setError(null) }
       } catch {
-        if (!cancelled) setError("Reconnecting to StillOn. The independent updater continues working.")
+        if (!cancelled) setError("Reconnecting to StillOn. Your update continues in the background.")
       } finally {
         if (!cancelled) timer = setTimeout(() => { void poll() }, 3_000)
       }
@@ -67,7 +67,7 @@ export function ManagedUpgradePanel({ targetTag, onRead, onRequest, initialStatu
             {status?.enabled
               ? status.channel === "package"
                 ? "Download the built application while StillOn stays available. Chats and settings are backed up before switching; a failed update restores the previous version."
-                : "Prepare the new version while StillOn stays available. An independent updater preserves supported customizations and restores the previous version if the switch fails."
+                : "Prepare the new version while StillOn stays available. StillOn preserves supported customizations and restores the previous version if the switch fails."
               : status?.message ?? "Checking this installation…"}
           </p>
           {status?.enabled && status.platform ? <p className="mt-1 text-xs text-muted-foreground">{status.platform === "darwin" ? "macOS" : "Windows"} · {status.architecture === "arm64" ? "ARM64" : "x64"}</p> : null}

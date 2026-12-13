@@ -48,7 +48,7 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
   let submitting: { tag: string; prepareOnly: boolean; result: Promise<ManagedUpdateStatus> } | undefined
   async function submit(tag: string, prepareOnly: boolean): Promise<ManagedUpdateStatus> {
     const deployment = await configuredDeployment()
-    if (!deployment) throw new Error("This running instance is not managed by the independent updater.")
+    if (!deployment) throw new Error("This running instance is not configured for managed updates.")
     const status = await api.read()
     if (!status.deferredInstall) throw new Error("This controller does not support deferred installation.")
     if (status.channel === "package") {

@@ -4,7 +4,8 @@ import { pathToFileURL } from "node:url"
 import { exists, json } from "./files"
 import { runServerController } from "./control"
 import { claimRequest, realUpdateEffects, UpdateEngine, type UpdateEffects } from "./engine"
-import { desktopTransitionPending, updateTarget, type UpdateDeployment } from "./model"
+import { SETUP_WORKER, retireInstaller } from "./native"
+import { FINISHED_PHASES, desktopTransitionPending, updateTarget, type UpdateDeployment, type UpdateState } from "./model"
 import { withWorkerLease } from "./lease"
 export { withWorkerLease } from "./lease"
 import { realSetupEffects, runSetupTransaction, type SetupEffects, type SetupState } from "./setup"
@@ -25,6 +26,48 @@ export async function worker(deployment: UpdateDeployment, effects: {
   })
 }
 
+// Only check for new requests once the startup journal has settled. An idle
+// controller never takes the transaction lease or starts a second process.
+export function controllerUpdates(deployment: UpdateDeployment, execute = worker) {
+  const root = deployment.root
+  let active = false
+  let inspectJournal = true
+  let retryAt = 0
+  async function advance() {
+    if (!inspectJournal && !await exists(path.join(root, "request.json"))) return
+    if (await desktopTransitionPending(root)) return
+    const setup = path.join(root, "setup.json")
+    if (await exists(setup) && (await json<SetupState>(setup)).phase !== "enabled") return
+    const state = path.join(root, "state.json")
+    if (!await exists(path.join(root, "request.json")) &&
+        (!await exists(state) || FINISHED_PHASES.has((await json<UpdateState>(state)).phase))) {
+      inspectJournal = false
+      return
+    }
+    inspectJournal = true
+    await execute(deployment)
+  }
+  return () => {
+    if (active || Date.now() < retryAt) return
+    active = true
+    void advance().catch(error => {
+      console.error("Controller update failed", error)
+      retryAt = Date.now() + 60_000
+    }).finally(() => { active = false })
+  }
+}
+
+async function finishInstallation(deployment: UpdateDeployment) {
+  const file = path.join(deployment.root, "setup.json")
+  let finished = false
+  await withWorkerLease(deployment, async () => {
+    const setup = await json<SetupState>(file)
+    await runSetupTransaction(deployment, realSetupEffects(deployment, setup.registration))
+    finished = ["enabled", "restored", "failed"].includes((await json<SetupState>(file)).phase)
+  })
+  if (finished) await retireInstaller(deployment, SETUP_WORKER)
+}
+
 export async function controllerMain(args = process.argv.slice(2)) {
   if (process.env.STILLON_REFRESH_PATH === "1") {
     process.env.PATH = (await refreshCliEnvironment()).PATH
@@ -41,7 +84,8 @@ export async function controllerMain(args = process.argv.slice(2)) {
     throw new Error("Use the same platform and Bun architecture as this managed installation.")
   }
   if (mode === "worker") return worker(deployment)
-  if (mode === "serve") return runServerController(deployment)
+  if (mode === "setup-worker") return finishInstallation(deployment)
+  if (mode === "serve") return runServerController(deployment, deployment.controllerUpdates ? controllerUpdates(deployment) : undefined)
   if (mode === "app") {
     const [, , runtime, instance, secret, verifying] = args
     if (!runtime || !instance || !secret) throw new Error("Missing application instance identity.")

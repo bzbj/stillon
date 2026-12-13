@@ -48,11 +48,10 @@ ${linger ? "process.on('SIGTERM',()=>{}); setInterval(()=>{},1000);" : ""}
 `)
 }
 
-test.skipIf(!supported)("independent controller survives a killed updater and a fresh worker restores the old data", async () => {
+test.skipIf(!supported)("controller resumes interrupted verification on startup and restores old data without a worker", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "stillon-controller-"))
   let controller: ReturnType<typeof Bun.spawn> | undefined
   let firstWorker: ReturnType<typeof Bun.spawn> | undefined
-  let recovery: ReturnType<typeof Bun.spawn> | undefined
   let deployment: UpdateDeployment | undefined
   try {
     const old = path.join(root, "old")
@@ -99,8 +98,12 @@ await new UpdateEngine(d,effects).execute();
       return status.stopped && !await appStatus(deployment!)
     })
     expect(controller.exitCode).toBeNull()
-    recovery = Bun.spawn([process.execPath, entry, "worker", root], { stdin: "ignore", stdout: "ignore", stderr: Bun.file(path.join(root, "recovery-errors.log")) })
-    expect(await recovery.exited).toBe(0)
+    controller.kill()
+    await controller.exited
+    deployment.controllerUpdates = true
+    await atomicJson(path.join(root, "deployment.json"), deployment)
+    controller = Bun.spawn([process.execPath, entry, "serve", root], { stdin: "ignore", stdout: "ignore", stderr: Bun.file(path.join(root, "recovery-errors.log")) })
+    await waitFor(async () => (await json<UpdateState>(path.join(root, "state.json"))).phase === "rolled-back", 50_000)
     expect((await json<UpdateState>(path.join(root, "state.json"))).phase).toBe("rolled-back")
     expect(await Bun.file(path.join(home, ".stillon/history.json")).text()).toBe("original")
     expect(await Bun.file(path.join(home, ".stillon/new-schema.json")).exists()).toBe(false)
@@ -113,12 +116,11 @@ await new UpdateEngine(d,effects).execute();
     throw error
   } finally {
     firstWorker?.kill()
-    recovery?.kill()
     if (deployment && controller?.exitCode === null) {
       await pauseManagedServer(deployment).catch(() => {})
     }
     controller?.kill()
-    await Promise.all([controller?.exited, firstWorker?.exited, recovery?.exited])
+    await Promise.all([controller?.exited, firstWorker?.exited])
     await rm(root, { recursive: true, force: true })
   }
 }, 60_000)

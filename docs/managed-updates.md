@@ -1,12 +1,11 @@
 # Managed updates
 
-Managed updates replace the normal two-agent upgrade workflow with a persistent,
-independent updater. Source installations build releases locally. Desktop package installations download
+The existing service controller handles managed updates. Source installations build releases locally. Desktop package installations download
 prebuilt official runtime archives, verify them and reuse prepared candidates. See
 [desktop distribution](desktop-distribution.md) for the package/signing contract.
 Neither path requires Python.
 
-On Windows, macOS and Linux, desktop package preparation uses the updater process's
+On Windows, macOS and Linux, desktop package preparation uses the controller's
 `HTTPS_PROXY`, `ALL_PROXY` or `HTTP_PROXY` (in that order, including lowercase
 names). Otherwise it checks manual HTTPS proxy settings from Windows
 (including WinHTTP when detected), macOS (`scutil`) or GNOME (`gsettings`).
@@ -32,7 +31,7 @@ including a process-interruption integration test. This is not a claim of
 physical-device, power-loss, or all OS-version certification.
 
 Linux and custom deployment layouts retain installation analysis and the source
-upgrade prompt. Native updater scheduling assumes the user is logged in; after
+upgrade prompt. The per-user service assumes the user is logged in; after
 a reboot, recovery resumes after login. Nothing can run while the machine is off.
 
 ## Enable once
@@ -59,13 +58,11 @@ rebuilds the current source once. It compares the generated files with the
 deployed build before requesting native service adoption. Differences
 require review; this prevents silently losing existing edits to `dist`.
 
-The CLI then registers the independent worker and persists a setup request.
-The worker owns the first service switch as well as subsequent updates. Closing
-the initiating terminal after that handoff does not abandon a half-installed
-service. An interrupted first switch restores the original service definition
-on the next worker invocation. `update status` reports setup progress; use
-`update recover` to request recovery or rerun `update setup` after a completed
-restoration. Active agents and embedded terminals must finish before adoption.
+The CLI records setup and registers a temporary installer. It can recover an
+interrupted service switch after the initiating terminal closes. It removes
+its registration after success, failure or restoration. Use `update status`
+to inspect setup and rerun `update setup` after a completed restoration.
+Active agents and embedded terminals must finish before adoption.
 
 On Windows, adoption checks the definition actually registered in Task Scheduler
 as well as the saved XML file. It also stops the exact registered PowerShell
@@ -73,9 +70,14 @@ watchdog and its process tree: Task Scheduler's `/End` alone can leave children
 running with the old log files open. Cleanup matches the full encoded launch
 command and rechecks process creation time; it never kills every Bun process.
 
-The native service then runs the stable application controller. A different
-scheduled task / LaunchAgent owns the updater. Source upgrades never stop or
-reinstall either of these supervisors.
+The existing controller checks for a local request in its supervision loop.
+It runs one transaction at a time while continuing to manage the app process.
+On restart it inspects the journal for interrupted work. There is no recurring
+updater job. First installation and controller replacement use temporary recovery
+jobs that can retry while the installation is incomplete. Older installations
+keep their registered updater until a newer installer replaces the controller.
+A failed migration restores the original registrations.
+
 
 ## Upgrade
 
@@ -84,30 +86,30 @@ Open it or go to Settings → About. The download preference belongs to the
 computer and is shared between local and Connect sessions.
 
 - **Automatically download updates** is on by default. When the WebUI discovers
-  a compatible release, the worker downloads and verifies the runtime package.
+  a compatible release, the controller downloads and verifies the runtime package.
 - Turn it off to download only when you select **Prepare**. Changing the setting
   affects future downloads and leaves an ongoing preparation intact.
 
 Both modes stop at **Ready to install**. Select **Update when idle** in the
 WebUI to approve that version. Closing the page leaves the approved operation
-with the independent updater. An unconfirmed download stays uninstalled.
+with the controller. An unconfirmed download stays uninstalled.
 Return to About to check progress or retry after a failure.
 Only owners can manage updates. A managed source checkout retains the separate
 **Download update** and **Update** buttons.
 
-Release discovery and the new package worker try stillon.cc first and GitHub Releases on
+Release discovery and the package controller try stillon.cc first and GitHub Releases on
 transfer failure. Both use the same runtime verification. The changelog still
-uses GitHub for full history. An older pinned worker needs one installer
+uses GitHub for full history. An older pinned controller needs one installer
 upgrade to gain the second download source.
 
-Confirmation wakes the registered updater. Package installations require
+Confirmation queues a request for the controller. Package installations require
 WebUI approval. The CLI request examples below apply to managed source
 checkouts only. Do not create another scheduled task or background process.
-The native worker polls StillOn's authenticated idle check every five
+The controller polls StillOn's authenticated idle check every five
 seconds for up to twelve hours. The initiating agent turn counts as active work,
 and active turns are never interrupted: only after all agent turns finish and
-embedded terminals close does the worker request a graceful shutdown. If the old
-application is still running after five seconds, the worker revalidates its
+embedded terminals close does the controller request a graceful shutdown. If the old
+application is still running after five seconds, the controller revalidates its
 managed instance identity and only then force-terminates that lingering process
 before backing up, upgrading and restarting. An idle wait timeout leaves StillOn
 running and records the timeout in the transaction. The initiating agent reports
@@ -132,7 +134,7 @@ bun bin/stillon update recover
 Replace the example tag with the desired stable source release. `--wait-idle`
 accepts seconds or a duration such as `30m` or `12h`, bounded between five
 seconds and twelve hours. It defers the switch until the native authenticated idle
-check passes; the worker, not the caller, owns polling. A prepare-only request
+check passes; the controller, not the caller, owns polling. A prepare-only request
 cannot also wait for idle. Requests are explicit: the recovery task's periodic
 timer does not choose or install new versions. Closing the browser, terminal or
 initiating agent does not cancel an accepted request. A prepare-only result does
@@ -165,7 +167,7 @@ transaction and rechecks current files.
 
 An updater lease is an authenticated loopback listener, not merely a PID.
 During a switch, losing that lease causes the stable controller to pause the
-application. A fresh updater treats an unfinished switch as rollback, not as
+application. A restarted controller treats an unfinished switch as rollback, not as
 permission to retry new code against potentially migrated data.
 
 The public health response identifies the managed instance but **does not
@@ -221,7 +223,7 @@ bun scripts/rehearse-managed-updates-windows.ts
 ```
 
 It creates two uniquely named `StillOn.Rehearsal.<uuid>.*` tasks, isolated fixture
-apps and a disposable user home. It terminates the worker during first adoption
+apps and a disposable user home. It terminates the controller during first adoption
 and again during an app update, waits for the scheduler to recover automatically,
 and checks the original data plus the quarantined failed-version data. The tasks
 and owned processes are removed on completion; logs and a JSON report remain in
@@ -245,7 +247,7 @@ Desktop packages keep themes, skins and settings under the user data root, outsi
 
 Open the native app and confirm **Migrate to installer version**. A healthy recorded
 managed source service migrates through a distinct persistent recovery task. Its
-pinned controller and worker are handed over using journaled, immutable files;
+pinned controller is handed over using journaled, immutable files;
 service options, environment file and user data are retained. Source changes stay
 in the previous runtime and are not applied to vendor package code. Unknown or
 custom registrations remain unchanged. No local build occurs during migration.
@@ -295,24 +297,23 @@ installation use `bun bin/stillon update status`,
 `bun bin/stillon update request <tag> --prepare-only`, then an explicit
 `bun bin/stillon update request <tag> --wait-idle 12h` when ready,
 `update recover` for recovery, and `update settings-snapshot` for preserved
-settings evidence. These commands hand work to the registered **StillOn Updater**
-Windows task or **com.bzbj.stillon.updater** macOS LaunchAgent. Do not register a
+settings evidence. The controller handles the request. Do not register a
 second transaction worker, import internal updater modules, replace verification
 effects, or manually resume a verification gate to make a check pass.
 
-`--wait-idle` is the supported deferred entry point. The request CLI wakes the
-native worker immediately; the worker prepares the candidate, then polls the
+`--wait-idle` is the supported deferred entry point. The CLI queues a request.
+The controller prepares the candidate, then polls the
 authenticated idle check every five seconds until the application has no active
 agent turns, running embedded terminals or pending mutations, or the bounded
 deadline expires. While it waits, `update status` reports phase
 `waiting-for-idle` with the transaction `id`, `idleWaitStartedAt` and
 `idleDeadline`; a failed check is reported separately in `idleWaitError` and is
 not treated as a settings mismatch. A timeout records phase `failed` and leaves
-StillOn running; no backup, switch or data mutation occurred. The worker must
+StillOn running; no backup, switch or data mutation occurred. The controller must
 retain ownership of shutdown, identity checks, backup, switch and rollback. Do not
 build a second poller, poll `/ws`, or invent unsupported flags. Run the
 `--wait-idle` request directly from the initiating agent; it returns immediately
-and the registered native worker already survives the agent's exit, so no extra
+and the controller already survives the agent's exit, so no extra
 OS-owned task is needed. Check the installed version's behavior because older
 pinned controllers do not support `--wait-idle`; only for those, submit a plain
 request from an OS-owned task delayed until the initiating turn has ended.
@@ -320,7 +321,7 @@ A prepare-only request cannot also wait for idle.
 
 Allow time for preparation to download, build and verify the candidate. If the
 command goes quiet or the calling tool times out, use `update status` and the
-existing transaction log to follow progress. Continue waiting while the worker
+existing transaction log to follow progress. Continue waiting while the controller
 is preparing the candidate. Diagnose a recorded failure before submitting
 another request.
 
@@ -407,7 +408,7 @@ for recovery, and retain backups and quarantined data until recovery is verified
 ### macOS helper during controller handover
 
 Packaged macOS services can record `launch.responsibleExecutable`, the stable
-StillOn Agent parent used by both the controller and independent updater. The
+StillOn Agent parent used by both the controller and temporary installer. The
 optional field preserves schema 1 and legacy plist generation when absent.
 App-only updates preserve this field and do not replace the helper. Installer
 handover installs the manifest-verified helper using staged copy and rename,

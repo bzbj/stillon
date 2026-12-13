@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import os from "node:os"
 import path from "node:path"
 import { artifactName, bunRelativePath, unpackBundle, verifyBundle } from "../src/server/distribution/bundle"
-import { localFetch } from "../src/server/updater/control"
+import { localFetch, waitUntil } from "../src/server/updater/control"
 import { probeRuntime } from "../src/server/updater/engine"
 import { updateRoot, updateTarget, type UpdateDeployment } from "../src/server/updater/model"
 import pkg from "../package.json"
@@ -88,7 +88,22 @@ try {
     if (expectedConnect && (!connect.configured || connect.origin !== expectedConnect.origin || connect.state !== "unbound")) throw new Error("Fresh installed service cannot start managed email binding")
     if (!expectedConnect && connect.configured) throw new Error("Local-only package unexpectedly configured a managed service")
     checks.push(expectedConnect ? "fresh native user profile can start email binding with the packaged service default" : "explicit local-only package has no managed service default")
-    checks.push("native per-user service and independent updater setup, no local build")
+    const managed = updateRoot(target.platform, profile, env.LOCALAPPDATA)
+    const installed = await Bun.file(path.join(managed, "deployment.json")).json() as UpdateDeployment
+    if (!installed.controllerUpdates) throw new Error("Expected controller-managed updates")
+    await waitUntil(async () => {
+      for (const name of ["setup", "updater"]) {
+        const file = target.platform === "win32" ? path.join(managed, name + "-task.xml")
+          : path.join(profile, "Library/LaunchAgents/com.bzbj.stillon." + name + ".plist")
+        if (await Bun.file(file).exists()) return false
+        const args = target.platform === "win32"
+          ? ["schtasks.exe", "/Query", "/TN", name === "setup" ? "StillOn Setup" : "StillOn Updater"]
+          : ["/bin/launchctl", "print", "gui/" + process.getuid!() + "/com.bzbj.stillon." + name]
+        if (await Bun.spawn(args, { stdout: "ignore", stderr: "ignore" }).exited === 0) return false
+      }
+      return true
+    }, 20_000)
+    checks.push("native per-user service with no recurring setup or updater task")
     const nativeCache = transportRoot(target.platform, profile, env.LOCALAPPDATA)
     const nativeComponent = await prepareTransport(component, { cacheRoot: nativeCache })
     if (!nativeComponent.reused) throw new Error("First native setup did not prepare the Connect component")

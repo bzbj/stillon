@@ -4,14 +4,14 @@
 
 StillOn ships four native runtime variants: macOS Intel (x64), macOS Apple Silicon
 (arm64), Windows x64, and Windows ARM64 (including ARM Surface devices). Each
-contains Bun, server dependencies, both built web clients, and the independent
-updater. An ordinary install or update never invokes Git, a package manager, or a
+contains Bun, server dependencies, both built web clients, and the service
+controller. An ordinary install or update never invokes Git, a package manager, or a
 frontend build on the user's machine. Provider CLIs and their authentication remain
 external prerequisites.
 
 macOS uses a DMG containing StillOn.app; Windows uses a per-user EXE installer.
 The desktop launcher opens the browser workspace and installs the native per-user
-service on first launch. The updater lives outside the app payload so replacing a
+service on first launch. The controller lives outside the app payload so replacing a
 runtime cannot terminate its own transaction. Updates download official release
 artifacts, validate metadata and SHA-256, stage an immutable runtime, probe it,
 check idle state, back up data, switch, verify, and roll back on failure.
@@ -85,8 +85,8 @@ finish first. User data is preserved on both platforms.
 In the browser, open Settings → About and choose **Check for Updates**.
 **Automatically download updates** is on by default. Turn it off to choose
 **Prepare** yourself. After verification, both modes wait for you to choose
-**Update when idle** before the worker can restart StillOn. Older installations can use a
-newer installer once to refresh the pinned worker alongside the runtime.
+**Update when idle** before the controller can restart StillOn. Older installations can use a
+newer installer once to refresh the pinned controller alongside the runtime.
 Package installations never replay source patches.
 
 A recorded, healthy managed source installation can migrate once: open the app
@@ -115,7 +115,7 @@ Desktop setup and upgrade waits allow up to 15 minutes per service/setup phase.
 The independent transition is polled for success, rollback or recovery, with
 phase messages shown by the Windows launcher while work continues. A transition
 wait expiring explains that the background update is still running; it does not
-cancel or duplicate the worker. Browser opening is best effort after the service
+cancel or duplicate the controller. Browser opening is best effort after the service
 is ready, including Explorer's successful URL handoff with exit code 1. If the
 browser handler fails, the desktop command still succeeds and prints the local
 workspace URL.

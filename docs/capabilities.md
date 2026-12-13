@@ -118,7 +118,7 @@ An owner opening the workspace in a browser can see a quiet update link
 in the sidebar. The host checks stillon.cc with a GitHub fallback on demand
 and caches successful checks for a day. No tray process, system notification
 or modal is involved. Opening the link only navigates to Settings → About.
-The independent worker continues an approved update after the page closes.
+The service controller continues an approved update after the page closes.
 
 Settings uses the existing host-authorized update commands locally and over
 Connect. Workspace guests have no update access. The host owner can
@@ -130,9 +130,9 @@ version. An obsolete package request cannot replace
 the last recorded result. Network errors can be retried. Check Settings for
 failure details and the active version after restart.
 
-The installer also refreshes the pinned worker and launcher. For older
+The installer also refreshes the pinned controller and launcher. For older
 installations including 0.8.4, use the newer installer once to get mirror
-support in the worker. A runtime-only update can leave an older worker
+support and retire the recurring updater. A runtime-only update can leave an older installation
 dependent on GitHub. Only use trusted
 downloads. The preview installers lack publisher signatures and notarization.
 

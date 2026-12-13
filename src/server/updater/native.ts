@@ -1,5 +1,5 @@
 import { windowsUserPathScript } from "../cli-environment"
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { runServiceCommand } from "../service"
 import { waitForServiceToUnload } from "../service/macos"
@@ -10,6 +10,7 @@ import type { UpdateDeployment } from "./model"
 export const UPDATE_TASK = "StillOn Updater"
 export const UPDATE_AGENT = "com.bzbj.stillon.updater"
 export interface WorkerIdentity { agent: string; task: string; mode: string; file: string }
+export const SETUP_WORKER: WorkerIdentity = { agent: "com.bzbj.stillon.setup", task: "StillOn Setup", mode: "setup-worker", file: "setup-task.xml" }
 export const DEFAULT_WORKER: WorkerIdentity = { agent: UPDATE_AGENT, task: UPDATE_TASK, mode: "worker", file: "updater-task.xml" }
 const xml = escapeWindowsTaskXml
 const ps = (value: string) => `'${value.replaceAll("'", "''")}'`
@@ -85,8 +86,23 @@ export async function installUpdateWorker(deployment: UpdateDeployment, run: Ser
 }
 
 export async function wakeUpdateWorker(deployment: UpdateDeployment, run: ServiceCommandRunner = runServiceCommand, worker = DEFAULT_WORKER) {
+  // Current controllers consume request.json in their existing supervision loop.
+  if (deployment.controllerUpdates && worker === DEFAULT_WORKER) return
   const result = deployment.platform === "win32"
     ? await run("schtasks.exe", ["/Run", "/TN", worker.task])
     : await run("/bin/launchctl", ["kickstart", `gui/${process.getuid!()}/${worker.agent}`])
   assertCommandSucceeded("Start independent updater", result)
+}
+
+/** Called only by the temporary installer after releasing the transaction lease. */
+export async function retireInstaller(deployment: UpdateDeployment, identity: WorkerIdentity) {
+  if (identity === DEFAULT_WORKER) throw new Error("Expected a temporary installation task")
+  if (deployment.platform === "win32") {
+    assertCommandSucceeded("Retire installation task", await runServiceCommand("schtasks.exe", ["/Delete", "/TN", identity.task, "/F"]))
+    await unlink(path.join(deployment.root, identity.file)).catch(error => { if (error.code !== "ENOENT") throw error })
+  } else {
+    const file = path.join(deployment.launch.homeDirectory, "Library", "LaunchAgents", identity.agent + ".plist")
+    await unlink(file).catch(error => { if (error.code !== "ENOENT") throw error })
+    await runServiceCommand("/bin/launchctl", ["bootout", "gui/" + process.getuid!() + "/" + identity.agent])
+  }
 }

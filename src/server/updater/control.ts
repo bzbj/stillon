@@ -77,7 +77,7 @@ export async function waitUntil(test: () => Promise<boolean>, timeout = 60_000) 
   throw new Error("Timed out waiting for the managed server.")
 }
 
-export async function runServerController(deployment: UpdateDeployment) {
+export async function runServerController(deployment: UpdateDeployment, advanceUpdates?: () => void) {
   const root = deployment.root
   const statusFile = path.join(root, "runner.json")
   let child: ReturnType<typeof Bun.spawn> | null = null
@@ -162,6 +162,8 @@ export async function runServerController(deployment: UpdateDeployment) {
       last.error = error instanceof Error ? error.message : "Update controller failed."
       await atomicJson(statusFile, last)
     }
+    // Never await an update here. Its pause/resume handshake needs this loop.
+    advanceUpdates?.()
     await Bun.sleep(1_000)
   }
 }

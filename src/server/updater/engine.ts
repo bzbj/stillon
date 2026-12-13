@@ -17,9 +17,9 @@ export interface UpdateEffects {
 }
 
 export interface UpdateEngineOptions {
-  /** Poll interval for a deferred upgrade; the native worker polls every five seconds. */
+  /** Poll interval for a deferred upgrade; the controller polls every five seconds. */
   idlePollMs?: number
-  /** How long one scheduled worker invocation waits before yielding to the OS timer. */
+  /** How long one idle check session runs before yielding. */
   idleSessionMs?: number
   now?: () => number
   sleep?: (milliseconds: number) => Promise<void>
@@ -98,9 +98,9 @@ export class UpdateEngine {
   }
 
   /**
-   * Keeps one scheduled worker invocation polling the authenticated native idle
+   * Polls the authenticated native idle
    * check. A user turn that starts afterwards is handled by pausing again, and a
-   * session that ends while StillOn stays busy returns to the OS timer without
+   * session that ends while StillOn stays busy returns to the supervisor without
    * changing the application.
    */
   private async waitForIdleTurn(): Promise<boolean> {
@@ -167,7 +167,7 @@ export class UpdateEngine {
     // Recovery has its own failure boundary: do not retry rollback in the
     // upgrade catch block or replace the original error with a recovery error.
     if (SWITCH_PHASES.has(this.state.phase)) {
-      await this.recover(this.state.error ?? "An interrupted switch was recovered by the independent updater.")
+      await this.recover(this.state.error ?? "An interrupted switch was recovered by StillOn.")
       return
     }
     try {

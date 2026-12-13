@@ -52,10 +52,11 @@ export async function rehearseDesktopUpdate(runtime: string, root: string, env: 
   await atomicJson(path.join(root, "deployment.json"), deployment)
   await atomicJson(path.join(root, "control.json"), { runtime, paused: false })
   await prepareRuntimeTransport(runtime, { homeDirectory: home, localAppDataDirectory: deployment.launch.localAppDataDirectory })
-  const controller = Bun.spawn([deployment.launch.executable, "--no-env-file", deployment.controller, "serve", root], {
+  const startController = () => Bun.spawn([deployment.launch.executable, "--no-env-file", deployment.controller, "serve", root], {
     cwd: runtime, env: { ...env, HOME: home, USERPROFILE: home, LOCALAPPDATA: deployment.launch.localAppDataDirectory },
     stdin: "ignore", stdout: Bun.file(path.join(root, "controller.out.log")), stderr: Bun.file(path.join(root, "controller.err.log")),
   })
+  let controller = startController()
   try {
     await waitUntil(async () => (await appStatus(deployment))?.version === previous.version)
     const effects = realUpdateEffects(deployment)
@@ -102,15 +103,26 @@ export async function rehearseDesktopUpdate(runtime: string, root: string, env: 
     await api.request(`v${version}`, true)
     await worker(deployment, { update: effects })
     if ((await api.read()).phase !== "prepared") throw new Error("Manual preparation failed")
-    await api.request(`v${version}`, false)
-    if (Number(wakes) !== 4) throw new Error("Explicit retry did not wake the updater")
-    await worker(deployment, { update: effects })
+    // Boot the current controller with the prepared cache. Only a new
+    // approval may trigger the switch, with no OS task or test-side worker.
+    await pauseManagedServer(deployment)
+    controller.kill()
+    await controller.exited
+    deployment.controllerUpdates = true
+    await atomicJson(path.join(root, "deployment.json"), deployment)
+    await atomicJson(path.join(root, "control.json"), { runtime, paused: false })
+    controller = startController()
+    await waitUntil(async () => (await appStatus(deployment))?.version === previous.version)
+    const currentApi = createManagedUpdateApi(runtime, root, undefined, async () => `v${version}`)
+    if ((await currentApi.read()).phase !== "prepared") throw new Error("Restart lost staged update")
+    await currentApi.request(`v${version}`, false)
+    await waitUntil(async () => ["succeeded", "failed", "rolled-back"].includes((await json<UpdateState>(path.join(root, "state.json"))).phase))
     const success = await json<UpdateState>(path.join(root, "state.json"))
     if (success.phase !== "succeeded" || (await appStatus(deployment))?.version !== version || await readFile(skin, "utf8") !== "user-owned-skin") throw new Error(`Packaged upgrade did not preserve the personal skin (${success.phase}: ${success.error ?? "no transaction error"})`)
     await assertAppearanceFixture(deployment.dataRoot)
     if (downloads !== 2) throw new Error("The prepared candidate was downloaded again instead of reused")
     return { status: "passed", oldVersion: previous.version, fixtureVersion: version, downloads,
-      checks: ["automatic and manual preparation wait for separate confirmation", "web approval followed by independent worker execution", "deferred install after simulated busy check", "real bundled controller and application", "download/unpack/probe/switch", "failed-version skin quarantined and rollback restored", "prepared package reused", "successful upgrade preserved personal skin", "appearance settings and portable background survived update/rollback"] }
+      checks: ["automatic and manual preparation wait for separate confirmation", "web approval handled by the existing controller", "deferred install after simulated busy check", "real bundled controller and application", "download/unpack/probe/switch", "failed-version skin quarantined and rollback restored", "prepared package reused", "successful upgrade preserved personal skin", "appearance settings and portable background survived update/rollback"] }
   } finally {
     await pauseManagedServer(deployment).catch(() => {})
     controller.kill(); await controller.exited

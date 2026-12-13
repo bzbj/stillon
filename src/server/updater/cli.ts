@@ -7,7 +7,7 @@ import { assertCommandSucceeded } from "../service/types"
 import { atomicJson, exists, json, manifest, sameManifest } from "./files"
 import { enqueueUpdate, prepareSource, probeRuntime } from "./engine"
 import { BUNDLE_FILE, bunRelativePath, verifyBundle } from "../distribution/bundle"
-import { installUpdateWorker, wakeUpdateWorker } from "./native"
+import { installUpdateWorker, wakeUpdateWorker, SETUP_WORKER } from "./native"
 import { leaseAlive } from "./control"
 import { newerRelease, FINISHED_PHASES, MAX_IDLE_WAIT_SECONDS, MIN_IDLE_WAIT_SECONDS, releaseTag, updateRoot, updateTarget, type UpdateDeployment, type UpdateState } from "./model"
 import { verifyServiceRegistration, windowsServiceCommand, type ServiceRegistration } from "./registration"
@@ -62,6 +62,14 @@ export function parseUpdateArgs(args: string[]): ParsedUpdateArgs {
   throw new Error("Usage: stillon update setup | status | recover | settings-snapshot | request <release-tag> [--prepare-only] [--wait-idle <duration>]")
 }
 
+async function startSetup(deployment: UpdateDeployment) {
+  const identity = deployment.controllerUpdates ? SETUP_WORKER : undefined
+  await installUpdateWorker(deployment, runServiceCommand, identity)
+  // launchd starts RunAtLoad jobs at bootstrap. A fast job can already
+  // have unregistered itself by the time a second kickstart arrives.
+  if (deployment.platform === "win32" || !identity) await wakeUpdateWorker(deployment, runServiceCommand, identity)
+}
+
 export async function setupManagedUpdates(root = updateRoot()) {
   const target = updateTarget()
   const registrationFile = path.join(root, "service-registration.json")
@@ -72,9 +80,8 @@ export async function setupManagedUpdates(root = updateRoot()) {
     const setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
     if (setup?.phase === "queued" && !await leaseAlive(root)) {
       const deployment = await json<UpdateDeployment>(path.join(root, "deployment.json"))
-      await installUpdateWorker(deployment)
-      await wakeUpdateWorker(deployment)
-      console.log("The independent worker will finish first-time setup. Use update status for progress.")
+      await startSetup(deployment)
+      console.log("The temporary installer will finish first-time setup. Use update status for progress.")
       return
     }
     if (!setup || !["prepared", "failed", "restored"].includes(setup.phase)) throw new Error("Managed updates are configured or setup is pending. Use update status or update recover.")
@@ -122,7 +129,7 @@ export async function setupManagedUpdates(root = updateRoot()) {
       naming: "controller.js", target: "bun", packages: "bundle" })
     if (!build.success) throw new AggregateError(build.logs, "Could not build the independent controller.")
   }
-  const deployment: UpdateDeployment = { schema: 1, ...serviceTarget, root, controller: path.join(bundleDirectory, "controller.js"),
+  const deployment: UpdateDeployment = { schema: 1, controllerUpdates: true, ...serviceTarget, root, controller: path.join(bundleDirectory, "controller.js"),
     port, dataRoot: path.join(launch.homeDirectory, ".stillon"),
     launch: { ...launch, responsibleExecutable: packaged && target.platform === "darwin" ? await installAgentHelper(runtime, launch.homeDirectory) : undefined, executable: controllerExecutable, workingDirectory: runtime,
       args: launch.args.map((arg) => arg === previousEntry ? entrypoint : arg) } }
@@ -150,9 +157,8 @@ export async function setupManagedUpdates(root = updateRoot()) {
   await atomicJson(path.join(root, "control.json"), { runtime, paused: false })
   await atomicJson(path.join(root, "deployment.json"), deployment)
   await atomicJson(path.join(root, "setup.json"), { ...setup, phase: "queued" })
-  await installUpdateWorker(deployment)
-  await wakeUpdateWorker(deployment)
-  console.log(`First-time setup requested for ${serviceTarget.platform}/${serviceTarget.architecture}. The independent worker owns the service switch and recovery; use update status for progress.`)
+  await startSetup(deployment)
+  console.log(`First-time setup requested for ${serviceTarget.platform}/${serviceTarget.architecture}. The temporary installer owns the service switch and recovery; use update status for progress.`)
 }
 
 export async function updateCli(args = process.argv.slice(3)) {
@@ -205,11 +211,11 @@ export async function updateCli(args = process.argv.slice(3)) {
       statusFile: path.join(root, "state.json"),
       journalFile: path.join(root, "transactions", state.id, "journal.json"),
       message: state.idleWaitSeconds
-        ? "The independent operating-system updater owns the authenticated idle wait, shutdown, backup, switch, verification and rollback. This terminal can be closed."
-        : "The independent operating-system updater has been requested. This terminal can be closed.",
+        ? "The managed update controller owns the authenticated idle wait, shutdown, backup, switch, verification and rollback. This terminal can be closed."
+        : "The managed update controller has been requested. This terminal can be closed.",
     }, null, 2))
     return
   }
   await wakeUpdateWorker(deployment)
-  console.log("The independent operating-system updater has been requested. This terminal can be closed. Use stillon update status for progress.")
+  console.log("The managed update controller has been requested. This terminal can be closed. Use stillon update status for progress.")
 }
