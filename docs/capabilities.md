@@ -23,12 +23,11 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | Continue work | Open the target chat or ask the source agent | Automatic, continueTaskId or conversationId | POST /tasks with continueTaskId or authorized conversationId | send_message with chat ID |
 | Recover delegated threads | Source chat header with links and turn counts | list_delegations for this source chat | GET /tasks for the current grant and workspace | — |
 | List active conversations and read messages | Sidebar and chat | list_conversations and read_messages | GET /conversations and /messages | list_conversations and read_messages |
-| Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} | Conversation messages and events only |
+| Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} | Conversation messages only |
 | Stop work | Cancel in the target chat | cancel_run | POST /control with runId | cancel_run with conversation:cancel |
 | Answer a question | Respond in the target chat | answer_question | POST /control with messageId and values | answer_question for supported conversation questions |
 | List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access | list_files and download_file with files:read |
 | Manage schedules | Workspace schedules | list_schedules, set_schedule and delete_schedule when authorized | — | — |
-| Subscribe to future events | — | — | — | subscribe_webhook and unsubscribe_webhook with event access |
 
 ## Identity and access
 
@@ -52,7 +51,7 @@ the entry has no dedicated operation. Browser columns assume owner access.
 - **Connect MCP.** Inspect tools/list for the current authorization. Account
   access can discover owned computers and accepted shares. Supply hostId and
   workspaceId when selecting an account target. A workspace binding fixes the
-  target. Reading, writing and event subscriptions use separate scopes.
+  target. Reading, writing and file downloads use separate scopes.
   Answering a conversation question does not grant general approval powers.
   Internal adapter routes are outside the public HTTP contract.
 
