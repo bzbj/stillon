@@ -30,7 +30,7 @@ static class StillOnMenu {
             dialog.Controls.Add(install);
             dialog.Controls.Add(later);
             dialog.CancelButton = later;
-            if (dialog.ShowDialog() == DialogResult.OK) Send("install " + text);
+            Send((dialog.ShowDialog() == DialogResult.OK ? "install " : "later ") + text);
         }
     }
 

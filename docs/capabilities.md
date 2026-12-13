@@ -133,3 +133,10 @@ and launcher. For older installations including 0.8.4, use the newer installer
 once to get mirror support in the worker. A runtime-only update can add the
 menu while leaving an older worker dependent on GitHub. Only use trusted
 downloads. The preview installers lack publisher signatures and notarization.
+
+The host reports its running version on each managed status read. About
+refreshes the version after reconnecting and names the target computer.
+Confirmations for the same package and intent join the active request.
+A different version cannot replace work in progress. Requests for an already
+installed or older package return the current status. Recovery is reported
+as complete only after the previous runtime passes verification.

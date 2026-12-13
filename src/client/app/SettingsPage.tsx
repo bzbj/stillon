@@ -393,7 +393,9 @@ function SourceUpgradePrompt({ release }: { release: GithubRelease }) {
   </section>
 }
 
-function AboutUpdate({ socket, releases, release, currentVersion }: {
+function AboutUpdate({ socket, releases, release, currentVersion, onVersion, machineName }: {
+  onVersion?: (version: string) => void
+  machineName?: string
   socket: StillOnState["socket"]
   releases: GithubRelease[]
   release: GithubRelease | null
@@ -414,6 +416,7 @@ function AboutUpdate({ socket, releases, release, currentVersion }: {
         if (active) {
           setReadError(false)
           setStatus(next)
+          if (next.runningVersion) onVersion?.(next.runningVersion)
           if (next.enabled && next.deferredInstall) timer = setTimeout(read, next.busy ? 1000 : 5000)
         }
       } catch {
@@ -425,23 +428,27 @@ function AboutUpdate({ socket, releases, release, currentVersion }: {
     }
     void read()
     return () => { active = false; clearTimeout(timer) }
-  }, [socket, pending, refresh])
+  }, [socket, pending, refresh, onVersion])
   if (readError) return <p role="status">Reconnecting to the updater…</p>
   if (!status) return <p role="status">Checking update status…</p>
   if (!status.enabled || !status.deferredInstall) {
     if (status.channel === "package") return <a href="https://stillon.cc/" target="_blank" rel="noreferrer">Get the latest desktop installer</a>
     return release ? <SourceUpgradePrompt release={release} /> : null
   }
+  const running = status.runningVersion ?? currentVersion
   const candidate = status.channel === "package"
-    ? getAvailablePackageRelease(releases, currentVersion, status.platform!, status.architecture!)
+    ? getAvailablePackageRelease(releases, running, status.platform!, status.architecture!)
     : release
+  const failed = status.phase === "failed" || status.phase === "rolled-back"
+  const outcome = failed && status.channel === "package" ? <p role="alert">
+    Update to {status.targetTag} did not complete. {status.phase === "rolled-back" ? "Restored and verified" : "Running"} {running}. {status.message}
+  </p> : null
   if (!candidate && !status.busy) {
     if (status.channel !== "package") return null
-    if (status.phase === "succeeded") return <p role="status">Updated to {status.targetTag}.</p>
-    if (status.phase === "failed" || status.phase === "rolled-back") {
-      return <p role="alert">Update to {status.targetTag} did not complete. Running {currentVersion}. {status.message}</p>
+    if (status.phase === "succeeded" && status.targetTag && compareReleaseVersions(status.targetTag, running) === 0) {
+      return <p role="status">Updated to {status.targetTag}.</p>
     }
-    return null
+    return outcome
   }
   const tag = status.busy ? status.targetTag : candidate?.tag_name
   const singleStep = status.channel === "package"
@@ -467,17 +474,22 @@ function AboutUpdate({ socket, releases, release, currentVersion }: {
     }
   }
   return <section className="space-y-3 rounded-xl border border-logo/30 bg-logo/5 px-5 py-4">
-    <div className="text-sm font-medium">Upgrade available: {tag}</div>
+    <div className="text-sm font-medium">{busy ? "Updating" : "Upgrade available:"} {tag}{machineName && singleStep ? " on " + machineName : ""}</div>
+    {singleStep && !failed && <p role="status">{status.phase === "recovery-required" ? "Recovery needs attention. See the details below."
+      : status.phase === "waiting-for-idle" ? "Finish active tasks and close embedded terminals. You can close this page."
+      : busy ? "You can close this page. StillOn will finish the update on this computer."
+      : "StillOn will download now and restart when your work is finished."}</p>}
+    {outcome}
     <Button size="sm" disabled={busy} onClick={submit} className="relative overflow-hidden">
       {busy && <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 bg-current opacity-20", percent === undefined && "w-full motion-safe:animate-pulse")} style={percent === undefined ? undefined : { width: percent + "%" }} />}
       <span className="relative" aria-live="polite">{label}</span>
     </Button>
-    {(error || status.message) && <p role="alert">{error || status.message}</p>}
+    {(error || (!outcome && status.message)) && <p role="alert">{error || status.message}</p>}
   </section>
 }
 
 export function ChangelogSection({
-  socket,
+  socket, onVersion, machineName,
   status,
   releases,
   error,
@@ -485,6 +497,8 @@ export function ChangelogSection({
   currentVersion,
 }: {
   socket?: StillOnState["socket"]
+  onVersion?: (version: string) => void
+  machineName?: string
   status: ChangelogStatus
   releases: GithubRelease[]
   error: string | null
@@ -622,7 +636,7 @@ export function ChangelogSection({
         </div>
       ) : null}
 
-      {socket ? <AboutUpdate socket={socket} releases={releases} release={availableSourceRelease} currentVersion={currentVersion} /> : availableSourceRelease ? <SourceUpgradePrompt key={availableSourceRelease.id} release={availableSourceRelease} /> : null}
+      {socket ? <AboutUpdate socket={socket} onVersion={onVersion} machineName={machineName} releases={releases} release={availableSourceRelease} currentVersion={currentVersion} /> : availableSourceRelease ? <SourceUpgradePrompt key={availableSourceRelease.id} release={availableSourceRelease} /> : null}
 
       {status === "success" && releases.length > 0 ? (
         <>{renderRelease(releases[0], 0)}{releases.length > 1 && <details><summary className="cursor-pointer py-4 text-sm">Previous releases</summary><div className="space-y-4">{releases.slice(1).map((release, index) => renderRelease(release, index + 1))}</div></details>}</>
@@ -1837,7 +1851,7 @@ function OwnerSettingsPage() {
   const isConnecting = state.connectionStatus === "connecting" || !state.localProjectsReady
   const appSettings = state.appSettings
   const confirmedMachineName = appSettings?.machineName ?? state.machineName
-  const appVersion = SDK_CLIENT_APP.split("/")[1] ?? "unknown"
+  const [appVersion, setAppVersion] = useState(SDK_CLIENT_APP.split("/")[1] ?? "unknown")
   const chatSoundPreference = useChatSoundPreferencesStore((store) => store.chatSoundPreference)
   const chatSoundId = useChatSoundPreferencesStore((store) => store.chatSoundId)
   const setChatSoundPreference = useChatSoundPreferencesStore((store) => store.setChatSoundPreference)
@@ -2843,6 +2857,8 @@ function OwnerSettingsPage() {
                     </div>
                     <h2 className="py-5 text-base font-semibold">Release notes</h2>
                   <ChangelogSection
+                    onVersion={setAppVersion}
+                    machineName={confirmedMachineName ?? undefined}
                     socket={state.socket}
                     status={changelogStatus}
                     releases={releases}

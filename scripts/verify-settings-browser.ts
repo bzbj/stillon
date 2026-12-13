@@ -274,7 +274,11 @@ try {
     await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
     assert.deepEqual(requests, [false])
     assert.equal(update.targetTag, "v9.0.0")
-    checks.push(entries[i]!.name + ": single package confirmation persists across reload")
+    update = { ...update, busy: false, phase: "succeeded", runningVersion: "9.0.0" }
+    await installer.getByText("Updated to v9.0.0.", { exact: true }).waitFor()
+    await installer.getByText(/Version 9\.0\.0$/).first().waitFor()
+    assert.equal(await installer.getByRole("button", { name: "Update when idle" }).count(), 0)
+    checks.push(entries[i]!.name + ": single package confirmation persists across reload and shows the live version after restart")
   }
   if (pages.length > 1) {
     await settings(pages[0]!, 0, "about")

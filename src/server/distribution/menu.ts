@@ -25,8 +25,10 @@ export async function latestDesktopTag(status: ManagedUpdateStatus, get = downlo
 function describe(status: ManagedUpdateStatus, version: string) {
   if (!status.deferredInstall) return "Install the latest desktop app to enable updates."
   if (status.phase === "waiting-for-idle") return "Waiting for work to finish"
+  if (status.phase === "recovery-required") return "Recovery needs attention. See Settings."
   if (status.busy) return status.downloadPercent === undefined ? "Updating..." : `Downloading ${status.downloadPercent}%`
-  if (status.phase === "failed" || status.phase === "rolled-back") return `Update incomplete. Running ${version}. See Settings.`
+  if (status.phase === "rolled-back") return `Restored and verified ${version}. See Settings.`
+  if (status.phase === "failed") return `Update incomplete. Running ${version}. See Settings.`
   if (status.phase === "succeeded" && status.targetTag === releaseTag(version)) return `Updated to ${status.targetTag}`
   return "Check for updates anytime"
 }
@@ -37,6 +39,10 @@ export function menuActions(api: ManagedUpdateApi, version: string, send: (line:
   let checking = false
   let offer = ""
   return async function handle(command: string) {
+    if (offer && command === "later " + offer) {
+      offer = ""
+      return
+    }
     if (checking) return
     checking = true
     try {
@@ -49,15 +55,18 @@ export function menuActions(api: ManagedUpdateApi, version: string, send: (line:
       if (command === "install " + offer && offer) {
         const tag = offer
         offer = ""
-        await api.request(tag, false)
-        send("status Updating when idle...")
+        const result = await api.request(tag, false)
+        send("status " + describe(result, version))
         return
       }
       if (command !== "check" && command !== "auto") return
       const saved: { checked?: number; notified?: string } = await json<typeof saved>(file).catch(() => ({}))
       const now = Date.now()
       if (command === "auto" && saved.checked && now >= saved.checked && now - saved.checked < DAY) return
-      if (command === "check") send("status Checking for updates...")
+      if (command === "check") {
+        offer = ""
+        send("status Checking for updates...")
+      }
       await atomicJson(file, { ...saved, checked: now })
       const tag = await latest(status)
       if (!newerRelease(tag, version)) {

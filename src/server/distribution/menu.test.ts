@@ -20,6 +20,8 @@ test("manual checks bypass daily suppression and only an offered version can be 
     await handle("auto")
     expect(checks).toBe(1)
     await handle("install v9.9.9")
+    await handle("later v0.8.5")
+    await handle("install v0.8.5")
     expect(requests).toEqual([])
     await handle("check")
     expect(lines.filter(v => v === "offer v0.8.5")).toHaveLength(2)

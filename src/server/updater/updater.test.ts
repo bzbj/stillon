@@ -389,3 +389,34 @@ test("obsolete package requests cannot replace a successful result, including le
     await expect(readFile(path.join(root, file))).rejects.toMatchObject({ code: "ENOENT" })
   }
 })
+
+test("desktop confirmations share a durable request and old versions return the running status", async () => {
+  const { APP_VERSION } = await import("../../shared/branding")
+  const { createManagedUpdateApi } = await import("./api")
+  const { BUNDLE_FILE } = await import("../distribution/bundle")
+  const root = await temp()
+  const config = deployment(root)
+  const runtime = config.launch.workingDirectory
+  await mkdir(runtime)
+  await atomicJson(path.join(runtime, BUNDLE_FILE), {})
+  await atomicJson(path.join(runtime, "package.json"), { version: APP_VERSION })
+  await atomicJson(path.join(root, "deployment.json"), config)
+  await atomicJson(path.join(root, "control.json"), { runtime })
+  await writeFile(config.controller, "idleWaitStartedAt waiting-for-idle")
+  let wakes = 0
+  const api = createManagedUpdateApi(runtime, root, async () => { wakes++ })
+  for (const tag of ["0.0.1", APP_VERSION]) {
+    expect(await api.request(tag)).toMatchObject({ runningVersion: APP_VERSION, enabled: true })
+  }
+  expect(wakes).toBe(0)
+  const results = await Promise.all([api.request("99.0.0"), api.request("v99.0.0")])
+  expect(results[0]).toEqual(results[1])
+  expect(await api.request("v99.0.0")).toMatchObject({ targetTag: "v99.0.0", phase: "queued", busy: true })
+  await claimRequest(config)
+  const state = await json<UpdateState>(path.join(root, "state.json"))
+  expect(state.idleWaitSeconds).toBe(43200)
+  await atomicJson(path.join(root, "state.json"), { ...state, phase: "waiting-for-idle" })
+  expect((await api.request("99.0.0")).phase).toBe("waiting-for-idle")
+  await expect(api.request("99.0.1")).rejects.toThrow("already pending")
+  expect(wakes).toBe(1)
+})

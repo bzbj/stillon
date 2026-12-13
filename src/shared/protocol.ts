@@ -73,6 +73,7 @@ export interface SourceUpgradePromptResult {
 }
 
 export interface ManagedUpdateStatus {
+  runningVersion?: string
   deferredInstall?: boolean
   downloadPercent?: number
   enabled: boolean

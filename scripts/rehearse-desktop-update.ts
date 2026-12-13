@@ -5,7 +5,9 @@ import { brotliCompressSync, gzipSync } from "node:zlib"
 import { BUNDLE_FILE, artifactName, bunRelativePath, sha256, verifyBundle, type RuntimeBundle } from "../src/server/distribution/bundle"
 import { preparePackage } from "../src/server/distribution/updates"
 import { appStatus, pauseManagedServer, waitUntil } from "../src/server/updater/control"
-import { enqueueUpdate, realUpdateEffects } from "../src/server/updater/engine"
+import { createManagedUpdateApi } from "../src/server/updater/api"
+import { menuActions } from "../src/server/distribution/menu"
+import { realUpdateEffects } from "../src/server/updater/engine"
 import { worker } from "../src/server/updater/entry"
 import { atomicJson, json } from "../src/server/updater/files"
 import type { UpdateDeployment, UpdateState } from "../src/server/updater/model"
@@ -69,7 +71,23 @@ export async function rehearseDesktopUpdate(runtime: string, root: string, env: 
         throw new Error("Intentional candidate health failure")
       }
     }
-    await enqueueUpdate(deployment, `v${version}`)
+    // Exercise the same durable consent path without opening a browser or
+    // touching the signed-in user's service registration.
+    let wakes = 0
+    const api = createManagedUpdateApi(runtime, root, async () => { wakes++ })
+    const messages: string[] = []
+    const menu = menuActions(api, previous.version, line => messages.push(line), path.join(root, "menu-check.json"), async () => `v${version}`)
+    await menu("check")
+    if (!messages.includes(`offer v${version}`)) throw new Error("Native menu did not offer the candidate")
+    await menu(`install v${version}`)
+    const queued = await api.read()
+    if (wakes !== 1 || queued.phase !== "queued" || queued.prepareOnly) throw new Error("Expected one durable update request")
+    const idle = effects.idle!
+    let simulatedBusy = true
+    effects.idle = async () => {
+      if (simulatedBusy) { simulatedBusy = false; return false }
+      return idle()
+    }
     await worker(deployment, { update: effects })
     const rolledBack = await json<UpdateState>(path.join(root, "state.json"))
     if (rolledBack.phase !== "rolled-back" || await readFile(skin, "utf8") !== "user-owned-skin") throw new Error(`Packaged rollback did not restore the original skin (${rolledBack.phase}: ${rolledBack.error ?? "no transaction error"})`)
@@ -77,14 +95,16 @@ export async function rehearseDesktopUpdate(runtime: string, root: string, env: 
     if (await readFile(quarantine, "utf8") !== "failed-version-migration") throw new Error("Failed-version customizations were not quarantined")
     await assertAppearanceFixture(deployment.dataRoot)
     fail = false
-    await enqueueUpdate(deployment, `v${version}`)
+    if (simulatedBusy) throw new Error("Deferred install skipped the idle check")
+    await api.request(`v${version}`)
+    if (Number(wakes) !== 2) throw new Error("Explicit retry did not wake the updater")
     await worker(deployment, { update: effects })
     const success = await json<UpdateState>(path.join(root, "state.json"))
     if (success.phase !== "succeeded" || (await appStatus(deployment))?.version !== version || await readFile(skin, "utf8") !== "user-owned-skin") throw new Error(`Packaged upgrade did not preserve the personal skin (${success.phase}: ${success.error ?? "no transaction error"})`)
     await assertAppearanceFixture(deployment.dataRoot)
     if (downloads !== 2) throw new Error("The prepared candidate was downloaded again instead of reused")
     return { status: "passed", oldVersion: previous.version, fixtureVersion: version, downloads,
-      checks: ["real bundled controller and application", "download/unpack/probe/switch", "failed-version skin quarantined and rollback restored", "prepared package reused", "successful upgrade preserved personal skin", "appearance settings and portable background survived update/rollback"] }
+      checks: ["native menu approval without browser", "deferred install after simulated busy check", "real bundled controller and application", "download/unpack/probe/switch", "failed-version skin quarantined and rollback restored", "prepared package reused", "successful upgrade preserved personal skin", "appearance settings and portable background survived update/rollback"] }
   } finally {
     await pauseManagedServer(deployment).catch(() => {})
     controller.kill(); await controller.exited

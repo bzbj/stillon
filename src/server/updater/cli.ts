@@ -9,7 +9,7 @@ import { enqueueUpdate, prepareSource, probeRuntime } from "./engine"
 import { BUNDLE_FILE, bunRelativePath, verifyBundle } from "../distribution/bundle"
 import { installUpdateWorker, wakeUpdateWorker } from "./native"
 import { leaseAlive } from "./control"
-import { FINISHED_PHASES, MAX_IDLE_WAIT_SECONDS, MIN_IDLE_WAIT_SECONDS, releaseTag, updateRoot, updateTarget, type UpdateDeployment, type UpdateState } from "./model"
+import { newerRelease, FINISHED_PHASES, MAX_IDLE_WAIT_SECONDS, MIN_IDLE_WAIT_SECONDS, releaseTag, updateRoot, updateTarget, type UpdateDeployment, type UpdateState } from "./model"
 import { verifyServiceRegistration, windowsServiceCommand, type ServiceRegistration } from "./registration"
 import { checkSetupReadiness, type SetupState } from "./setup"
 
@@ -186,6 +186,14 @@ export async function updateCli(args = process.argv.slice(3)) {
     return
   }
   if (options.action === "request") {
+    const { runtime } = await json<{ runtime: string }>(path.join(root, "control.json"))
+    if (await exists(path.join(runtime, BUNDLE_FILE))) {
+      const { version } = await json<{ version: string }>(path.join(runtime, "package.json"))
+      if (!newerRelease(options.tag!, version)) {
+        console.log(JSON.stringify({ runningVersion: version, message: "No update needed." }))
+        return
+      }
+    }
     const state = await enqueueUpdate(deployment, options.tag!, options.prepareOnly, options.idleWaitSeconds)
     await wakeUpdateWorker(deployment)
     console.log(JSON.stringify({

@@ -29,8 +29,8 @@ static void sendLine(NSString *message) {
     [[dialog addButtonWithTitle:@"Later"] setKeyEquivalent:@"\033"];
   }
   [NSApp activateIgnoringOtherApps:YES];
-  if ([dialog runModal] == NSAlertFirstButtonReturn && offer)
-    sendLine([@"install " stringByAppendingString:text]);
+  NSModalResponse choice = [dialog runModal];
+  if (offer) sendLine([(choice == NSAlertFirstButtonReturn ? @"install " : @"later ") stringByAppendingString:text]);
 }
 - (void)start:(NSString *)version {
   self.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
