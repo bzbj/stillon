@@ -6,13 +6,13 @@ export async function updateNetwork(
   platform: NodeJS.Platform = process.platform,
   detect = detectSystemProxy,
 ): Promise<NodeJS.ProcessEnv | undefined> {
-  if (platform !== "win32") return undefined
+  if (!["win32", "darwin", "linux"].includes(platform)) return undefined
   const explicit = ["HTTPS_PROXY", "ALL_PROXY", "HTTP_PROXY"].some(name =>
     environment[name]?.trim() || environment[name.toLowerCase()]?.trim())
   if (explicit) return environment
 
   const { settings } = await detect({ platform })
-  // A Windows HTTP-only mapping does not apply to HTTPS. A single server
+  // An HTTP-only system mapping does not apply to HTTPS. A single server
   // for all protocols is already mapped to httpsProxy by the detector.
   return {
     HTTPS_PROXY: settings?.httpsProxy || undefined,
