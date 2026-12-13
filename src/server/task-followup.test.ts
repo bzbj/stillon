@@ -53,6 +53,7 @@ test("receipt survives restart, late notices are harmless, revoked review is nev
     notify(8)
     await follow.stop()
     events.db.close()
+    expect(() => follow.idle(parent)).not.toThrow()
     events = new WorkspaceEvents(dir)
     follow = open()
     expect(follow.beat("a").received).toEqual([{ task, revision: 8 }])

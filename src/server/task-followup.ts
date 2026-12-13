@@ -156,9 +156,11 @@ export class TaskFollowups {
     if (outgoing.changes || local.changes) this.schedule()
   }
   question(chat: string, key: string, message: string) {
+    if (this.stopped) return
     this.db.query("INSERT OR IGNORE INTO follow_question VALUES(?,?,?)").run(chat, key, message)
   }
   queuedAnswer(chat: string, key: string, queued: string) {
+    if (this.stopped) return
     const row = this.db
       .query<{ message: string }, [string, string]>("SELECT message FROM follow_question WHERE chat=? AND key=?")
       .get(chat, key)
@@ -425,6 +427,7 @@ export class TaskFollowups {
     }
   }
   idle(chat?: string) {
+    if (this.stopped) return
     if (!chat || this.db.query("SELECT 1 FROM follow_intent WHERE parent=? AND delivery='ready'").get(chat)) {
       if (this.remote) void this.remote.then(() => this.schedule())
       this.schedule()
