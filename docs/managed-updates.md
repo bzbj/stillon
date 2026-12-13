@@ -6,12 +6,13 @@ prebuilt official runtime archives, verify them and reuse prepared candidates. S
 [desktop distribution](desktop-distribution.md) for the package/signing contract.
 Neither path requires Python.
 
-On Windows, desktop package preparation uses the updater process's
+On Windows, macOS and Linux, desktop package preparation uses the updater process's
 `HTTPS_PROXY`, `ALL_PROXY` or `HTTP_PROXY` (in that order, including lowercase
-names). Otherwise it checks Windows manual HTTPS proxy settings, including
-WinHTTP when detected. It honors `NO_PROXY` and, in system mode, Windows
-bypasses for the manifest, archive and each HTTPS redirect. PAC scripts are
-not evaluated. Agent settings and local control requests are unaffected.
+names). Otherwise it checks manual HTTPS proxy settings from Windows
+(including WinHTTP when detected), macOS (`scutil`) or GNOME (`gsettings`).
+It honors `NO_PROXY` and, in system mode, desktop proxy exceptions for the
+manifest, archive and each HTTPS redirect. PAC scripts are not evaluated.
+Agent settings and local control requests are unaffected.
 
 ## Platforms
 

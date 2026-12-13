@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { parseWindowsProxySettings } from "../agent-network"
+import { detectSystemProxy, parseWindowsProxySettings, resolveAgentProxyForUrl } from "../agent-network"
 import { releaseResponse, updateNetwork } from "./update-network"
 
 const windows = async () => parseWindowsProxySettings(JSON.stringify({
@@ -20,14 +20,45 @@ test("Windows release requests re-evaluate bypasses on every redirect", async ()
   expect(routes).toEqual([null, "http://127.0.0.1:7890", null])
 })
 
-test("explicit environment wins and non-Windows keeps native fetch", async () => {
+test("explicit environment wins and unsupported platforms keep native fetch", async () => {
   const unexpected = async (): Promise<never> => { throw new Error("unexpected detection") }
   const env = { https_proxy: "http://proxy.example.com:8080" }
-  expect(await updateNetwork(env, "win32", unexpected)).toBe(env)
-  expect(await updateNetwork({}, "darwin", unexpected)).toBeUndefined()
+  for (const platform of ["win32", "darwin", "linux"] as const) {
+    expect(await updateNetwork(env, platform, unexpected)).toBe(env)
+  }
+  expect(await updateNetwork({}, "freebsd", unexpected)).toBeUndefined()
   const direct = await updateNetwork({}, "win32", async () => parseWindowsProxySettings("{}"))
   expect(direct?.HTTPS_PROXY).toBeUndefined()
 })
+
+for (const [platform, command, stdout] of [
+  ["darwin", "scutil", `<dictionary> {
+    HTTPSEnable : 1
+    HTTPSProxy : 127.0.0.1
+    HTTPSPort : 7890
+    ExceptionsList : <array> {
+      0 : *.example.org
+    }
+  }`],
+  ["linux", "gsettings", `org.gnome.system.proxy mode 'manual'
+org.gnome.system.proxy.https host '127.0.0.1'
+org.gnome.system.proxy.https port 7890
+org.gnome.system.proxy ignore-hosts ['*.example.org']`],
+] as const) {
+  test(`${platform} uses the desktop HTTPS proxy and merges bypass lists`, async () => {
+    let invoked = ""
+    const network = await updateNetwork({ NO_PROXY: "github.com" }, platform, options =>
+      detectSystemProxy({ ...options, runCommand: async name => {
+        invoked = name
+        return { exitCode: 0, stdout, stderr: "" }
+      } }))
+    expect(invoked).toBe(command)
+    const route = (host: string) => resolveAgentProxyForUrl(new URL(`https://${host}/`), network!)
+    expect(route("github.com")).toBe("")
+    expect(route("cdn.example.org")).toBe("")
+    expect(route("assets.example.com")).toBe("http://127.0.0.1:7890")
+  })
+}
 
 test("release downloads reject insecure redirects and hide proxy and signed URL details", async () => {
   const url = "https://github.com/file?signature=private"
