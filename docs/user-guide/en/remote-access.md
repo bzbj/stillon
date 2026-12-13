@@ -22,4 +22,4 @@ If the computer appears offline, check its power, sleep state, and network conne
 
 Choose **Pause remote access** on the host to disconnect temporarily and keep the email link. Choose **Unlink email → Confirm unlink** to remove the link and close remote connections. Your local files and tasks stay on the host. To finish using a shared browser, log out of Connect there.
 
-[Configure and use MCP](mcp.md) · [Guide home](index.md)
+[Guide home](index.md)
