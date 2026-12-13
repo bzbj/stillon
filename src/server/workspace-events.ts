@@ -1,3 +1,4 @@
+import type { HistoryQuery, HistoryRow } from "./task-history"
 import { Database } from "bun:sqlite"
 import path from "node:path"
 import type { TranscriptEntry } from "../shared/types"
@@ -15,6 +16,8 @@ export class WorkspaceEvents {
       this.db.exec("ALTER TABLE event ADD COLUMN runId TEXT")
     }
     this.db.exec(`CREATE INDEX IF NOT EXISTS event_run ON event(chat,runId,seq);
+      CREATE TABLE IF NOT EXISTS local_task(id TEXT PRIMARY KEY, caller TEXT, request TEXT, workspace TEXT, fingerprint TEXT, chat TEXT, run TEXT, UNIQUE(caller,request));
+      CREATE INDEX IF NOT EXISTS local_task_history ON local_task(caller,workspace,chat);
       CREATE TABLE IF NOT EXISTS delegation_turn(
         parent TEXT NOT NULL, destination TEXT NOT NULL, request TEXT NOT NULL,
         mode TEXT NOT NULL, prior TEXT, task TEXT, url TEXT, label TEXT NOT NULL,
@@ -73,8 +76,20 @@ export class WorkspaceEvents {
        WHERE parent=? AND url IS NOT NULL GROUP BY url ORDER BY latest DESC`).all(parent)
   }
 
+  history(caller: string, {workspaceId, before, limit}: HistoryQuery) {
+    return this.db.query<HistoryRow, [string,string,string|null,number]>(`
+      WITH scoped AS (
+        SELECT rowid AS seq,id,chat,run FROM local_task
+        WHERE caller=?1 AND workspace=?2 AND run IS NOT NULL AND chat IS NOT NULL
+      ), latest AS (
+        SELECT chat, MAX(seq) AS seq, COUNT(*) AS turns FROM scoped GROUP BY chat
+      )
+      SELECT id,scoped.chat,run,turns FROM latest JOIN scoped USING(seq)
+      WHERE ?3 IS NULL OR seq < (SELECT seq FROM scoped WHERE id=?3)
+      ORDER BY seq DESC LIMIT ?4`).all(caller, workspaceId, before ?? null, limit + 1)
+  }
+
   reserveTask(caller:string,id:string,request:string,workspace:string,fingerprint:string) {
-    this.db.exec("CREATE TABLE IF NOT EXISTS local_task(id TEXT PRIMARY KEY, caller TEXT, request TEXT, workspace TEXT, fingerprint TEXT, chat TEXT, run TEXT, UNIQUE(caller,request))")
     this.db.query("INSERT OR IGNORE INTO local_task VALUES(?,?,?,?,?,NULL,NULL)").run(id,caller,request,workspace,fingerprint)
     return this.db.query<{id:string;fingerprint:string;run:string|null},[string,string]>(
       "SELECT id,fingerprint,run FROM local_task WHERE caller=? AND request=?").get(caller,request)!

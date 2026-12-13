@@ -43,6 +43,12 @@ test("agent files work on cold start with unreachable Connect and no enrollment"
       ).status,
     ).toBe(403)
     const params = "?workspaceId=" + project.id
+    const history = "tasks" + params
+    expect((await call("tasks")).status).toBe(400)
+    expect((await call(history + "&limit=0")).status).toBe(400)
+    const empty = await call(history)
+    expect(empty.headers.get("cache-control")).toBe("no-store")
+    expect(await empty.json()).toEqual({items:[],nextCursor:null})
     const listing = await (await call("files" + params)).json()
     const download = "download" + params + "&fileRef=" + listing.entries[0].fileRef
     expect(await (await call(download)).text()).toBe("same bytes")
@@ -54,6 +60,7 @@ test("agent files work on cold start with unreachable Connect and no enrollment"
       expect((await call(download)).ok).toBe(false)
     }
     await rm(file)
+    expect((await call(history)).status).toBe(401)
     expect((await call(download)).status).toBe(401)
   } finally {
     await app.stop()
