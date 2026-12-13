@@ -38,3 +38,12 @@ reachability checks or tunnel recovery. Use the existing listener (default
 entries. Never silently reroute a local request through a remote service.
 Exercise local cold start without Connect and continued access during outages.
 Model providers may independently require network access.
+
+## Capability-first, Interface-independent
+
+Review each new capability against the [entry and permission matrix](docs/capabilities.md).
+Define the operation, resource identity, caller scope, results, retry behavior
+and failure cases before wiring up a UI or tool. Reuse the same host behavior
+across authorized entries. Document intentional restrictions and test denial,
+revocation and equivalent outcomes. A new adapter must never inherit the
+browser owner's permissions implicitly.

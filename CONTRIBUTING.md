@@ -4,6 +4,10 @@ Thanks for helping improve StillOn.
 
 Use all three [product principles](docs/product-philosophy.md) when designing a feature. Explain the trade-off for additions using the [roadmap guidance](docs/roadmap.md).
 
+For capability changes, update the [entry and permission matrix](docs/capabilities.md).
+Describe the local path, authorized callers, intentional exclusions and checks for both
+successful and denied operations.
+
 ## Development
 
 Install Bun 1.3.14 or newer, then run:
