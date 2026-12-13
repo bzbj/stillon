@@ -41,6 +41,13 @@ the entry has no dedicated operation. Browser columns assume owner access.
   delegations have depth, concurrency and cycle limits. They do not inherit
   schedule management. Remote work cannot borrow the destination owner's
   account to delegate onward.
+- **Source files.** A connected task between two computers of the same owner
+  can list and download files from its originating workspace for that turn.
+  The source and gateway must supply a signed scope and the destination must
+  support it. The scope permits all files visible through the existing file
+  API in that workspace. It grants no other workspace, history, control,
+  schedule or onward task access. Shared recipients and HTTP task submissions
+  receive no source access. Existing file checks and revocation still apply.
 - **HTTP.** Use the [Agent API](agent-api.md) on one authorized host. The local
   grant covers present and future workspaces. Remote file access requires an
   explicit grant. Task lookup and continuation are caller-bound. A task UUID

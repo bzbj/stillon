@@ -68,6 +68,8 @@ export interface AccessLease {
   sessionId: string
   parentId: string
   ownerId: string
+  /** Signed origin of a same-owner workspace task (host:workspace). */
+  fileSource?: string
   actorId?: string
   workspaceId?: string
   epoch: number

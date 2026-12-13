@@ -137,6 +137,8 @@ async function save(
   }
 }
 
+const fileTools = new Set(["list_workspaces", "list_files", "download_file"])
+
 export class DelegationTools {
   constructor(
     private agent: AgentCoordinator,
@@ -150,23 +152,50 @@ export class DelegationTools {
   private destinations = new Map<string, string>()
   private sending = new Set<string>()
 
-  allowed(chat: string) {
-    return Boolean(this.agent.delegationContext(chat))
+  available(chat: string) {
+    const context = this.agent.workspaceContext(chat)
+    if (!context) return []
+    return "fileSource" in context ? delegationTools.filter(t => fileTools.has(t.name)) : delegationTools
   }
   async call(chat: string, name: string, raw: unknown) {
-    const context = this.agent.delegationContext(chat)
-    if (!context) throw new Error("No delegation access for this turn")
-    const valid = () => this.agent.delegationContext(chat) === context
-    const project = this.store.getProject(context.chain.at(-1)!)
+    const context = this.agent.workspaceContext(chat)
+    if (!context) throw new Error("No workspace access for this turn")
+    const valid = () => this.agent.workspaceContext(chat) === context
+    const project = this.store.getProject(this.store.requireChat(chat).projectId)
     if (!project) throw new Error("Workspace unavailable")
     const remote = async (operation: string, args: Record<string, unknown> = {}) => {
       if (!valid()) throw new Error("Delegation ended")
-      const result = await this.connected({ operation, chat, ...args }, valid)
+      let result = await this.connected({ operation, chat, ...args }, valid)
+      // Older gateways reject unknown fields before reserving the task.
+      if (operation === "submit" && result.status === 400 && valid() &&
+          (await result.clone().json().catch(() => null))?.error === "INVALID_BODY") {
+        const { sourceWorkspaceId, ...legacy } = args
+        result = await this.connected({ operation, chat, ...legacy }, valid)
+      }
       if (!result.ok) {
         const failure = await result.json().catch(() => null)
         throw new Error(failure?.error ?? "Connected workspace unavailable")
       }
       return result
+    }
+    // A source read is a separate turn grant. Never fall through to local or owner operations.
+    if ("fileSource" in context) {
+      if (!fileTools.has(name)) throw new Error("Source files only")
+      const [hostId, workspaceId] = context.fileSource.split(":")
+      if (name === "list_workspaces") {
+        if (schemas.list_workspaces.parse(raw).scope !== "connected") return []
+        const catalog = await (await remote("catalog")).json()
+        const host = catalog.computers.find((h: {hostId:string}) => h.hostId === hostId)
+        const workspaces = host?.workspaces.filter((w: {workspaceId:string}) => w.workspaceId === workspaceId)
+        return { computers: host ? [{...host, workspaces}] : [], sharedWorkspaces: [] }
+      }
+      const input = name === "list_files" ? schemas.list_files.parse(raw) : schemas.download_file.parse(raw)
+      if (!input.hostId || input.hostId !== hostId || input.workspaceId !== workspaceId) throw new Error("Source workspace only")
+      if ("fileRef" in input) {
+        const response = await remote("download", { hostId, workspaceId, fileRef: input.fileRef })
+        return save(response, project.localPath, input.name, input.sha256, valid)
+      }
+      return (await remote("files", { hostId, workspaceId, path: input.path ?? "", view: input.view ?? "tree" })).json()
     }
     const operation = async (route: string, params: Record<string, string> = {}, data?: unknown) => {
       if (!valid()) throw new Error("Delegation ended")
@@ -251,7 +280,9 @@ export class DelegationTools {
           if (prior && (prefix ? !prior.startsWith(prefix) : prior.includes(":")))
             throw new Error("Task destination mismatch")
           const input = {...data,...(prior ? {continueTaskId:prior.slice(prefix.length)} : {})}
-          const response = data.hostId ? await remote("submit",input) : await operation("tasks",{},input)
+          const response = data.hostId
+            ? await remote("submit", { ...input, sourceWorkspaceId: project.id })
+            : await operation("tasks",{},input)
           const receipt = await response.json()
           const taskId = prefix + z.string().uuid().parse(receipt.taskId)
           this.events.recordDelegation(chat,data.requestId,taskId,receipt.conversationUrl ?? null)

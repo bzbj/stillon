@@ -45,7 +45,7 @@ export class ScheduleToolBridge {
         this.connections.add(mcp)
         mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [
           ...(this.service && this.context(chatId) ? tools : []),
-          ...(this.delegation?.allowed(chatId) ? delegationTools : [])
+          ...(this.delegation?.available(chatId) ?? [])
         ] }))
         mcp.setRequestHandler(CallToolRequestSchema, async call => {
           try {
@@ -93,8 +93,12 @@ export function scheduleMcpArgs(environment: NodeJS.ProcessEnv): string[] {
   if (!url || !environment.STILLON_SCHEDULE_TOKEN) return []
   return ["-c", `mcp_servers.stillon_schedules.url=${JSON.stringify(url)}`, "-c", 'mcp_servers.stillon_schedules.bearer_token_env_var="STILLON_SCHEDULE_TOKEN"']
 }
-export function delegationInstructions() {
+export function delegationInstructions(fileSource?: string) {
   const argv = JSON.stringify([process.execPath,path.resolve(import.meta.dir,"../../bin/stillon"),"schedule"])
+  if (fileSource) {
+    const [hostId, workspaceId] = fileSource.split(":")
+    return `\n<stillon-workspaces>For requested input files use list_files and download_file with hostId ${hostId} and workspaceId ${workspaceId}. Only this source is available. Use fileRef from list_files, a new filename and the expected SHA-256 if provided. If tools are unavailable use argv prefix ${argv} followed by the tool name with JSON on stdin. Never print credentials.</stillon-workspaces>`
+  }
   return `\n<stillon-workspaces>For StillOn workspace requests use the built-in stillon_schedules tools directly, before installed skills. list_workspaces {} discovers local workspaces. For other computers or shared workspaces call list_workspaces {"scope":"connected"}. Include the returned hostId with workspaceId in submit_task, list_files and download_file for a remote target. For authorized historical work use list_conversations and read_messages, then submit_task with conversationId. Only on explicit direction use cancel_run with the current runId or answer_question with user-provided values and messageId. Get a fresh operationId via new_operation_id for each control. Keep the entire returned taskId for get_task. Ask if multiple targets match. Do not switch targets on failure. One task, one conversation by default. Use get_task for status, never submit a progress check when polling is enough. submit_task continues the latest conversation for this destination in this chat. Use list_delegations {} to recover task IDs, continueTaskId for a specific thread, and newConversation:true for independent work. On busy, wait. If access ends or a conversation is archived, report it instead of opening another. When asked to delegate, use submit_task {workspaceId,requestId:new UUID,text,provider?}, reuse the same UUID only on identical retries. Ask the target for a relative deliverable path and SHA-256. Use get_task {taskId,waitSeconds:10} until done or input_required. For files use list_files {workspaceId,path:relative directory} or {workspaceId,view:"outputs"}, then download_file {workspaceId,fileRef,name,sha256?} with a new filename in this workspace. Verify the expected file and report its location. Do not delegate back to an ancestor. Never create credentials or configure Connect. If tools are unavailable, use argv prefix ${argv} followed by the tool name and pipe JSON on stdin. Never print inherited credentials.</stillon-workspaces>`
 }
 

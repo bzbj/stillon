@@ -57,7 +57,7 @@ import { createLocalHtmlPreviewManager, isLoopbackBindHost } from "./local-html-
 import { PreviewTargets } from "./preview-targets"
 import { PreviewFiles, FileAccessError, FILE_PREVIEW_PROTOCOL } from "./preview-files"
 import { PreviewBrowser, isWithinPreviewDirectory } from "./preview-browser"
-import { REMOTE_SESSION_HEADER, REMOTE_EXPIRY_HEADER } from "./connect/adapter"
+import { REMOTE_FILE_SOURCE_HEADER, REMOTE_SESSION_HEADER, REMOTE_EXPIRY_HEADER } from "./connect/adapter"
 import { protectPreviewPort, protectedPreviewPorts, releasePreviewPort } from "./preview-ports"
 import { generateTitleForChatDetailed } from "./generate-title"
 import { QuickResponseAdapter } from "./quick-response"
@@ -545,6 +545,8 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             const upgraded = serverInstance.upgrade(req, {
               data: {
                 chunkTransport: url.searchParams.get(SOCKET_TRANSPORT_QUERY) === "1",
+                fileSource: ingress.kind === "remote" && ingress.workspaceId && ingress.actorId === ingress.ownerId
+                  ? req.headers.get(REMOTE_FILE_SOURCE_HEADER) ?? undefined : undefined,
                 canOpenHostFiles: ingress.kind === "local",
                 canManageSchedules: ingress.kind === "local" || (ingress.kind === "remote" && !ingress.workspaceId),
                 subscriptions: new Map(),

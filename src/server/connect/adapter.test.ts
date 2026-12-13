@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { startRemoteAdapter, REMOTE_HEADER, REMOTE_OWNER_HEADER, REMOTE_SESSION_HEADER, REMOTE_EXPIRY_HEADER } from "./adapter"
-import { newDeviceKeys, randomId, randomToken, signLease } from "./crypto"
+import { newDeviceKeys, randomId, randomToken, signLease, verifyLease } from "./crypto"
 import { upstreamWebSocket } from "./relay"
 import type { AccessLease } from "../../shared/connect"
 
@@ -71,4 +71,21 @@ test("a double-slash request path cannot change the adapter's private upstream",
       expect(denied.status).toBe(403)
     }
   } finally { await adapter.stop(); await target.stop(true); await decoy.stop(true) }
+})
+
+test("source file access requires a same-owner, workspace-bound socket lease", () => {
+  const keys = newDeviceKeys()
+  const lease: AccessLease = {
+    v: 1, id: randomId(), hostId: randomId(), sessionId: "session", parentId: "parent",
+    ownerId: "owner", actorId: "owner", workspaceId: "target", epoch: 1, generation: 1,
+    method: "GET", path: "/ws", issuedAt: Date.now(), expiresAt: Date.now() + 10000,
+    fileSource: randomId() + ":source",
+  }
+  const verify = (patch: Partial<AccessLease>) =>
+    verifyLease(signLease({ ...lease, ...patch }, keys.privateKey), keys.publicKey)
+  expect(verify({})?.fileSource).toBe(lease.fileSource)
+  expect(verify({ actorId: "guest" })).toBeNull()
+  expect(verify({ workspaceId: undefined })).toBeNull()
+  expect(verify({ path: "/api/files" })).toBeNull()
+  expect(verify({ fileSource: "bad:scope" })).toBeNull()
 })
