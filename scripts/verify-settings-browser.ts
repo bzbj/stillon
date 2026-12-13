@@ -247,22 +247,24 @@ try {
     await p.screenshot({ path: path.join(output, entries[i]!.name + ".png"), fullPage: true })
     checks.push(entries[i]!.name + ": original controls, navigation, onboarding, provider tabs, upgrade prompt, collapsed notes and saves")
   }
-  update = { enabled: true, deferredInstall: true, channel: "source" }
-  const localPage = pages[0]!
-  await settings(localPage, 0, "about")
-  await localPage.getByRole("button", { name: "Download update", exact: true }).click()
-  assert(await localPage.getByRole("button", { name: "Downloading 42%" }).isDisabled())
-  if (pages[1]) {
-    await settings(pages[1], 1, "about")
-    await pages[1].getByRole("button", { name: "Downloading 42%" }).waitFor()
+  for (const [i, downloader] of pages.entries()) {
+    const installer = pages[1 - i] ?? downloader
+    update = { enabled: true, deferredInstall: true, channel: "source" }
+    requests.length = 0
+    await settings(downloader, i, "about")
+    await downloader.getByRole("button", { name: "Download update", exact: true }).click()
+    assert(await downloader.getByRole("button", { name: "Downloading 42%" }).isDisabled())
+    if (installer !== downloader) {
+      await settings(installer, 1 - i, "about")
+      await installer.getByRole("button", { name: "Downloading 42%" }).waitFor()
+    }
+    update = { ...update, busy: false, phase: "prepared", downloadPercent: undefined }
+    await installer.reload()
+    await installer.getByRole("button", { name: "Update", exact: true }).click()
+    await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
+    assert.deepEqual(requests, [true, false])
+    checks.push(entries[i]!.name + ": managed download, progress, reload, verified install and idle handoff")
   }
-  update = { ...update, busy: false, phase: "prepared", downloadPercent: undefined }
-  await localPage.reload()
-  if (pages[1]) await pages[1].getByText("Open About on this computer to install the update.").waitFor()
-  await localPage.getByRole("button", { name: "Update", exact: true }).click()
-  await localPage.getByRole("button", { name: "Waiting for idle…" }).waitFor()
-  assert.deepEqual(requests, [true, false])
-  checks.push("Managed update: download, progress, reload, verified install and idle handoff")
   if (pages.length > 1) {
     await settings(pages[0]!, 0, "about")
     assert.equal(await pages[0]!.locator("#machine-name").inputValue(), "Fixture connect")
