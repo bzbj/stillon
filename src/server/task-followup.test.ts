@@ -52,7 +52,7 @@ test("receipt survives restart, late notices are harmless, revoked review is nev
     )
     notify(8)
     await follow.stop()
-    events.db.close()
+    events.close()
     expect(() => follow.idle(parent)).not.toThrow()
     events = new WorkspaceEvents(dir)
     follow = open()
@@ -72,7 +72,7 @@ test("receipt survives restart, late notices are harmless, revoked review is nev
     expect(reviews).toBe(0)
   } finally {
     await follow.stop()
-    events.db.close()
+    events.close()
     rmSync(dir, { recursive: true, force: true })
   }
 })

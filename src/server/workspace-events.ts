@@ -1,13 +1,34 @@
 import type { HistoryQuery, HistoryRow } from "./task-history"
-import { Database } from "bun:sqlite"
+import { Database, type SQLQueryBindings, type Statement } from "bun:sqlite"
 import path from "node:path"
 import type { TranscriptEntry } from "../shared/types"
+
+// Bun caches only the first 20 queries. Own the fixed set of journal statements
+// so closing the journal releases its files even before garbage collection.
+class JournalDatabase extends Database {
+  private statements = new Map<string, Statement>()
+
+  override query<T, P extends SQLQueryBindings | SQLQueryBindings[]>(sql: string) {
+    let statement = this.statements.get(sql)
+    if (!statement) {
+      statement = this.prepare(sql)
+      this.statements.set(sql, statement)
+    }
+    return statement as Statement<T, P extends any[] ? P : [P]>
+  }
+
+  override close() {
+    for (const statement of this.statements.values()) statement.finalize()
+    this.statements.clear()
+    super.close(true)
+  }
+}
 
 // Only routing metadata enters the notification feed. Content stays in the transcript.
 export class WorkspaceEvents {
   readonly db: Database
   constructor(dataDir: string) {
-    this.db = new Database(path.join(dataDir,"workspace-events.sqlite"),{create:true})
+    this.db = new JournalDatabase(path.join(dataDir,"workspace-events.sqlite"),{create:true})
     this.db.exec(`PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS event(seq INTEGER PRIMARY KEY AUTOINCREMENT,workspace TEXT NOT NULL,
         chat TEXT NOT NULL,message TEXT NOT NULL,type TEXT NOT NULL,time INTEGER NOT NULL,UNIQUE(chat,message,type));
