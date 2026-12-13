@@ -410,9 +410,11 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
     if (pending) return
     let active = true
     let timer: ReturnType<typeof setTimeout>
+    let discover = true
     async function read() {
       try {
-        const next = await socket.command<ManagedUpdateStatus>({ type: "settings.readManagedUpdateStatus" })
+        const next = await socket.command<ManagedUpdateStatus>({ type: "settings.readManagedUpdateStatus", discover })
+        discover = false
         if (active) {
           setReadError(false)
           setStatus(next)
@@ -435,6 +437,23 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
     if (status.channel === "package") return <a href="https://stillon.cc/" target="_blank" rel="noreferrer">Get the latest desktop installer</a>
     return release ? <SourceUpgradePrompt release={release} /> : null
   }
+  const desktop = status.channel === "package"
+  async function savePreference(enabled: boolean) {
+    const before = status
+    setStatus(current => current && { ...current, autoDownload: enabled })
+    setPending(true)
+    setError("")
+    try {
+      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.setUpdateAutoDownload", enabled }))
+    } catch {
+      setStatus(before)
+      setError("Could not save the update preference. Please try again.")
+    } finally { setPending(false) }
+  }
+  const preference = desktop && status.autoDownload !== undefined && <label className="flex items-center gap-2 py-2 text-sm">
+    <input type="checkbox" checked={status.autoDownload} disabled={pending} onChange={event => void savePreference(event.target.checked)} />
+    Automatically download updates on this computer. Installation always requires confirmation.
+  </label>
   const running = status.runningVersion ?? currentVersion
   const candidate = status.channel === "package"
     ? getAvailablePackageRelease(releases, running, status.platform!, status.architecture!)
@@ -446,29 +465,30 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
   const available = status.channel === "package" && status.availableTag &&
     (!candidate || compareReleaseVersions(status.availableTag, candidate.tag_name) === 1)
     ? status.availableTag : candidate?.tag_name
-  if (!available && !status.busy) {
+  const readyTag = desktop && status.phase === "prepared" && status.prepareOnly && status.targetTag &&
+    compareReleaseVersions(status.targetTag, running) === 1 ? status.targetTag : undefined
+  if (!available && !readyTag && !status.busy) {
     if (status.channel !== "package") return null
     if (status.phase === "succeeded" && status.targetTag && compareReleaseVersions(status.targetTag, running) === 0) {
-      return <p role="status">Updated to {status.targetTag}.</p>
+      return <>{preference}<p role="status">Updated to {status.targetTag}.</p>{error && <p role="alert">{error}</p>}</>
     }
-    return outcome
+    return <>{preference}{outcome}{error && <p role="alert">{error}</p>}</>
   }
-  const tag = status.busy ? status.targetTag : available
-  const singleStep = status.channel === "package"
+  const tag = status.busy ? status.targetTag : readyTag ?? available
   const prepared = status.phase === "prepared" && status.prepareOnly && status.targetTag === tag
   const busy = pending || !!status.busy
   const percent = status.downloadPercent
   const label = pending ? "Submitting…" : status.busy
     ? status.phase === "waiting-for-idle" ? "Waiting for idle…" : status.phase === "preparing"
       ? percent === undefined ? "Preparing…" : percent === 100 ? "Verifying…" : `Downloading ${percent}%`
-      : "Updating…"
-    : status.channel === "package" ? "Update when idle" : prepared ? "Update" : "Download update"
+      : status.prepareOnly ? "Preparing…" : "Updating…"
+    : desktop ? prepared ? "Update when idle" : "Prepare" : prepared ? "Update" : "Download update"
   async function submit() {
     if (busy || !tag) return
     setPending(true)
     setError("")
     try {
-      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.requestManagedUpdate", targetTag: tag, prepareOnly: !singleStep && !prepared }))
+      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.requestManagedUpdate", targetTag: tag, prepareOnly: !prepared }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not submit update.")
     } finally {
@@ -476,19 +496,20 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
       setRefresh(n => n + 1)
     }
   }
-  return <section className="space-y-3 rounded-xl border border-logo/30 bg-logo/5 px-5 py-4">
-    <div className="text-sm font-medium">{busy ? "Updating" : "Upgrade available:"} {tag}{machineName && singleStep ? " on " + machineName : ""}</div>
-    {singleStep && !failed && <p role="status">{status.phase === "recovery-required" ? "Recovery needs attention. See the details below."
+  return <>{preference}<section className="space-y-3 rounded-xl border border-logo/30 bg-logo/5 px-5 py-4">
+    <div className="text-sm font-medium">{status.busy ? status.prepareOnly ? "Preparing" : "Updating" : "Upgrade available:"} {tag}{machineName && desktop ? " on " + machineName : ""}</div>
+    {desktop && !failed && <p role="status">{status.phase === "recovery-required" ? "Recovery needs attention. See the details below."
       : status.phase === "waiting-for-idle" ? "Finish active tasks and close embedded terminals. You can close this page."
-      : busy ? "You can close this page. StillOn will finish the update on this computer."
-      : "StillOn will download now and restart when your work is finished."}</p>}
+      : status.busy && !status.prepareOnly ? "You can close this page. StillOn will finish the update on this computer."
+      : prepared ? "Ready to install. Confirm below to restart when your work is finished."
+      : "Preparation downloads and verifies the update without restarting StillOn."}</p>}
     {outcome}
     <Button size="sm" disabled={busy} onClick={submit} className="relative overflow-hidden">
       {busy && <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 bg-current opacity-20", percent === undefined && "w-full motion-safe:animate-pulse")} style={percent === undefined ? undefined : { width: percent + "%" }} />}
       <span className="relative" aria-live="polite">{label}</span>
     </Button>
     {(error || (!outcome && status.message)) && <p role="alert">{error || status.message}</p>}
-  </section>
+  </section></>
 }
 
 export function ChangelogSection({

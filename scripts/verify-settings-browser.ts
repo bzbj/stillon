@@ -47,6 +47,7 @@ let update: ManagedUpdateStatus = { enabled: false }
 const requests: boolean[] = []
 const managedUpdate = {
   read: async () => update,
+  setAutoDownload: async (enabled: boolean) => (update = { ...update, autoDownload: enabled }),
   request: async (targetTag: string, prepareOnly = false) => {
     requests.push(prepareOnly)
     update = { ...update, targetTag, prepareOnly, busy: true,
@@ -266,22 +267,40 @@ try {
     assert.deepEqual(requests, [true, false])
     checks.push(entries[i]!.name + ": managed download, progress, reload, verified install and idle handoff")
 
-    update = { enabled: true, deferredInstall: true, channel: "package", platform: "darwin", architecture: "arm64", availableTag: "v9.0.0" }
+    update = { enabled: true, deferredInstall: true, channel: "package", platform: "darwin", architecture: "arm64", availableTag: "v9.0.0", autoDownload: true }
     requests.length = 0
     await downloader.goto(entries[i]!.origin + "/")
     await downloader.getByRole("button", { name: /StillOn v9.0.0 available/ }).click()
     await downloader.waitForURL("**/settings/about")
     assert.equal(requests.length, 0)
-    await downloader.getByRole("button", { name: "Update when idle", exact: true }).click()
+    const toggle = downloader.getByRole("checkbox", { name: /Automatically download updates/ })
+    await toggle.waitFor()
+    assert(await toggle.isChecked())
+    await toggle.uncheck()
+    await eventually(async () => update.autoDownload, value => value === false)
+    await installer.reload()
+    const saved = installer.getByRole("checkbox", { name: /Automatically download updates/ })
+    await saved.waitFor()
+    assert.equal(await saved.isChecked(), false)
+    await installer.getByRole("button", { name: "Prepare", exact: true }).click()
+    await installer.getByRole("button", { name: "Downloading 42%" }).waitFor()
+    assert.deepEqual(requests, [true])
+    update = { ...update, phase: "prepared", busy: false, downloadPercent: undefined }
+    await downloader.reload()
+    const confirm = downloader.getByRole("button", { name: "Update when idle", exact: true })
+    await confirm.waitFor()
+    assert.deepEqual(requests, [true])
+    await confirm.click()
+    await eventually(async () => requests.length, n => n === 2)
     await installer.reload()
     await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
-    assert.deepEqual(requests, [false])
+    assert.deepEqual(requests, [true, false])
     assert.equal(update.targetTag, "v9.0.0")
     update = { ...update, busy: false, phase: "succeeded", availableTag: undefined, runningVersion: "9.0.0" }
     await installer.getByText("Updated to v9.0.0.", { exact: true }).waitFor()
     await installer.getByText(/Version 9\.0\.0$/).first().waitFor()
     assert.equal(await installer.getByRole("button", { name: "Update when idle" }).count(), 0)
-    checks.push(entries[i]!.name + ": single package confirmation persists across reload and shows the live version after restart")
+    checks.push(entries[i]!.name + ": manual download preference and explicit install survive reload and shows the live version after restart")
   }
   if (pages.length > 1) {
     await settings(pages[0]!, 0, "about")

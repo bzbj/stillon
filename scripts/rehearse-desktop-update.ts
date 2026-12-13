@@ -73,10 +73,17 @@ export async function rehearseDesktopUpdate(runtime: string, root: string, env: 
     // Exercise the same durable consent path without opening a browser or
     // touching the signed-in user's service registration.
     let wakes = 0
-    const api = createManagedUpdateApi(runtime, root, async () => { wakes++ })
+    const api = createManagedUpdateApi(runtime, root, async () => { wakes++ }, async () => `v${version}`)
+    const automatic = await api.read(true)
+    if (!automatic.prepareOnly || !automatic.autoDownload) throw new Error("Discovery must only prepare")
+    await worker(deployment, { update: effects })
+    await worker(deployment, { update: effects })
+    if ((await api.read(true)).phase !== "prepared" || (await appStatus(deployment))?.version !== previous.version) {
+      throw new Error("Prepared update must wait for explicit approval")
+    }
     await api.request(`v${version}`, false)
     const queued = await api.read()
-    if (wakes !== 1 || queued.phase !== "queued" || queued.prepareOnly) throw new Error("Expected one durable update request")
+    if (wakes !== 2 || queued.phase !== "queued" || queued.prepareOnly) throw new Error("Expected one durable update request")
     const idle = effects.idle!
     let simulatedBusy = true
     effects.idle = async () => {
@@ -91,15 +98,19 @@ export async function rehearseDesktopUpdate(runtime: string, root: string, env: 
     await assertAppearanceFixture(deployment.dataRoot)
     fail = false
     if (simulatedBusy) throw new Error("Deferred install skipped the idle check")
-    await api.request(`v${version}`)
-    if (Number(wakes) !== 2) throw new Error("Explicit retry did not wake the updater")
+    await api.setAutoDownload!(false)
+    await api.request(`v${version}`, true)
+    await worker(deployment, { update: effects })
+    if ((await api.read()).phase !== "prepared") throw new Error("Manual preparation failed")
+    await api.request(`v${version}`, false)
+    if (Number(wakes) !== 4) throw new Error("Explicit retry did not wake the updater")
     await worker(deployment, { update: effects })
     const success = await json<UpdateState>(path.join(root, "state.json"))
     if (success.phase !== "succeeded" || (await appStatus(deployment))?.version !== version || await readFile(skin, "utf8") !== "user-owned-skin") throw new Error(`Packaged upgrade did not preserve the personal skin (${success.phase}: ${success.error ?? "no transaction error"})`)
     await assertAppearanceFixture(deployment.dataRoot)
     if (downloads !== 2) throw new Error("The prepared candidate was downloaded again instead of reused")
     return { status: "passed", oldVersion: previous.version, fixtureVersion: version, downloads,
-      checks: ["web approval followed by independent worker execution", "deferred install after simulated busy check", "real bundled controller and application", "download/unpack/probe/switch", "failed-version skin quarantined and rollback restored", "prepared package reused", "successful upgrade preserved personal skin", "appearance settings and portable background survived update/rollback"] }
+      checks: ["automatic and manual preparation wait for separate confirmation", "web approval followed by independent worker execution", "deferred install after simulated busy check", "real bundled controller and application", "download/unpack/probe/switch", "failed-version skin quarantined and rollback restored", "prepared package reused", "successful upgrade preserved personal skin", "appearance settings and portable background survived update/rollback"] }
   } finally {
     await pauseManagedServer(deployment).catch(() => {})
     controller.kill(); await controller.exited

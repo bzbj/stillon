@@ -83,8 +83,9 @@ owned services before removing the desktop files. Active agent/terminal work mus
 finish first. User data is preserved on both platforms.
 
 In the browser, open Settings → About and choose **Check for Updates**.
-Confirm **Update when idle**. The worker verifies the
-download and waits for active work to finish. Older installations can use a
+**Automatically download updates** is on by default. Turn it off to choose
+**Prepare** yourself. After verification, both modes wait for you to choose
+**Update when idle** before the worker can restart StillOn. Older installations can use a
 newer installer once to refresh the pinned worker alongside the runtime.
 Package installations never replay source patches.
 

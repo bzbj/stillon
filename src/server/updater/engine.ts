@@ -378,13 +378,14 @@ export async function enqueueUpdate(deployment: UpdateDeployment, target: string
     const stateFile = path.join(deployment.root, "state.json")
     const previous = await exists(stateFile) ? await json<UpdateState>(stateFile) : null
     if (previous && !FINISHED_PHASES.has(previous.phase)) throw new Error("An update or recovery is already pending.")
-    if (requirePrepared && !(previous?.phase === "prepared" && previous.prepareOnly && previous.targetTag === tag)) {
+    const control = await json<UpdateControl>(path.join(deployment.root, "control.json"))
+    if (requirePrepared && !(previous?.phase === "prepared" && previous.prepareOnly &&
+        previous.targetTag === tag && previous.oldRuntime === control.runtime)) {
       throw new Error("Prepare this release before installing it.")
     }
-    const control = await json<UpdateControl>(path.join(deployment.root, "control.json"))
     if (await obsoletePackage(control.runtime, tag)) throw new Error("No update needed. The active version is already this new or newer.")
     const id = randomUUID()
-    const state: UpdateState = { id, targetTag: tag, prepareOnly, oldRuntime: control.runtime,
+    const state: UpdateState = { id, targetTag: tag, prepareOnly, requirePrepared, oldRuntime: control.runtime,
       newRuntime: inside(path.join(deployment.root, "releases"), `${id}/${tag}`), phase: "queued", updatedAt: new Date().toISOString(),
       ...(idleWaitSeconds === undefined ? {} : { idleWaitSeconds }) }
     await handle.writeFile(JSON.stringify(state))

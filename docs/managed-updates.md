@@ -80,9 +80,18 @@ reinstall either of these supervisors.
 ## Upgrade
 
 The WebUI sidebar shows a small link when a compatible update is available.
-Open it or go to Settings → About and choose **Update when idle**. The
-independent updater continues after the browser closes. Return to About to
-check progress or see the outcome locally or through Connect.
+Open it or go to Settings → About. The download preference belongs to the
+computer and is shared between local and Connect sessions.
+
+- **Automatically download updates** is on by default. When the WebUI discovers
+  a compatible release, the worker downloads and verifies the runtime package.
+- Turn it off to download only when you select **Prepare**. Changing the setting
+  affects future downloads and leaves an ongoing preparation intact.
+
+Both modes stop at **Ready to install**. Select **Update when idle** in the
+WebUI to approve that version. Closing the page leaves the approved operation
+with the independent updater. An unconfirmed download stays uninstalled.
+Return to About to check progress or retry after a failure.
 Only owners can manage updates. A managed source checkout retains the separate
 **Download update** and **Update** buttons.
 
@@ -91,11 +100,10 @@ transfer failure. Both use the same runtime verification. The changelog still
 uses GitHub for full history. An older pinned worker needs one installer
 upgrade to gain the second download source.
 
-Confirming submits the equivalent of `update request <tag> --wait-idle 12h`. That command only queues the transaction and wakes the registered
-native updater, which already survives StillOn and agent exit, so the agent must
-not create another scheduled task or background process. The request prepares
-and verifies the candidate itself; `--prepare-only` is an optional separate dry
-run. The native worker polls StillOn's authenticated idle check every five
+Confirmation wakes the registered updater. Package installations require
+WebUI approval. The CLI request examples below apply to managed source
+checkouts only. Do not create another scheduled task or background process.
+The native worker polls StillOn's authenticated idle check every five
 seconds for up to twelve hours. The initiating agent turn counts as active work,
 and active turns are never interrupted: only after all agent turns finish and
 embedded terminals close does the worker request a graceful shutdown. If the old
@@ -282,7 +290,8 @@ upgrade does not add capabilities to an older controller.
 
 ### Use the existing transaction owner
 
-For an enabled managed installation, use `bun bin/stillon update status`,
+For desktop packages use Settings → About. For an enabled managed source
+installation use `bun bin/stillon update status`,
 `bun bin/stillon update request <tag> --prepare-only`, then an explicit
 `bun bin/stillon update request <tag> --wait-idle 12h` when ready,
 `update recover` for recovery, and `update settings-snapshot` for preserved

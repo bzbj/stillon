@@ -116,6 +116,8 @@ test("prepared packages are reused, reprobed and invalidated by configuration ch
   expect(downloads).toBe(2); expect(probes).toBe(2); expect(second.newRuntime).toBe(state.newRuntime)
   deployment.launch.pathEnvironment = "changed"
   const third = { ...state, id: "third", newRuntime: path.join(root, "releases", "third", "v1.0.1") }
+  await expect(preparePackage(deployment, { ...third, requirePrepared: true, prepareOnly: false }, effects)).rejects.toThrow("Prepare it again")
+  expect(downloads).toBe(2)
   await preparePackage(deployment, third, effects)
   expect(downloads).toBe(4); expect(probes).toBe(3)
   expect((await json<{ runtime: string }>(path.join(root, "prepared-package.json"))).runtime).toBe(third.newRuntime)

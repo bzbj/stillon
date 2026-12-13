@@ -16,6 +16,7 @@ test("invited workspace capabilities follow actual resource ownership and never 
   for (const command of [
     null, { type: 1 }, { type: "settings.writeAppSettingsPatch", patch: null },
     { type: "settings.readManagedUpdateStatus" },
+    { type: "settings.setUpdateAutoDownload", enabled: true },
     { type: "settings.requestManagedUpdate", targetTag: "v1.0.0", prepareOnly: true },
     { type: "settings.requestManagedUpdate", targetTag: "v1.0.0", prepareOnly: false },
     { type: "project.create", localPath: "/example/new", title: "New" },

@@ -23,6 +23,7 @@ export interface UpdateState {
   phase: UpdatePhase
   targetTag: string
   prepareOnly: boolean
+  requirePrepared?: boolean
   oldRuntime: string
   newRuntime: string
   updatedAt: string

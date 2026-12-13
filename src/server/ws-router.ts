@@ -1346,6 +1346,12 @@ export function createWsRouter({
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
           return
         }
+        case "settings.setUpdateAutoDownload": {
+          if (!managedUpdate?.setAutoDownload || typeof command.enabled !== "boolean") throw new Error("Invalid update preference.")
+          const result = await managedUpdate.setAutoDownload(command.enabled)
+          send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
+          return
+        }
         case "settings.readManagedUpdateStatus": {
           const result = managedUpdate ? await managedUpdate.read(command.discover === true) : { enabled: false }
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })

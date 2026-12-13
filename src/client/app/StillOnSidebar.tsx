@@ -455,7 +455,8 @@ function StillOnSidebarImpl({
       if (document.hidden) return
       try {
         const status = await socket.command<ManagedUpdateStatus>({ type: "settings.readManagedUpdateStatus", discover: true })
-        if (active) setAvailableTag(status.busy ? undefined : status.availableTag)
+        if (active) setAvailableTag(status.prepareOnly && (status.busy || status.phase === "prepared")
+          ? status.targetTag : status.busy ? undefined : status.availableTag)
       } catch { /* Offline work stays available. */ }
     }
     void check()
