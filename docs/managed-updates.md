@@ -79,16 +79,20 @@ reinstall either of these supervisors.
 
 ## Upgrade
 
-Settings → About offers **Download update** on a managed computer whose pinned
-controller supports deferred installation. The same button shows preparation
-progress, then enables **Update** once the chosen release has been verified.
-Package controllers that report downloaded bytes show a percentage. Reloading
-About reads the independent worker’s state again. Owners can download and install
-from either the local UI or Connect, and switch between them at any step.
-Shared workspace guests cannot manage updates. Custom installations
-and older controllers retain the copyable upgrade instructions.
+For installed desktop packages, choose **Check for updates** from the Mac
+menu bar or Windows notification area, then **Update when idle**. The menu
+also checks at most once a day automatically. **Later** dismisses the offer
+without scheduling installation. Open Settings → About for the same one-step
+approval, download progress, and the latest outcome locally or through Connect.
+Only owners can manage updates. A managed source checkout retains the separate
+**Download update** and **Update** buttons.
 
-**Update** submits the equivalent of `update request <tag> --wait-idle 12h`. That command only queues the transaction and wakes the registered
+The menu and new package worker try stillon.cc first and GitHub Releases on
+transfer failure. Both use the same runtime verification. The changelog still
+uses GitHub for full history. An older pinned worker needs one installer
+upgrade to gain the second download source.
+
+Confirming submits the equivalent of `update request <tag> --wait-idle 12h`. That command only queues the transaction and wakes the registered
 native updater, which already survives StillOn and agent exit, so the agent must
 not create another scheduled task or background process. The request prepares
 and verifies the candidate itself; `--prepare-only` is an optional separate dry

@@ -54,7 +54,7 @@ export function menuActions(api: ManagedUpdateApi, version: string, send: (line:
         return
       }
       if (command !== "check" && command !== "auto") return
-      const saved = await json<{ checked?: number; notified?: string }>(file).catch(() => ({} as { checked?: number; notified?: string }))
+      const saved: { checked?: number; notified?: string } = await json<typeof saved>(file).catch(() => ({}))
       const now = Date.now()
       if (command === "auto" && saved.checked && now >= saved.checked && now - saved.checked < DAY) return
       if (command === "check") send("status Checking for updates...")
@@ -96,8 +96,10 @@ export function startDesktopMenu(runtime: string, api: ManagedUpdateApi, version
     terminate = () => child.kill()
     const send = (line: string) => {
       if (stopped || child.exitCode !== null) return
-      child.stdin.write(line + "\n")
-      void child.stdin.flush()
+      try {
+        child.stdin.write(line + "\n")
+        void Promise.resolve(child.stdin.flush()).catch(() => {})
+      } catch { /* Menu closed during an update check. */ }
     }
     const handle = menuActions(api, version, send, path.join(root, "menu-check.json"))
     let previous = ""
@@ -133,7 +135,12 @@ export function startDesktopMenu(runtime: string, api: ManagedUpdateApi, version
       }
     } finally { stopped = true; clearTimeout(timer) }
   }
-  function launch() { void start().catch(() => console.warn("StillOn menu unavailable")) }
+  function launch() {
+    void start().catch(() => {
+      console.warn("StillOn menu unavailable")
+      if (!stopped) timer = setTimeout(launch, 60000)
+    })
+  }
   timer = setTimeout(launch, 1500)
   return () => { stopped = true; clearTimeout(timer); terminate?.() }
 }

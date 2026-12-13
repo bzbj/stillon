@@ -50,3 +50,14 @@ test("bounded package downloads try the same version on both hosts", async () =>
   })
   expect(urls).toEqual(["https://stillon.cc/downloads/v1.2.3/stillon-release.json", url])
 })
+
+test.if(process.platform === "win32")("the Windows tray compiles with the system compiler", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "stillon-tray-"))
+  try {
+    const compiler = path.join(process.env.WINDIR ?? "C:/Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
+    const result = Bun.spawn([compiler, "/nologo", "/target:winexe", "/platform:anycpu", "/win32icon:packaging/windows/StillOn.ico",
+      "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", `/out:${path.join(root, "StillOnMenu.exe")}`, "packaging/windows/Menu.cs"],
+      { stdout: "inherit", stderr: "inherit" })
+    expect(await result.exited).toBe(0)
+  } finally { await rm(root, { recursive: true, force: true }) }
+}, 30000)
