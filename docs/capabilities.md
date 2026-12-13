@@ -7,8 +7,7 @@ Availability depends on the caller's grant and the selected workspace.
 ## Choose an entry
 
 For a revision of a report, use the same source chat and destination with the
-built-in tools. An HTTP client saves its task ID. A Connect MCP client saves
-the target conversation ID. A person can open the linked conversation and
+built-in tools. An HTTP client saves its task ID. A person can open the linked conversation and
 continue there. A conversation can contain multiple turns with different
 task results.
 
@@ -16,18 +15,18 @@ The table describes direct operations available to an authorized caller.
 “Via agent” requires an eligible agent turn in the browser. A dash means
 the entry has no dedicated operation. Browser columns assume owner access.
 
-| Operation | WebUI, local or Connect | Built-in tools | Agent HTTP v1, local or Connect | Connect MCP |
-| --- | --- | --- | --- | --- |
-| Discover workspaces | Local workspace list or Connect computer and share selection | list_workspaces, local by default or connected | GET /workspaces on the granted computer | list_workspaces for account access, get_workspace_binding for a workspace |
-| Start work | Send in a new chat, delegate via agent | submit_task, newConversation for independent work | POST /tasks starts fresh by default | create_conversation then send_message |
-| Continue work | Open the target chat or ask the source agent | Automatic, continueTaskId or conversationId | POST /tasks with continueTaskId or authorized conversationId | send_message with chat ID |
-| Recover delegated threads | Source chat header with links and turn counts | list_delegations for this source chat | GET /tasks for the current grant and workspace | — |
-| List active conversations and read messages | Sidebar and chat | list_conversations and read_messages | GET /conversations and /messages | list_conversations and read_messages |
-| Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} | Conversation messages only |
-| Stop work | Cancel in the target chat | cancel_run | POST /control with runId | — |
-| Answer a question | Respond in the target chat | answer_question | POST /control with messageId and values | answer_question for supported conversation questions |
-| List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access | — |
-| Manage schedules | Workspace schedules | list_schedules, set_schedule and delete_schedule when authorized | — | — |
+| Operation | WebUI, local or Connect | Built-in tools | Agent HTTP v1, local or Connect |
+| --- | --- | --- | --- |
+| Discover workspaces | Local workspace list or Connect computer and share selection | list_workspaces, local by default or connected | GET /workspaces on the granted computer |
+| Start work | Send in a new chat, delegate via agent | submit_task, newConversation for independent work | POST /tasks starts fresh by default |
+| Continue work | Open the target chat or ask the source agent | Automatic, continueTaskId or conversationId | POST /tasks with continueTaskId or authorized conversationId |
+| Recover delegated threads | Source chat header with links and turn counts | list_delegations for this source chat | GET /tasks for the current grant and workspace |
+| List active conversations and read messages | Sidebar and chat | list_conversations and read_messages | GET /conversations and /messages |
+| Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} |
+| Stop work | Cancel in the target chat | cancel_run | POST /control with runId |
+| Answer a question | Respond in the target chat | answer_question | POST /control with messageId and values |
+| List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access |
+| Manage schedules | Workspace schedules | list_schedules, set_schedule and delete_schedule when authorized | — |
 
 ## Identity and access
 
@@ -48,12 +47,6 @@ the entry has no dedicated operation. Browser columns assume owner access.
   cannot select an arbitrary chat. Direct history and control require explicit
   conversation access. A browser login alone cannot authorize
   an external task request.
-- **Connect MCP (experimental).** Inspect tools/list for the current authorization. Account
-  access can discover owned computers and accepted shares. Supply hostId and
-  workspaceId when selecting an account target. A workspace binding fixes the
-  target. Reading and writing use separate scopes.
-  Answering a conversation question does not grant general approval powers.
-  Internal adapter routes are outside the public HTTP contract.
 
 ## What should stay consistent
 
@@ -62,7 +55,7 @@ the entry has no dedicated operation. Browser columns assume owner access.
    same source chat and destination. Independent topics need an explicit new
    thread. Select prior work by its full task ID or an authorized conversation ID.
 2. Give each submission a distinct request ID. Retry identical submissions with
-   the same ID. Connect MCP writes use new_operation_id. Keep task IDs, chat
+   the same ID. Keep task IDs, chat
    IDs, request IDs and file references distinct.
 3. When continuation is busy, wait. When access is lost or a chat is archived,
    report the problem. Never silently fork a replacement or change computers.
@@ -109,5 +102,5 @@ a wider rollout. Use a regular browser if an embedded browser limits downloads.
   [HTTP entry checks](../src/server/server.ts), [workspace scope](../src/server/workspace-access.ts)
   and [browser commands](../src/server/ws-router.ts).
 - [Turn permissions](../src/server/agent.ts) and [schedule bridge](../src/server/schedule-tools.ts).
-  Check Connect MCP tools/list separately for each grant. Run the paired
+  Run the paired
   gateway tests when changing remote behavior.

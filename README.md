@@ -31,7 +31,7 @@ Your workspaces, credentials, processes, and chat history stay on your computer.
 
 > Leave your computer. Agent Still On.
 
-[Read the StillOn User Guide](docs/user-guide/en/index.md) for installation, remote access, MCP, and messaging apps.
+[Read the StillOn User Guide](docs/user-guide/en/index.md) for installation, remote access, and messaging apps.
 
 ## Release status
 

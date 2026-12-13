@@ -6,7 +6,7 @@ with the same path. No extra listener is required. A local caller never needs
 a Connect account. Model providers may need network access.
 
 See the [capability matrix](capabilities.md) to choose between the built-in
-tools, HTTP task API and Connect MCP conversation tools.
+tools and the HTTP task API.
 
 ## Built-in workspace delegation
 
@@ -173,9 +173,6 @@ on the granted host. Transcripts can contain sensitive messages and tool output.
 - For managed HTTP clients select conversation access when granting Agent
   access. Older grants keep their previous permissions. File access remains
   independent. Revoke the grant to stop all subsequent use.
-- Experimental Connect MCP grants support workspace:read for discovery
-  and conversation:write for sending and answering. Run cancellation
-  and file downloads are unavailable through this entry.
 
 | Built-in tool | HTTP operation | Required input |
 | --- | --- | --- |
