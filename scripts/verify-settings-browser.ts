@@ -93,7 +93,8 @@ try {
     context.setDefaultTimeout(45_000)
     if (entry.cookie) await context.addCookies(entry.cookie.split("; ").map(c => { const i = c.indexOf("="); return { name: c.slice(0, i), value: c.slice(i + 1), url: entry.origin } }))
     await context.route("https://api.github.com/repos/bzbj/stillon/releases", route => route.fulfill({ json: [
-      { id: 2, name: "Latest fixture release", tag_name: "v9.0.0", html_url: "https://github.com/bzbj/stillon/releases/tag/v9.0.0", published_at: "2026-01-02T00:00:00Z", body: "Latest fixture notes", prerelease: false, draft: false },
+      { id: 2, name: "Latest fixture release", tag_name: "v9.0.0", html_url: "https://github.com/bzbj/stillon/releases/tag/v9.0.0", published_at: "2026-01-02T00:00:00Z", body: "Latest fixture notes",
+        assets: [{ name: "stillon-release.json" }, { name: "stillon-v9.0.0-darwin-arm64.tar.gz" }], prerelease: false, draft: false },
       { id: 1, name: "Older fixture release", tag_name: "v0.1.0", html_url: "https://github.com/bzbj/stillon/releases/tag/v0.1.0", published_at: "2026-01-01T00:00:00Z", body: "Older fixture notes", prerelease: false, draft: false },
     ] }))
     const page = await context.newPage()
@@ -264,6 +265,16 @@ try {
     await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
     assert.deepEqual(requests, [true, false])
     checks.push(entries[i]!.name + ": managed download, progress, reload, verified install and idle handoff")
+
+    update = { enabled: true, deferredInstall: true, channel: "package", platform: "darwin", architecture: "arm64" }
+    requests.length = 0
+    await downloader.reload()
+    await downloader.getByRole("button", { name: "Update when idle", exact: true }).click()
+    await installer.reload()
+    await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
+    assert.deepEqual(requests, [false])
+    assert.equal(update.targetTag, "v9.0.0")
+    checks.push(entries[i]!.name + ": single package confirmation persists across reload")
   }
   if (pages.length > 1) {
     await settings(pages[0]!, 0, "about")

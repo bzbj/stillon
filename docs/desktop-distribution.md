@@ -82,9 +82,12 @@ background service. Windows Settings -> Apps -> StillOn -> Uninstall stops the
 owned services before removing the desktop files. Active agent/terminal work must
 finish first. User data is preserved on both platforms.
 
-In Settings -> Changelog, Prepare only downloads and verifies the package without
-switching. Upgrade reuses a still-valid prepared package and checks the current
-runtime/configuration again. Package installations never replay source patches.
+Choose **Check for updates** from the StillOn menu bar or tray icon. Confirm
+**Update when idle** there or in Settings → About. The worker verifies the
+download and waits for active work to finish. Older installations can use a
+newer installer once to refresh the pinned worker alongside the runtime.
+Package installations never replay source patches.
+
 A recorded, healthy managed source installation can migrate once: open the app
 and confirm **Migrate to installer version**. Finish agent tasks and close embedded
 terminals first. Chats, appearance assets, provider/Connect data and service

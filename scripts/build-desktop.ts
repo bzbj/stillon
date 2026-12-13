@@ -1,3 +1,4 @@
+import { windowsMenuCommand } from "./windows-menu"
 import { chmod, copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import pkg from "../package.json"
@@ -169,9 +170,7 @@ async function main() {
     await run(["/usr/bin/codesign", "--verify", "--strict", app])
   }
   if (target.platform === "win32") {
-    const compiler = path.join(process.env.WINDIR ?? "C:/Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
-    await run([compiler, "/nologo", "/target:winexe", "/platform:anycpu", "/win32icon:packaging/windows/StillOn.ico",
-      "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", `/out:${path.join(runtime, "runtime/StillOnMenu.exe")}`, "packaging/windows/Menu.cs"])
+    await run(windowsMenuCommand(path.join(runtime, "runtime/StillOnMenu.exe")))
   }
   if (target.platform === "darwin" && macosSignIdentity) {
     await run(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--entitlements", "packaging/macos/entitlements.plist", "--sign", macosSignIdentity,
