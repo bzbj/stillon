@@ -1,7 +1,7 @@
 # StillOn capabilities and permissions
 
-0.8.4 development baseline. Conversation access, execution control, HTTP
-recovery and MCP file tools require the corresponding endpoint updates.
+0.8.4. Conversation access, execution control, HTTP
+recovery require the corresponding endpoint updates.
 Availability depends on the caller's grant and the selected workspace.
 
 ## Choose an entry
@@ -24,9 +24,9 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | Recover delegated threads | Source chat header with links and turn counts | list_delegations for this source chat | GET /tasks for the current grant and workspace | — |
 | List active conversations and read messages | Sidebar and chat | list_conversations and read_messages | GET /conversations and /messages | list_conversations and read_messages |
 | Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} | Conversation messages only |
-| Stop work | Cancel in the target chat | cancel_run | POST /control with runId | cancel_run with conversation:cancel |
+| Stop work | Cancel in the target chat | cancel_run | POST /control with runId | — |
 | Answer a question | Respond in the target chat | answer_question | POST /control with messageId and values | answer_question for supported conversation questions |
-| List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access | list_files and download_file with files:read |
+| List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access | — |
 | Manage schedules | Workspace schedules | list_schedules, set_schedule and delete_schedule when authorized | — | — |
 
 ## Identity and access
@@ -48,10 +48,10 @@ the entry has no dedicated operation. Browser columns assume owner access.
   cannot select an arbitrary chat. Direct history and control require explicit
   conversation access. A browser login alone cannot authorize
   an external task request.
-- **Connect MCP.** Inspect tools/list for the current authorization. Account
+- **Connect MCP (experimental).** Inspect tools/list for the current authorization. Account
   access can discover owned computers and accepted shares. Supply hostId and
   workspaceId when selecting an account target. A workspace binding fixes the
-  target. Reading, writing and file downloads use separate scopes.
+  target. Reading and writing use separate scopes.
   Answering a conversation question does not grant general approval powers.
   Internal adapter routes are outside the public HTTP contract.
 
@@ -87,6 +87,19 @@ Control requests must identify the exact active run or structured question.
 Check duplicate and conflicting operation IDs, stale cancellation, guest scope
 and denial after revocation. Reassemble a multi-part file and compare it
 byte for byte. See [conversation access](agent-api.md#conversation-access).
+
+## Open the WebUI from Feishu
+
+Create an internal enterprise app in the [Feishu developer console](https://open.feishu.cn/app).
+Add the web app capability and select an online page. Set the desktop and mobile
+home pages to your Connect HTTPS URL, such as `https://connect.stillon.cc/`.
+Choose in-client opening where available. Publish to yourself first, following
+your organization's review process. Open the app in Workbench and sign in to
+StillOn. Each person retains their own workspace permissions.
+
+This shortcut uses the existing WebUI. It needs no bot, event subscription or
+API key. Check sign-in, live replies and file downloads in each client before
+a wider rollout. Use a regular browser if an embedded browser limits downloads.
 
 ## Evidence for maintainers
 
