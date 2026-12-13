@@ -22,6 +22,7 @@ import path from "node:path"
 import { realpath, stat } from "node:fs/promises"
 import { APP_VERSION, getRuntimeProfile, LOG_PREFIX } from "../shared/branding"
 import { createManagedAppControl } from "./updater/app-control"
+import { startDesktopMenu } from "./distribution/menu"
 import { createManagedUpdateApi, type ManagedUpdateApi } from "./updater/api"
 import { parseLocalFileContentUrl } from "../shared/local-file-urls"
 import type { ChatAttachment } from "../shared/types"
@@ -331,6 +332,8 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const disposeStatisticsSettings = appSettings.onChange(() => store.syncStatisticsSettings())
   const localHtmlPreviews = createLocalHtmlPreviewManager()
   const previewFiles = new PreviewFiles(id => store.getProject(id)?.localPath)
+  const runtime = path.resolve(import.meta.dir, "..", "..")
+  const updateApi = options.managedUpdate ?? createManagedUpdateApi(runtime)
   const delegation = new DelegationTools(agent, store, workspaceEvents, previewFiles, remoteOperations, () => actualPort,
     (payload,valid) => {
       if (!connector) throw new Error("Connect unavailable")
@@ -396,7 +399,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     sourceUpgradePrompt,
     schedules,
     remoteOperations,
-    managedUpdate: options.managedUpdate ?? createManagedUpdateApi(path.resolve(import.meta.dir, "..", "..")),
+    managedUpdate: updateApi,
     llmProvider: {
       read: readLlmProviderSnapshot,
       write: writeLlmProviderSnapshot,
@@ -895,6 +898,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   // Binding the server is the startup critical path. Provider history is
   // discovered incrementally afterwards, while saved sidebar projects are
   // already available to the first connected client.
+  const stopMenu = managedUpdate.instance ? startDesktopMenu(runtime, updateApi, APP_VERSION, actualPort, () => managedUpdate.paused) : undefined
   schedules?.start()
   const backgroundDiscoveryTimer = setTimeout(() => {
     void refreshDiscovery()
@@ -929,6 +933,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       // Stop every run and wait for its processes, so none outlives the service.
       await agent.shutdown()
       await scheduleBridge?.close()
+      stopMenu?.()
       schedules?.close()
       router.dispose()
       remoteOperations.close()

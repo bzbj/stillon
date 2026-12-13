@@ -111,3 +111,25 @@ a wider rollout. Use a regular browser if an embedded browser limits downloads.
 - [Turn permissions](../src/server/agent.ts) and [schedule bridge](../src/server/schedule-tools.ts).
   Run the paired
   gateway tests when changing remote behavior.
+
+## Desktop updates (next installer)
+
+The local desktop menu belongs to the signed-in OS user. It opens loopback
+and can offer a stable version for this machine. It uses private child pipes
+and accepts only the version offered. A daily check may contact stillon.cc
+and GitHub. Choosing Later creates no install request. Manual checks bypass
+the daily interval. Closing the browser does not stop the updater. The menu
+follows the service across restarts and does not control service lifetime.
+
+Settings uses the existing host-authorized update commands locally and over
+Connect. Workspace guests have no update access. One approval for an installed
+package queues download, verification and a bounded wait for idle. Source
+installs retain the prepare step. An obsolete package request cannot replace
+the last recorded result. Network errors can be retried. Check Settings for
+failure details and the active version after restart.
+
+The runtime carries the menu. The installer also refreshes the pinned worker
+and launcher. For older installations including 0.8.4, use the newer installer
+once to get mirror support in the worker. A runtime-only update can add the
+menu while leaving an older worker dependent on GitHub. Only use trusted
+downloads. The preview installers lack publisher signatures and notarization.

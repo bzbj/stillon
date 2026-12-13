@@ -154,6 +154,9 @@ async function main() {
   const controller = await Bun.build({ entrypoints: [path.join(repository, "src/server/updater/entry.ts")], target: "bun", packages: "bundle", naming: "controller.js", outdir: path.join(runtime, "runtime") })
   if (!controller.success) throw new AggregateError(controller.logs, "Could not bundle the updater")
   if (target.platform === "darwin") {
+    const menu = path.join(runtime, "runtime/StillOnMenu")
+    await run(["/usr/bin/clang", "-fobjc-arc", "-framework", "Cocoa", "-mmacosx-version-min=13.0", "packaging/macos/menu.m", "-o", menu])
+    if (macosSignIdentity) await run(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--sign", macosSignIdentity, menu])
     const app = path.join(runtime, "macos/StillOn Agent.app")
     const contents = path.join(app, "Contents")
     await mkdir(path.join(contents, "MacOS"), { recursive: true })
@@ -164,6 +167,11 @@ async function main() {
     await writeFile(path.join(contents, "Info.plist"), (await readFile("packaging/macos/agent-helper-Info.plist", "utf8")).replaceAll("__VERSION__", pkg.version.split(".").slice(0, 3).join(".")))
     await run(["/usr/bin/codesign", "--force", ...(macosSignIdentity ? ["--options", "runtime", "--timestamp"] : []), "--identifier", "com.bzbj.stillon.agent", "--sign", macosSignIdentity ?? "-", app])
     await run(["/usr/bin/codesign", "--verify", "--strict", app])
+  }
+  if (target.platform === "win32") {
+    const compiler = path.join(process.env.WINDIR ?? "C:/Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
+    await run([compiler, "/nologo", "/target:winexe", "/platform:anycpu", "/win32icon:packaging/windows/StillOn.ico",
+      "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", `/out:${path.join(runtime, "runtime/StillOnMenu.exe")}`, "packaging/windows/Menu.cs"])
   }
   if (target.platform === "darwin" && macosSignIdentity) {
     await run(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--entitlements", "packaging/macos/entitlements.plist", "--sign", macosSignIdentity,

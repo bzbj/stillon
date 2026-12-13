@@ -367,3 +367,25 @@ describe("durable update and recovery", () => {
     expect(Object.keys(await manifest(root, true))).toEqual(["public/dist/custom.png"])
   })
 })
+
+test("obsolete package requests cannot replace a successful result, including legacy writers", async () => {
+  const root = await temp()
+  const config = deployment(root)
+  const runtime = config.launch.workingDirectory
+  await mkdir(runtime)
+  await atomicJson(path.join(root, "control.json"), { runtime })
+  await atomicJson(path.join(runtime, (await import("../distribution/bundle")).BUNDLE_FILE), {})
+  await atomicJson(path.join(runtime, "package.json"), { version: "0.8.4" })
+  const state = { phase: "succeeded", targetTag: "v0.8.4", id: "previous" }
+  await atomicJson(path.join(root, "state.json"), state)
+  for (let i = 0; i < 100; i++) {
+    await expect(enqueueUpdate(config, i % 2 ? "v0.7.9" : "0.8.4")).rejects.toThrow("No update needed")
+  }
+  await enqueueUpdate(config, "0.8.5")
+  await atomicJson(path.join(runtime, "package.json"), { version: "0.8.5" })
+  await claimRequest(config)
+  expect(await json<typeof state>(path.join(root, "state.json"))).toEqual(state)
+  for (const file of ["request.json", "transactions"]) {
+    await expect(readFile(path.join(root, file))).rejects.toMatchObject({ code: "ENOENT" })
+  }
+})

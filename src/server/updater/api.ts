@@ -58,7 +58,7 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot()): Ma
       const deployment = await configuredDeployment()
       if (!deployment) throw new Error("This running instance is not managed by the independent updater.")
       if (!await supportsIdleWait(deployment.controller)) throw new Error("This controller does not support deferred installation.")
-      await enqueueUpdate(deployment, targetTag, prepareOnly, prepareOnly ? undefined : MAX_IDLE_WAIT_SECONDS, !prepareOnly)
+      await enqueueUpdate(deployment, targetTag, prepareOnly, prepareOnly ? undefined : MAX_IDLE_WAIT_SECONDS, !prepareOnly && !await exists(path.join(runtime, BUNDLE_FILE)))
       await wakeUpdateWorker(deployment)
       return { enabled: true, deferredInstall: true, channel: await exists(path.join(runtime, BUNDLE_FILE)) ? "package" : "source", platform: deployment.platform, architecture: deployment.architecture,
         phase: "queued", targetTag, prepareOnly, busy: true }

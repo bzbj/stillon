@@ -7,6 +7,7 @@ import { newerRelease, releaseTag, type UpdateDeployment, type UpdateState } fro
 import { MAX_ARCHIVE_BYTES, RELEASE_FILE, selectArtifact, sha256, unpackBundle, verifyBundle } from "./bundle"
 import { prepareRuntimeTransport } from "../connect/transport"
 
+export const MIRROR = "https://stillon.cc/downloads"
 const RELEASE_BASE = "https://github.com/bzbj/stillon/releases/download"
 
 export async function download(url: string, limit: number, network?: NodeJS.ProcessEnv, progress?: (bytes: number) => Promise<void>): Promise<Uint8Array> {
@@ -30,6 +31,17 @@ export async function download(url: string, limit: number, network?: NodeJS.Proc
   return new Uint8Array(Buffer.concat(chunks, total))
 }
 
+export async function mirroredDownload(url: string, limit: number, network?: NodeJS.ProcessEnv,
+  progress?: (bytes: number) => Promise<void>, get = download) {
+  if (!url.startsWith(RELEASE_BASE + "/")) throw new Error("Unexpected release source")
+  try {
+    return await get(MIRROR + url.slice(RELEASE_BASE.length), limit, network, progress)
+  } catch {
+    // Both transfers use the same limits. Manifest and digest checks run outside the retry.
+    return get(url, limit, network, progress)
+  }
+}
+
 export interface PreparedPackage {
   schema: 1
   targetTag: string
@@ -40,7 +52,7 @@ export interface PreparedPackage {
   buildId: string
 }
 
-export async function preparePackage(deployment: UpdateDeployment, state: UpdateState, effects = { download, probe: probeRuntime }) {
+export async function preparePackage(deployment: UpdateDeployment, state: UpdateState, effects = { download: mirroredDownload, probe: probeRuntime }) {
   const expected = { platform: deployment.platform, architecture: deployment.architecture }
   const previous = await verifyBundle(state.oldRuntime, expected)
   if (!newerRelease(state.targetTag, previous.version)) throw new Error("The requested release must be newer than the active version.")

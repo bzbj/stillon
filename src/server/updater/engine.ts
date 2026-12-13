@@ -354,6 +354,11 @@ export async function probeRuntime(deployment: UpdateDeployment, runtime: string
   }
 }
 
+async function obsoletePackage(runtime: string, tag: string) {
+  if (!await exists(path.join(runtime, BUNDLE_FILE))) return false
+  return !newerRelease(tag, (await json<{ version: string }>(path.join(runtime, "package.json"))).version)
+}
+
 export async function enqueueUpdate(deployment: UpdateDeployment, target: string, prepareOnly = false, idleWaitSeconds?: number, requirePrepared = false) {
   if (await desktopTransitionPending(deployment.root)) throw new Error("Wait for the desktop migration or recovery to finish.")
   const tag = releaseTag(target)
@@ -377,6 +382,7 @@ export async function enqueueUpdate(deployment: UpdateDeployment, target: string
       throw new Error("Prepare this release before installing it.")
     }
     const control = await json<UpdateControl>(path.join(deployment.root, "control.json"))
+    if (await obsoletePackage(control.runtime, tag)) throw new Error("No update needed. The active version is already this new or newer.")
     const id = randomUUID()
     const state: UpdateState = { id, targetTag: tag, prepareOnly, oldRuntime: control.runtime,
       newRuntime: inside(path.join(deployment.root, "releases"), `${id}/${tag}`), phase: "queued", updatedAt: new Date().toISOString(),
@@ -405,6 +411,12 @@ export async function claimRequest(deployment: UpdateDeployment) {
     const previous = await json<UpdateState>(file)
     if (previous.id === candidate.id) { await unlink(request); return }
     if (!FINISHED_PHASES.has(previous.phase)) return
+  }
+  // Legacy writers and a runtime switch after enqueue can both leave stale requests.
+  const active = await json<UpdateControl>(path.join(deployment.root, "control.json"))
+  if (active.runtime !== candidate.oldRuntime || await obsoletePackage(active.runtime, candidate.targetTag)) {
+    await unlink(request)
+    return
   }
   await atomicJson(file, candidate)
   await unlink(request)

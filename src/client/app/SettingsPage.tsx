@@ -252,7 +252,15 @@ export async function loadChangelog(options?: { force?: boolean; fetchImpl?: Fet
     return cached
   }
 
-  const releases = await fetchGithubReleases(options?.fetchImpl)
+  const releases = await fetchGithubReleases(options?.fetchImpl).catch(async error => {
+    const response = await (options?.fetchImpl ?? fetch)("https://stillon.cc/downloads/latest.json")
+    if (!response.ok) throw error
+    const index = await response.json()
+    if (index.draft !== false || index.prerelease !== false || !/^v\d+\.\d+\.\d+(?:\.\d+)?$/.test(index.tag_name)
+      || !Array.isArray(index.assets)) throw error
+    return [{ id: 0, name: null, tag_name: index.tag_name, html_url: "https://github.com/bzbj/stillon/releases/tag/" + index.tag_name,
+      published_at: null, body: null, draft: false, prerelease: false, assets: index.assets }]
+  })
   setCachedChangelog(releases)
   return releases
 }
@@ -388,7 +396,7 @@ function SourceUpgradePrompt({ release }: { release: GithubRelease }) {
 function AboutUpdate({ socket, releases, release, currentVersion }: {
   socket: StillOnState["socket"]
   releases: GithubRelease[]
-  release: GithubRelease
+  release: GithubRelease | null
   currentVersion: string
 }) {
   const [status, setStatus] = useState<ManagedUpdateStatus>()
@@ -420,26 +428,37 @@ function AboutUpdate({ socket, releases, release, currentVersion }: {
   }, [socket, pending, refresh])
   if (readError) return <p role="status">Reconnecting to the updater…</p>
   if (!status) return <p role="status">Checking update status…</p>
-  if (!status.enabled || !status.deferredInstall) return <SourceUpgradePrompt release={release} />
+  if (!status.enabled || !status.deferredInstall) {
+    if (status.channel === "package") return <a href="https://stillon.cc/" target="_blank" rel="noreferrer">Get the latest desktop installer</a>
+    return release ? <SourceUpgradePrompt release={release} /> : null
+  }
   const candidate = status.channel === "package"
     ? getAvailablePackageRelease(releases, currentVersion, status.platform!, status.architecture!)
     : release
-  if (!candidate && !status.busy) return null
+  if (!candidate && !status.busy) {
+    if (status.channel !== "package") return null
+    if (status.phase === "succeeded") return <p role="status">Updated to {status.targetTag}.</p>
+    if (status.phase === "failed" || status.phase === "rolled-back") {
+      return <p role="alert">Update to {status.targetTag} did not complete. Running {currentVersion}. {status.message}</p>
+    }
+    return null
+  }
   const tag = status.busy ? status.targetTag : candidate?.tag_name
+  const singleStep = status.channel === "package"
   const prepared = status.phase === "prepared" && status.prepareOnly && status.targetTag === tag
   const busy = pending || !!status.busy
   const percent = status.downloadPercent
   const label = pending ? "Submitting…" : status.busy
-    ? status.phase === "waiting-for-idle" ? "Waiting for idle…" : status.prepareOnly
+    ? status.phase === "waiting-for-idle" ? "Waiting for idle…" : status.phase === "preparing"
       ? percent === undefined ? "Preparing…" : percent === 100 ? "Verifying…" : `Downloading ${percent}%`
       : "Updating…"
-    : prepared ? "Update" : "Download update"
+    : status.channel === "package" ? "Update when idle" : prepared ? "Update" : "Download update"
   async function submit() {
     if (busy || !tag) return
     setPending(true)
     setError("")
     try {
-      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.requestManagedUpdate", targetTag: tag, prepareOnly: !prepared }))
+      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.requestManagedUpdate", targetTag: tag, prepareOnly: !singleStep && !prepared }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not submit update.")
     } finally {
@@ -603,7 +622,7 @@ export function ChangelogSection({
         </div>
       ) : null}
 
-      {availableSourceRelease && socket ? <AboutUpdate socket={socket} releases={releases} release={availableSourceRelease} currentVersion={currentVersion} /> : availableSourceRelease ? <SourceUpgradePrompt key={availableSourceRelease.id} release={availableSourceRelease} /> : null}
+      {socket ? <AboutUpdate socket={socket} releases={releases} release={availableSourceRelease} currentVersion={currentVersion} /> : availableSourceRelease ? <SourceUpgradePrompt key={availableSourceRelease.id} release={availableSourceRelease} /> : null}
 
       {status === "success" && releases.length > 0 ? (
         <>{renderRelease(releases[0], 0)}{releases.length > 1 && <details><summary className="cursor-pointer py-4 text-sm">Previous releases</summary><div className="space-y-4">{releases.slice(1).map((release, index) => renderRelease(release, index + 1))}</div></details>}</>
