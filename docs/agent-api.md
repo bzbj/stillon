@@ -173,10 +173,9 @@ on the granted host. Transcripts can contain sensitive messages and tool output.
 - For managed HTTP clients select conversation access when granting Agent
   access. Older grants keep their previous permissions. File access remains
   independent. Revoke the grant to stop all subsequent use.
-- Connect MCP uses workspace:read for discovery within a workspace,
-  conversation:write for sending and answering, conversation:cancel for
-  cancellation and files:read for transfers. Request the specific scopes
-  needed. Existing authorizations do not gain new scopes automatically.
+- Experimental Connect MCP grants support workspace:read for discovery
+  and conversation:write for sending and answering. Run cancellation
+  and file downloads are unavailable through this entry.
 
 | Built-in tool | HTTP operation | Required input |
 | --- | --- | --- |
@@ -195,18 +194,8 @@ Use one selector per submission. Omitting a selector preserves each entry's
 existing behavior. A direct continuation uses the existing provider and returns
 a new task ID. Wait if the conversation is busy. Never fork on failure.
 
-For each control call use new_operation_id in the built-in or MCP tools.
+For each control call use new_operation_id in the built-in tools.
 An HTTP client joins the current Unix time in milliseconds, a hyphen and a
 fresh UUID. Reuse the operation ID only to retry the identical request.
 A stale run ID cannot interrupt later work. A queued answer still awaits
 delivery. Inspect the returned status and check the conversation when uncertain.
-
-### Connect MCP transfers
-
-Call list_files with a relative path or view=outputs. Pass the selected fileRef
-to download_file with offset zero. Decode each base64 field, check chunkSha256
-and concatenate in offset order. Use the returned nextOffset until null.
-Each response contains at most 192 KiB of original bytes. Check total length
-and the expected whole-file SHA-256 before keeping the result. Refresh an
-expired reference and restart from zero if the source changes. Account clients
-must also include hostId and workspaceId on each call.
