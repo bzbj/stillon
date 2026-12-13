@@ -1,3 +1,4 @@
+import { releaseResponse, updateNetwork } from "./update-network"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
 import { probeRuntime } from "../updater/engine"
@@ -8,8 +9,8 @@ import { prepareRuntimeTransport } from "../connect/transport"
 
 const RELEASE_BASE = "https://github.com/bzbj/stillon/releases/download"
 
-export async function download(url: string, limit: number, fetcher = fetch, progress?: (bytes: number) => Promise<void>): Promise<Uint8Array> {
-  const response = await fetcher(url, { signal: AbortSignal.timeout(300_000), headers: { Accept: "application/octet-stream" } })
+export async function download(url: string, limit: number, network?: NodeJS.ProcessEnv, progress?: (bytes: number) => Promise<void>): Promise<Uint8Array> {
+  const response = await releaseResponse(url, network)
   if (!response.ok || !response.body) throw new Error(`Package download failed (HTTP ${response.status}). Retry when the release assets are available.`)
   const announced = Number(response.headers.get("content-length"))
   if (Number.isFinite(announced) && announced > limit) throw new Error("Package download is too large")
@@ -63,7 +64,8 @@ export async function preparePackage(deployment: UpdateDeployment, state: Update
   }
   if (!reused) {
     const base = `${RELEASE_BASE}/${releaseTag(state.targetTag)}`
-    const metadata = JSON.parse(new TextDecoder().decode(await effects.download(`${base}/${RELEASE_FILE}`, 1024 * 1024)))
+    const network = await updateNetwork()
+    const metadata = JSON.parse(new TextDecoder().decode(await effects.download(`${base}/${RELEASE_FILE}`, 1024 * 1024, network)))
     const artifact = selectArtifact(metadata, state.targetTag, expected)
     let lastReport = 0
     const report = async (received: number) => {
@@ -71,7 +73,7 @@ export async function preparePackage(deployment: UpdateDeployment, state: Update
       lastReport = Date.now()
       await atomicJson(path.join(transaction, "download.json"), { percent: Math.floor(received * 100 / artifact.size) })
     }
-    const bytes = await effects.download(`${base}/${artifact.name}`, Math.min(artifact.size, MAX_ARCHIVE_BYTES), fetch, report)
+    const bytes = await effects.download(`${base}/${artifact.name}`, Math.min(artifact.size, MAX_ARCHIVE_BYTES), network, report)
     if (bytes.byteLength !== artifact.size || sha256(bytes) !== artifact.sha256) throw new Error("Downloaded runtime checksum mismatch")
     const bundle = await unpackBundle(bytes, state.newRuntime, { ...expected, tag: state.targetTag })
     if (bundle.buildId !== artifact.buildId) throw new Error("Downloaded runtime build identity mismatch")
