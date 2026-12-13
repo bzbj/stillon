@@ -128,7 +128,7 @@ export class PreviewFiles {
       if (target.kind === "host-file") target.filePath = target.canonicalPath
     }
   }
-  async content(request: Request, target: PreviewTarget, download: boolean) {
+  async content(request: Request, target: PreviewTarget, download: boolean, chunkOffset?: number) {
     try {
       const file = await this.resolve(target), info = await stat(file), renderer = fileRenderer(file)
       if (!download && !renderer) return Response.json({ error: "This file has no preview renderer." }, { status: 415 })
@@ -138,6 +138,14 @@ export class PreviewFiles {
       if (download) headers.set("Content-Disposition", `attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(path.basename(file)).replace(/['()*]/gu, c => '%' + c.charCodeAt(0).toString(16))}`)
       // Content endpoints never execute active documents on the application origin.
       headers.set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+      if (download && chunkOffset !== undefined) {
+        if (!Number.isSafeInteger(chunkOffset) || chunkOffset < 0 || chunkOffset > info.size)
+          return Response.json({error:"INVALID_OFFSET"},{status:416})
+        const end = Math.min(info.size, chunkOffset + 192 * 1024)
+        headers.set("Content-Length", String(end - chunkOffset))
+        headers.set("X-StillOn-File-Size",String(info.size))
+        return new Response(Bun.file(file).slice(chunkOffset,end), {headers})
+      }
       return new Response(request.method === "HEAD" ? null : Bun.file(file), { headers })
     } catch (error) { return Response.json({ error: (error as Error).message }, { status: error instanceof FileAccessError ? error.status : 403 }) }
   }

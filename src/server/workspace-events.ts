@@ -52,7 +52,7 @@ export class WorkspaceEvents {
     const latest = this.db.query<{task:string},[string,string]>(
       "SELECT task FROM delegation_turn WHERE parent=? AND destination=? AND task IS NOT NULL ORDER BY rowid DESC LIMIT 1"
     ).get(parent,destination)
-    const prior = mode === "new" ? null : mode === "auto" ? latest?.task ?? null : mode
+    const prior = mode === "new" || mode.startsWith("chat:") ? null : mode === "auto" ? latest?.task ?? null : mode
     this.db.query("INSERT INTO delegation_turn(parent,destination,request,mode,prior,label) VALUES(?,?,?,?,?,?)")
       .run(parent,destination,request,mode,prior,prior
         ? this.db.query<{label:string},[string,string]>("SELECT label FROM delegation_turn WHERE parent=? AND task=?").get(parent,prior)?.label ?? label
