@@ -1,6 +1,7 @@
 import path from "node:path"
 import { APP_VERSION } from "../../shared/branding"
 import type { ManagedUpdateStatus } from "../../shared/protocol"
+import { releaseCheck } from "../distribution/release-check"
 import { BUNDLE_FILE } from "../distribution/bundle"
 import { enqueueUpdate } from "./engine"
 import { exists, json } from "./files"
@@ -8,7 +9,7 @@ import { newerRelease, releaseTag, desktopTransitionPending, MAX_IDLE_WAIT_SECON
 import { wakeUpdateWorker } from "./native"
 
 export interface ManagedUpdateApi {
-  read: () => Promise<ManagedUpdateStatus>
+  read: (discover?: boolean) => Promise<ManagedUpdateStatus>
   request: (targetTag: string, prepareOnly?: boolean) => Promise<ManagedUpdateStatus>
 }
 
@@ -35,7 +36,9 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
     if (normalize(control.runtime) !== normalize(runtime)) return null
     return deployment
   }
-  // Menu, loopback and Connect all share this API. Join simultaneous confirmations
+  const check = releaseCheck()
+  let availableTag: string | undefined
+  // Loopback and Connect all share this API. Join simultaneous confirmations
   // before the exclusive request file has even been flushed.
   let submitting: { tag: string; prepareOnly: boolean; result: Promise<ManagedUpdateStatus> } | undefined
   async function submit(tag: string, prepareOnly: boolean): Promise<ManagedUpdateStatus> {
@@ -54,7 +57,7 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
       platform: deployment.platform, architecture: deployment.architecture, phase: "queued", targetTag: tag, prepareOnly, busy: true }
   }
   const api: ManagedUpdateApi = {
-    async read() {
+    async read(discover = false) {
       const channel = await exists(path.join(runtime, BUNDLE_FILE)) ? "package" as const : "source" as const
       const deployment = await configuredDeployment()
       if (!deployment) return { enabled: false, channel, message: "One-time native service setup is required. Custom deployments can continue using installation analysis." }
@@ -68,7 +71,12 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
         const progress = path.join(root, "transactions", state.id, "download.json")
         if (await exists(progress)) downloadPercent = (await json<{ percent: number }>(progress)).percent
       }
-      return { enabled: true, runningVersion: APP_VERSION, deferredInstall: await supportsIdleWait(deployment.controller), downloadPercent, channel, platform: deployment.platform, architecture: deployment.architecture,
+      const deferredInstall = await supportsIdleWait(deployment.controller)
+      if (discover && channel === "package" && deferredInstall && (!state || FINISHED_PHASES.has(state.phase))) {
+        const tag = await check({ enabled: true, platform: deployment.platform, architecture: deployment.architecture })
+        availableTag = tag && newerRelease(tag, APP_VERSION) ? tag : undefined
+      }
+      return { enabled: true, runningVersion: APP_VERSION, availableTag, deferredInstall, downloadPercent, channel, platform: deployment.platform, architecture: deployment.architecture,
         ...(state ? { phase: state.phase, targetTag: state.targetTag, prepareOnly: state.prepareOnly,
           busy: await desktopTransitionPending(root) || !FINISHED_PHASES.has(state.phase), message: [state.error, state.recoveryError ? `Recovery: ${state.recoveryError}` : null].filter(Boolean).join(" ") || undefined } : {}),
       }

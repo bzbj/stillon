@@ -79,15 +79,14 @@ reinstall either of these supervisors.
 
 ## Upgrade
 
-For installed desktop packages, choose **Check for updates** from the Mac
-menu bar or Windows notification area, then **Update when idle**. The menu
-also checks at most once a day automatically. **Later** dismisses the offer
-without scheduling installation. Open Settings → About for the same one-step
-approval, download progress, and the latest outcome locally or through Connect.
+The WebUI sidebar shows a small link when a compatible update is available.
+Open it or go to Settings → About and choose **Update when idle**. The
+independent updater continues after the browser closes. Return to About to
+check progress or see the outcome locally or through Connect.
 Only owners can manage updates. A managed source checkout retains the separate
 **Download update** and **Update** buttons.
 
-The menu and new package worker try stillon.cc first and GitHub Releases on
+Release discovery and the new package worker try stillon.cc first and GitHub Releases on
 transfer failure. Both use the same runtime verification. The changelog still
 uses GitHub for full history. An older pinned worker needs one installer
 upgrade to gain the second download source.

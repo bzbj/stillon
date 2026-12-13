@@ -21,14 +21,6 @@ int main(int argc, const char *argv[]) {
   @autoreleasepool {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-    if ([[[NSBundle mainBundle] bundlePath] hasPrefix:@"/Volumes/"]) {
-      NSAlert *move = [[NSAlert alloc] init];
-      move.messageText = @"Drag StillOn to Applications";
-      move.informativeText = @"Then open StillOn from Applications to finish setup.";
-      [move addButtonWithTitle:@"OK"];
-      [move runModal];
-      return 0;
-    }
     NSString *bundle = [[NSBundle mainBundle] resourcePath];
     NSString *runtime = [bundle stringByAppendingPathComponent:@"payload"];
     BOOL uninstall = argc > 1 && strcmp(argv[1], "--uninstall") == 0;
@@ -55,7 +47,7 @@ int main(int argc, const char *argv[]) {
           ? @"Your chats, settings, themes and connection settings will be kept. Source code changes stay in the previous runtime and are not applied to the installer version. Finish active agent tasks and close embedded terminals first. Future updates download prebuilt programs."
           : upgrade
           ? @"Install the newer version from this app. Your data is backed up before switching; the previous version is restored if the update fails. Finish active agent tasks and close embedded terminals first."
-          : @"StillOn runs in the background and starts when you sign in. Open your workspace or check for updates from the menu bar. Sign in to your AI provider to start working.";
+          : @"StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. Codex or Claude Code must already be installed and signed in.";
       [prompt addButtonWithTitle:uninstall ? @"Remove services" : migration ? @"Migrate and open" : upgrade ? @"Upgrade and open" : @"Set up and open"];
       [prompt addButtonWithTitle:@"Cancel"];
       [NSApp activateIgnoringOtherApps:YES];

@@ -1,4 +1,3 @@
-import { windowsMenuCommand } from "./windows-menu"
 import { chmod, copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import pkg from "../package.json"
@@ -155,9 +154,6 @@ async function main() {
   const controller = await Bun.build({ entrypoints: [path.join(repository, "src/server/updater/entry.ts")], target: "bun", packages: "bundle", naming: "controller.js", outdir: path.join(runtime, "runtime") })
   if (!controller.success) throw new AggregateError(controller.logs, "Could not bundle the updater")
   if (target.platform === "darwin") {
-    const menu = path.join(runtime, "runtime/StillOnMenu")
-    await run(["/usr/bin/clang", "-fobjc-arc", "-framework", "Cocoa", "-mmacosx-version-min=13.0", "packaging/macos/menu.m", "-o", menu])
-    if (macosSignIdentity) await run(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--sign", macosSignIdentity, menu])
     const app = path.join(runtime, "macos/StillOn Agent.app")
     const contents = path.join(app, "Contents")
     await mkdir(path.join(contents, "MacOS"), { recursive: true })
@@ -168,9 +164,6 @@ async function main() {
     await writeFile(path.join(contents, "Info.plist"), (await readFile("packaging/macos/agent-helper-Info.plist", "utf8")).replaceAll("__VERSION__", pkg.version.split(".").slice(0, 3).join(".")))
     await run(["/usr/bin/codesign", "--force", ...(macosSignIdentity ? ["--options", "runtime", "--timestamp"] : []), "--identifier", "com.bzbj.stillon.agent", "--sign", macosSignIdentity ?? "-", app])
     await run(["/usr/bin/codesign", "--verify", "--strict", app])
-  }
-  if (target.platform === "win32") {
-    await run(windowsMenuCommand(path.join(runtime, "runtime/StillOnMenu.exe")))
   }
   if (target.platform === "darwin" && macosSignIdentity) {
     await run(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--entitlements", "packaging/macos/entitlements.plist", "--sign", macosSignIdentity,

@@ -266,15 +266,18 @@ try {
     assert.deepEqual(requests, [true, false])
     checks.push(entries[i]!.name + ": managed download, progress, reload, verified install and idle handoff")
 
-    update = { enabled: true, deferredInstall: true, channel: "package", platform: "darwin", architecture: "arm64" }
+    update = { enabled: true, deferredInstall: true, channel: "package", platform: "darwin", architecture: "arm64", availableTag: "v9.0.0" }
     requests.length = 0
-    await downloader.reload()
+    await downloader.goto(entries[i]!.origin + "/")
+    await downloader.getByRole("button", { name: /StillOn v9.0.0 available/ }).click()
+    await downloader.waitForURL("**/settings/about")
+    assert.equal(requests.length, 0)
     await downloader.getByRole("button", { name: "Update when idle", exact: true }).click()
     await installer.reload()
     await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
     assert.deepEqual(requests, [false])
     assert.equal(update.targetTag, "v9.0.0")
-    update = { ...update, busy: false, phase: "succeeded", runningVersion: "9.0.0" }
+    update = { ...update, busy: false, phase: "succeeded", availableTag: undefined, runningVersion: "9.0.0" }
     await installer.getByText("Updated to v9.0.0.", { exact: true }).waitFor()
     await installer.getByText(/Version 9\.0\.0$/).first().waitFor()
     assert.equal(await installer.getByRole("button", { name: "Update when idle" }).count(), 0)

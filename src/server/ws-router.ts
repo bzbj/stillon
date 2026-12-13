@@ -1347,7 +1347,7 @@ export function createWsRouter({
           return
         }
         case "settings.readManagedUpdateStatus": {
-          const result = managedUpdate ? await managedUpdate.read() : { enabled: false }
+          const result = managedUpdate ? await managedUpdate.read(command.discover === true) : { enabled: false }
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
           return
         }

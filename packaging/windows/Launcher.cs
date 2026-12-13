@@ -60,7 +60,7 @@ static class Launcher {
         ? "Migrate to the installer version? Chats, settings, themes and connection settings are kept. Source code changes remain in the previous runtime and are not applied to the installer version. Finish agent tasks and close embedded terminals first. Future updates download prebuilt programs."
         : upgrade
         ? "Install the newer StillOn version? Data is backed up before switching and the previous version is restored if the update fails. Finish agent tasks and close embedded terminals first."
-        : "StillOn runs in the background and starts when you sign in. Open your workspace or check for updates from the system tray. Sign in to your AI provider to start working. Set up StillOn?";
+        : "StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. Codex or Claude Code must already be installed and signed in. Set up StillOn?";
       if (MessageBox.Show(prompt, "StillOn", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return 0;
     }
     try {

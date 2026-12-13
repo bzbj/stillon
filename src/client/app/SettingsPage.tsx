@@ -443,14 +443,17 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
   const outcome = failed && status.channel === "package" ? <p role="alert">
     Update to {status.targetTag} did not complete. {status.phase === "rolled-back" ? "Restored and verified" : "Running"} {running}. {status.message}
   </p> : null
-  if (!candidate && !status.busy) {
+  const available = status.channel === "package" && status.availableTag &&
+    (!candidate || compareReleaseVersions(status.availableTag, candidate.tag_name) === 1)
+    ? status.availableTag : candidate?.tag_name
+  if (!available && !status.busy) {
     if (status.channel !== "package") return null
     if (status.phase === "succeeded" && status.targetTag && compareReleaseVersions(status.targetTag, running) === 0) {
       return <p role="status">Updated to {status.targetTag}.</p>
     }
     return outcome
   }
-  const tag = status.busy ? status.targetTag : candidate?.tag_name
+  const tag = status.busy ? status.targetTag : available
   const singleStep = status.channel === "package"
   const prepared = status.phase === "prepared" && status.prepareOnly && status.targetTag === tag
   const busy = pending || !!status.busy
