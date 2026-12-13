@@ -55,7 +55,7 @@ On a bound computer, owner turns can explicitly request
 `list_workspaces({"scope":"connected"})`. This returns other computers on the
 bound account and accepted workspace invitations. Match both the computer and
 the workspace. Ask for clarification on ambiguous names. Include `hostId` and
-`workspaceId` in remote submissions, listings and downloads. Poll with the
+`workspaceId` in remote submissions, listings and downloads. For manual tracking, poll with the
 entire returned task ID in the original chat. The conversation link opens on
 the target. Downloads land in the initiating workspace. Use updated hosts
 at both ends and a compatible gateway for verified transfers.
@@ -63,6 +63,30 @@ at both ends and a compatible gateway for verified transfers.
 A remote task runs with the selected workspace's access. It cannot use the
 target owner's account for onward delegation. Membership is checked again
 on each call. Local calls omit `hostId` and work during Connect outages.
+
+### Asynchronous task delivery in the built-in tools
+
+An owner can request a follow-up from the original chat. This option applies to
+the built-in `submit_task` tool. External HTTP grants keep their existing contract.
+
+```json
+{"workspaceId":"<workspace>","requestId":"<fresh UUID>","text":"Prepare a preview and report its path and SHA-256.","followUp":"notify"}
+```
+
+- With `delivery: "async"`, retain the full task ID, report submission and end
+  the current turn. The host collects the result without a waiting model.
+  Open **Delegated conversations** in the source chat for updates and questions.
+  A finished run alone cannot establish that a deployment or file is correct.
+- `notify` collects a card. Choose `resume` only for an explicitly requested
+  read-only review. Check the returned effective mode. Non-Codex parents get
+  `notify`. A review can consume model tokens once the parent becomes idle.
+  Cancel review keeps result delivery and leaves the worker running.
+- With `delivery: "manual"` or an omitted delivery field, continue using
+  `get_task`. Omitting `followUp` preserves the earlier response. Mixed versions,
+  nested calls and shared workspaces may require manual tracking.
+- If the receipt is lost, retry the identical submission with the original
+  request ID. Keep the same destination and follow-up choice. Never create
+  another task to ask for progress. Use the original chat for uncertain delivery.
 
 ### Local delegation limits
 

@@ -1,3 +1,4 @@
+import type {TaskFollowups} from "./task-followup"
 import { listInput, messagesInput, cancelInput, answerInput, conversationId } from "./conversation-api"
 import type { RemoteOperations } from "./connect/operations"
 import { checkDestination } from "./delegation"
@@ -31,6 +32,7 @@ const schemas = {
       hostId: hostId.optional(),
       workspaceId,
       conversationId: conversationId.optional(),
+      followUp:z.enum(["notify","resume"]).optional(),
       newConversation: z.boolean().optional(),
       continueTaskId: z.union([z.string().uuid(), remoteTask]).optional(),
       requestId: z.string().uuid(),
@@ -79,7 +81,7 @@ const descriptions = {
   list_workspaces:
     "Default local discovery. Set scope to connected for other computers and accepted shares. Select by hostId and workspaceId.",
   submit_task:
-    "Use conversationId to resume an existing authorized chat. Continue the last delegation to this destination by default. Set newConversation=true for independent work or continueTaskId to pick a specific thread. Delegate a task locally or use hostId for a connected workspace. Use a fresh requestId UUID, reuse only for identical retries. Ask for the deliverable path and SHA-256.",
+    "Choose followUp notify for a result card or resume for one read-only Codex review requested by the user. If delivery is async, end the turn without polling. Use conversationId to resume an existing authorized chat. Continue the last delegation to this destination by default. Set newConversation=true for independent work or continueTaskId to pick a specific thread. Delegate a task locally or use hostId for a connected workspace. Use a fresh requestId UUID, reuse only for identical retries. Ask for the deliverable path and SHA-256.",
   get_task: "Check a submitted task. Use waitSeconds=10 to wait, repeat while running.",
   list_files:
     "List one workspace directory (relative path), or recent outputs with view=outputs. Use the reported path to identify the correct file.",
@@ -148,6 +150,7 @@ export class DelegationTools {
     private receipts: RemoteOperations,
     private port: () => number,
     private connected: (payload: Record<string, unknown>, valid: () => boolean) => Promise<Response>,
+    private followups:TaskFollowups, private supportsRemote:()=>boolean,
   ) {}
   private destinations = new Map<string, string>()
   private sending = new Set<string>()
@@ -169,7 +172,7 @@ export class DelegationTools {
       // Older gateways reject unknown fields before reserving the task.
       if (operation === "submit" && result.status === 400 && valid() &&
           (await result.clone().json().catch(() => null))?.error === "INVALID_BODY") {
-        const { sourceWorkspaceId, ...legacy } = args
+        const { sourceWorkspaceId, watch, ...legacy } = args
         result = await this.connected({ operation, chat, ...legacy }, valid)
       }
       if (!result.ok) {
@@ -262,7 +265,7 @@ export class DelegationTools {
         return catalog
       }
       case "submit_task": {
-        const {newConversation,continueTaskId,...data} = schemas.submit_task.parse(raw)
+        const {newConversation,continueTaskId,followUp,...data} = schemas.submit_task.parse(raw)
         if ([newConversation,continueTaskId,data.conversationId].filter(Boolean).length>1) throw new Error("Choose only one conversation selector")
         const destination = (data.hostId ?? "")+":"+data.workspaceId
         if (data.hostId) {
@@ -279,13 +282,20 @@ export class DelegationTools {
           const prefix = data.hostId ? destination+":" : ""
           if (prior && (prefix ? !prior.startsWith(prefix) : prior.includes(":")))
             throw new Error("Task destination mismatch")
+          const modeRequested=followUp && context.chain.length===1
+            ? this.followups.plan(chat,data.requestId,followUp,context.root) : undefined
           const input = {...data,...(prior ? {continueTaskId:prior.slice(prefix.length)} : {})}
           const response = data.hostId
-            ? await remote("submit", { ...input, sourceWorkspaceId: project.id })
+            ? await remote("submit", { ...input, sourceWorkspaceId: project.id, ...(modeRequested && this.supportsRemote()?{watch:true}:{}) })
             : await operation("tasks",{},input)
           const receipt = await response.json()
           const taskId = prefix + z.string().uuid().parse(receipt.taskId)
           this.events.recordDelegation(chat,data.requestId,taskId,receipt.conversationUrl ?? null)
+          if(followUp){
+            const enabled=!!modeRequested && (!data.hostId || receipt.delivery==="async")
+            if(modeRequested)this.followups.accepted(chat,data.requestId,enabled)
+            return {taskId,delivery:enabled?"async":"manual",...(enabled?{followUp:modeRequested}:{})}
+          }
           return {taskId}
         } finally {
           this.sending.delete(lock)
