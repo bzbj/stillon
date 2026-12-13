@@ -228,7 +228,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await command({ type: "chat.send", chatId: failedChat, content: "fail launch" })
     finish.at(-1)!()
     expect((await status(failure.taskId, 2)).state).toBe("failed")
-    await expect(call("B", "list_workspaces")).rejects.toThrow("delegation access")
+    await expect(call("B", "list_workspaces")).rejects.toThrow("workspace access")
     const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")
     await writeFile(path.join(root, "data", "agent-token"), token, { mode: 0o600 })
     const external = await fetch(origin + "/api/agent/v1/tasks", {
@@ -242,7 +242,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
       }),
     })
     expect(external.status).toBe(202)
-    await expect(call("other", "list_workspaces")).rejects.toThrow("delegation access")
+    await expect(call("other", "list_workspaces")).rejects.toThrow("workspace access")
   } finally {
     socket.close()
     await app.stop()

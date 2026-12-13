@@ -132,6 +132,7 @@ function countSubscriptionsByTopic(ws: ServerWebSocket<ClientState>) {
 }
 
 export interface ClientState {
+  fileSource?: string
   canManageSchedules?: boolean
   chunkTransport?: boolean
   transport?: SocketTransport
@@ -1506,7 +1507,7 @@ export function createWsRouter({
           break
         }
         case "chat.send": {
-          const result = await agent.send(command, { schedules: ws.data.canManageSchedules === true })
+          const result = await agent.send(command, { schedules: ws.data.canManageSchedules === true, fileSource: ws.data.fileSource })
           const profile = command.clientTraceId && result.chatId
             ? agent.getActiveTurnProfile(result.chatId)
             : null

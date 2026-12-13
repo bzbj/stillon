@@ -898,6 +898,7 @@ interface ChatRunControl {
 }
 
 interface StartTurnArgs {
+  fileSource?: string
   delegation?: Delegation
   scheduleAccess?: boolean
   scheduledRun?: ScheduleRun
@@ -966,7 +967,7 @@ export class AgentCoordinator {
   private readonly getScheduleBridge?: AgentCoordinatorArgs["getScheduleBridge"]
   private readonly onQueuedTurn?: AgentCoordinatorArgs["onQueuedTurn"]
   private readonly onScheduleRunState?: AgentCoordinatorArgs["onScheduleRunState"]
-  private readonly delegations = new Map<string,Delegation>()
+  private readonly workspaceAccess = new Map<string, Delegation | { fileSource: string }>()
   private readonly scheduleAccess = new Map<string, { allowed: boolean; automated: boolean }>()
   private readonly addons?: ProviderAddons
   private readonly getChatDefaults?: AgentCoordinatorArgs["getChatDefaults"]
@@ -1016,8 +1017,8 @@ export class AgentCoordinator {
     return { chatId, projectId: chat.projectId, planning: this.activeTurns.get(chatId)?.planMode ?? chat.planMode, automated: grant.automated }
   }
 
-  delegationContext(chatId:string) {
-    return this.isChatBusy(chatId) ? this.delegations.get(chatId) : undefined
+  workspaceContext(chatId:string) {
+    return this.isChatBusy(chatId) ? this.workspaceAccess.get(chatId) : undefined
   }
 
   canContinueDelegation(chatId: string) {
@@ -1027,13 +1028,13 @@ export class AgentCoordinator {
   }
 
   async delegate(parent:string, context:Delegation, command:Extract<ClientCommand,{type:"chat.send"}>) {
-    if (this.delegationContext(parent)!==context || !command.projectId ||
+    if (this.workspaceContext(parent)!==context || !command.projectId ||
         (command.chatId && this.store.getChat(command.chatId)?.projectId !== command.projectId))
       throw new Error("Delegation unavailable")
     checkDestination(context,command.projectId)
     let active=context.pending.count
-    for (const [id,entry] of this.delegations)
-      if (entry.root===context.root && entry.chain.length>1 && this.isChatBusy(id)) active++
+    for (const [id,entry] of this.workspaceAccess)
+      if ("root" in entry && entry.root===context.root && entry.chain.length>1 && this.isChatBusy(id)) active++
     if (active>=4) throw new DelegationBusyError("Delegation concurrency limit reached")
     context.pending.count++
     try {
@@ -1043,7 +1044,7 @@ export class AgentCoordinator {
 
   restrictScheduleAccess(chatId: string) {
     this.scheduleAccess.delete(chatId)
-    this.delegations.delete(chatId)
+    this.workspaceAccess.delete(chatId)
   }
 
   async tryStartScheduledTurn(schedule: Schedule, run: ScheduleRun): Promise<{ status: "started"; agentRunId: string } | { status: "busy" }> {
@@ -1638,8 +1639,10 @@ export class AgentCoordinator {
   private async launchTurn(args: StartTurnArgs) {
     const chat = this.store.requireChat(args.chatId)
     this.scheduleAccess.set(args.chatId, { allowed: args.scheduleAccess === true || Boolean(args.scheduledRun), automated: Boolean(args.scheduledRun) })
-    if (!args.planMode && (args.scheduleAccess || args.scheduledRun || args.delegation)) {
-      this.delegations.set(args.chatId,args.delegation ?? {
+    if (!args.planMode && args.fileSource) {
+      this.workspaceAccess.set(args.chatId, { fileSource: args.fileSource })
+    } else if (!args.planMode && (args.scheduleAccess || args.scheduledRun || args.delegation)) {
+      this.workspaceAccess.set(args.chatId,args.delegation ?? {
         chain:[chat.projectId],root:this.runIds.get(args.chatId)!,pending:{count:0}
       })
     }
@@ -1702,7 +1705,7 @@ export class AgentCoordinator {
     }
 
     const bridge = this.getScheduleBridge?.(args.chatId)
-    const content = args.content + (bridge && this.delegations.has(args.chatId) ? delegationInstructions() : "") + (bridge && (args.scheduleAccess || args.scheduledRun) ? scheduleInstructions() : "")
+    const content = args.content + (bridge && this.workspaceAccess.has(args.chatId) ? delegationInstructions(args.fileSource) : "") + (bridge && (args.scheduleAccess || args.scheduledRun) ? scheduleInstructions() : "")
     let previousToolRequest = Promise.resolve()
     const onToolRequest = async (request: HarnessToolRequest): Promise<unknown> => {
       let release!: () => void
@@ -1962,7 +1965,7 @@ export class AgentCoordinator {
     }
   }
 
-  async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean; delegation?:Delegation }) {
+  async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean; fileSource?: string; delegation?:Delegation }) {
     if (rawCommand.requireIdle && rawCommand.chatId && !this.canContinueDelegation(rawCommand.chatId))
       throw new DelegationBusyError("CONVERSATION_BUSY")
     const command = this.resolveSendDefaults(rawCommand)
@@ -2032,6 +2035,7 @@ export class AgentCoordinator {
         appendUserPrompt: true,
         profile,
         expectedGeneration: generation,
+        fileSource: access?.fileSource,
         delegation: access?.delegation,
         scheduleAccess: access?.schedules === true,
       })
@@ -2289,7 +2293,7 @@ export class AgentCoordinator {
             await this.store.recordTurnFinished(session.chatId)
           }
           this.activeTurns.delete(session.chatId)
-          this.delegations.delete(session.chatId)
+          this.workspaceAccess.delete(session.chatId)
           if (!active.cancelRequested) {
             await this.maybeStartNextQueuedMessage(session.chatId)
           }
@@ -2323,7 +2327,7 @@ export class AgentCoordinator {
           await this.store.recordTurnCancelled(session.chatId)
         }
         this.activeTurns.delete(session.chatId)
-        this.delegations.delete(session.chatId)
+        this.workspaceAccess.delete(session.chatId)
       }
       session.session.close()
       this.emitStateChange(session.chatId)
@@ -2398,7 +2402,7 @@ export class AgentCoordinator {
           // (e.g. background tasks), but the user should be able to send
           // new messages without having to hit stop first.
           this.activeTurns.delete(active.chatId)
-          this.delegations.delete(active.chatId)
+          this.workspaceAccess.delete(active.chatId)
           // Track the still-open stream so the UI can show a draining
           // indicator and the user can stop background tasks.
           this.drainingStreams.set(active.chatId, { turn: active.turn, provider: active.provider })
@@ -2438,7 +2442,7 @@ export class AgentCoordinator {
       // and a new turn may have started for the same chatId.
       if (this.activeTurns.get(active.chatId) === active) {
         this.activeTurns.delete(active.chatId)
-        this.delegations.delete(active.chatId)
+        this.workspaceAccess.delete(active.chatId)
       }
       // Stream has fully ended — no longer draining.
       this.drainingStreams.delete(active.chatId)
@@ -2550,7 +2554,7 @@ export class AgentCoordinator {
     // barrier: nothing resumes the thread until the process is confirmed gone.
     if (this.activeTurns.get(chatId) === active) {
       this.activeTurns.delete(chatId)
-      this.delegations.delete(chatId)
+      this.workspaceAccess.delete(chatId)
     }
     this.releaseRun(chatId, active.turn, active.provider, "stop")
     logClaudeSteer("cancel_active_turn_deleted", {
