@@ -1,7 +1,5 @@
 # StillOn User Guide
 
-StillOn 0.7.5 · English edition
-
 | I want to… | Start here |
 | --- | --- |
 | Understand what runs on my computer | [Meet StillOn](meet-stillon.md) |
