@@ -1,6 +1,6 @@
 # StillOn User Guide
 
-StillOn 0.7.5 · English edition
+English edition · [![Latest StillOn release](https://img.shields.io/github/v/release/bzbj/stillon?label=release)](https://github.com/bzbj/stillon/releases/latest)
 
 | I want to… | Start here |
 | --- | --- |
