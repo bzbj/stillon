@@ -34,6 +34,15 @@ export function withEnvironmentPath(environment: NodeJS.ProcessEnv, value: strin
   return result
 }
 
+// Keep provider-specific fallbacks separate: Codex probes its desktop app,
+// while the Claude SDK needs undefined when no local CLI was found.
+export function resolveLocalCli(provider: "codex" | "claude", environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform, homeDirectory?: string) {
+  const configured = environment[provider === "codex" ? "CODEX_EXECUTABLE" : "CLAUDE_EXECUTABLE"]?.trim()
+  if (!configured) return findCliExecutable(provider, environment, platform)
+  return configured.replace(/^~(?=$|[\\/])/u, () => homeDirectory ?? environment.HOME ?? environment.USERPROFILE ?? homedir())
+}
+
 export function findCliExecutable(command: string, environment: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform) {
   const p = platform === "win32" ? path.win32 : path.posix
   const executable = (file: string) => {
