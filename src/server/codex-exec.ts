@@ -126,7 +126,7 @@ interface CodexExecProcess {
   on(event: "error", listener: (error: Error) => void): this
 }
 
-type SpawnCodexExec = (args: string[], cwd: string, environment: NodeJS.ProcessEnv) => CodexExecProcess
+type SpawnCodexExec = (args: string[], cwd: string, environment: NodeJS.ProcessEnv) => CodexExecProcess | Promise<CodexExecProcess>
 
 interface SessionContext {
   applicationEnvironment?: NodeJS.ProcessEnv
@@ -384,8 +384,8 @@ export class CodexExecManager {
   } = {}) {
     this.getEnvironment = args.getEnvironment ?? (() => inheritAgentEnvironment())
     this.getApiTransport = args.getApiTransport ?? (() => "auto")
-    this.spawnProcess = args.spawnProcess ?? ((commandArgs, cwd, environment) =>
-      spawn(getCodexCliCommand(process.platform, environment), commandArgs, codexSpawnOptions(cwd, environment)) as unknown as CodexExecProcess)
+    this.spawnProcess = args.spawnProcess ?? (async (commandArgs, cwd, environment) =>
+      spawn(await getCodexCliCommand(process.platform, environment), commandArgs, codexSpawnOptions(cwd, environment)) as unknown as CodexExecProcess)
     this.timing = { ...DEFAULT_TIMING, ...args.timing }
     this.processControl = args.processControl ?? defaultProcessControl
   }
@@ -454,7 +454,7 @@ export class CodexExecManager {
     const commandArgs = this.buildCommandArgs(context, args)
     // Each exec subcommand owns its config flags; outer overrides can be replaced.
     commandArgs.splice(commandArgs[1] === "resume" || commandArgs[1] === "fork" ? 2 : 1, 0, ...codexApiTransportArgs(this.getApiTransport(), environment), ...scheduleMcpArgs(environment))
-    const child = this.spawnProcess(commandArgs, context.cwd, environment)
+    const child = await this.spawnProcess(commandArgs, context.cwd, environment)
     const pendingTurn: PendingTurn = {
       collectStatistics: args.collectStatistics ?? (() => false),
       chatId: context.chatId,

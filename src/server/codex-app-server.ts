@@ -81,7 +81,7 @@ interface CodexAppServerProcess {
   once(event: "error", listener: (error: Error) => void): this
 }
 
-type SpawnCodexAppServer = (cwd: string, environment: NodeJS.ProcessEnv, commandArgs: string[]) => CodexAppServerProcess
+type SpawnCodexAppServer = (cwd: string, environment: NodeJS.ProcessEnv, commandArgs: string[]) => CodexAppServerProcess | Promise<CodexAppServerProcess>
 
 interface PendingRequest<TResult> {
   method: string
@@ -819,8 +819,8 @@ export class CodexAppServerManager {
     this.getEnvironment = args.getEnvironment ?? (() => inheritAgentEnvironment())
     this.getApiTransport = args.getApiTransport ?? (() => "auto")
     this.processControl = args.processControl
-    this.spawnProcess = args.spawnProcess ?? ((cwd, environment, commandArgs) =>
-      spawn(getCodexCliCommand(process.platform, environment), commandArgs, {
+    this.spawnProcess = args.spawnProcess ?? (async (cwd, environment, commandArgs) =>
+      spawn(await getCodexCliCommand(process.platform, environment), commandArgs, {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
         env: environment,
@@ -846,7 +846,7 @@ export class CodexAppServerManager {
     await this.stopping.get(args.chatId)
 
     const environment = { ...this.getEnvironment(), ...args.applicationEnvironment }
-    const child = this.spawnProcess(args.cwd, environment, ["app-server", ...codexApiTransportArgs(apiTransport, environment), ...scheduleMcpArgs(environment)])
+    const child = await this.spawnProcess(args.cwd, environment, ["app-server", ...codexApiTransportArgs(apiTransport, environment), ...scheduleMcpArgs(environment)])
     const context: SessionContext = {
       apiTransport,
       chatId: args.chatId,

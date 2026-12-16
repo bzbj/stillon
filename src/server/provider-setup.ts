@@ -53,14 +53,14 @@ export function createProviderSetup(options: {
   const platform = options.platform ?? process.platform
   const runner = options.run ?? run
   const launch = options.launch ?? (async (command, args) => { await exec(command, args, { windowsHide: true, timeout: 10_000 }) })
-  const executable = (provider: AgentProvider, environment: NodeJS.ProcessEnv) => findCliExecutable(provider === "codex" ? getCodexCliCommand(platform, environment) : getClaudeCliCommand({ platform, environment }), environment, platform)
+  const executable = async (provider: AgentProvider, environment: NodeJS.ProcessEnv) => findCliExecutable(provider === "codex" ? await getCodexCliCommand(platform, environment) : getClaudeCliCommand({ platform, environment }), environment, platform)
   async function status(provider: AgentProvider, canOpenTerminal: boolean): Promise<ProviderSetupStatus> {
     const environment = await options.getEnvironment()
     if (isAddonProvider(provider)) {
       if (options.addons) return options.addons.status(provider, canOpenTerminal)
       return { provider, platform, canOpenTerminal: false, installed: false, state: "missing", message: "Install the provider add-on in Settings → Add-ons." }
     }
-    const cli = executable(provider, environment)
+    const cli = await executable(provider, environment)
     const base = { provider, platform, canOpenTerminal: canOpenTerminal && ["win32", "darwin"].includes(platform) }
     if (!cli) return { ...base, state: "missing", installed: false }
     try {
@@ -74,7 +74,7 @@ export function createProviderSetup(options: {
     if (isAddonProvider(provider)) throw new Error("Install and configure this agent with its official CLI, then recheck here.")
     if (!["darwin", "win32"].includes(platform)) throw new Error("Open a local terminal on this computer and follow the official CLI guide.")
     const environment = await options.getEnvironment()
-    const cli = executable(provider, environment)
+    const cli = await executable(provider, environment)
     if (action === "install" && cli) throw new Error("An existing CLI was found. Recheck it or sign in instead of reinstalling.")
     if (action === "login" && !cli) throw new Error("CLI not found. Recheck the existing installation before signing in.")
     const directory = path.join(options.dataDir, "setup")
