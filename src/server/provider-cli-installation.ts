@@ -51,7 +51,7 @@ const json = async (file: string): Promise<any> => JSON.parse(await readFile(fil
 export async function inspectCliInstallation(provider: AgentProvider, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, runner: CliRunner = runCli): Promise<CliInstallation> {
   const p = platform === "win32" ? path.win32 : path.posix
   const home = env.HOME || env.USERPROFILE || homedir()
-  const command = provider === "codex" ? getCodexCliCommand(platform, env) : getClaudeCliCommand({ platform, environment: env })
+  const command = provider === "codex" ? await getCodexCliCommand(platform, env) : getClaudeCliCommand({ platform, environment: env })
   const executable = findCliExecutable(command, env, platform)
   const base: CliInstallation = { executable: executable ?? undefined, identity: "missing", label: "Not installed", automaticUpdates: "Managed outside StillOn." }
   if (!executable) {

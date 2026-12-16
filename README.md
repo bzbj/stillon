@@ -63,10 +63,15 @@ operating system user that will run StillOn.
 
 Before installing StillOn:
 
-- install [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) and/or
-  [Claude Code](https://docs.anthropic.com/en/docs/claude-code/getting-started),
-  and make the commands available on `PATH`;
-- launch every CLI you intend to use directly from a terminal and finish its
+- for Codex, use the desktop app on macOS or the Microsoft Store app on Windows
+  if it includes a compatible CLI, or install [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) and put it on `PATH`.
+  StillOn checks your saved CLI selection, `CODEX_EXECUTABLE`, then `PATH` before
+  looking inside the app. The app manages its own updates. StillOn looks up
+  the current location on first use after restart or when the old path disappears.
+  If you previously saved a versioned app path, clear it to enable discovery.
+- for Claude, install [Claude Code](https://docs.anthropic.com/en/docs/claude-code/getting-started),
+  and make the command available on `PATH`;
+- use Get Started to check each provider and finish its
   authentication flow;
 - verify that the required subscription, workspace entitlement, API billing,
   or enterprise provider access is active; and

@@ -48,9 +48,10 @@ test("Codex detection and launch use the same executable in a path with spaces",
     if (process.platform === "win32") await copyFile(process.execPath, binary)
     else { await writeFile(binary, "#!/bin/sh\nprintf 'codex-fixture\\n'\n"); await chmod(binary, 0o755) }
     const environment = { ...process.env, PATH: root }
-    expect(getCodexCliCommand(process.platform, environment)).toBe(binary)
+    const command = await getCodexCliCommand(process.platform, environment, async () => "/desktop")
+    expect(command).toBe(binary)
     const output = await new Promise<string>((resolve, reject) => {
-      const child = spawn(getCodexCliCommand(process.platform, environment), ["--version"], { env: environment })
+      const child = spawn(command, ["--version"], { env: environment })
       let stdout = ""; child.stdout.on("data", chunk => stdout += chunk); child.stderr.resume()
       child.on("error", reject); child.on("close", code => code === 0 ? resolve(stdout) : reject(new Error(`exit ${code}`)))
     })
@@ -68,8 +69,9 @@ test.skipIf(process.platform !== "win32")("Windows supports npm .cmd shims and h
     await copyFile(process.execPath, path.join(second, "codex.exe"))
     const environment = { ...process.env, PATH: `${first};${second}` }
     expect(findCliExecutable("codex", environment)).toBe(shim)
+    const command = await getCodexCliCommand(process.platform, environment)
     const output = await new Promise<string>((resolve, reject) => {
-      const child = spawn(getCodexCliCommand(process.platform, environment), ["--version"], { env: environment })
+      const child = spawn(command, ["--version"], { env: environment })
       let stdout = ""; child.stdout.on("data", chunk => stdout += chunk); child.stderr.resume()
       child.on("error", reject); child.on("close", code => code === 0 ? resolve(stdout) : reject(new Error(`exit ${code}`)))
     })
