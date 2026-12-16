@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import { homedir } from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
-import { findCliExecutable } from "./cli-environment"
+import { findCliExecutable, resolveLocalCli } from "./cli-environment"
 
 const exec = promisify(execFile)
 const queryPackage = `
@@ -61,7 +61,5 @@ const desktopCodex = createDesktopDiscovery(process.platform)
 
 export async function getCodexCliCommand(platform: NodeJS.Platform = process.platform, environment: NodeJS.ProcessEnv = process.env,
   discover = desktopCodex) {
-  const configured = environment.CODEX_EXECUTABLE?.trim()
-  if (configured) return configured.replace(/^~(?=$|[\\/])/u, environment.HOME ?? environment.USERPROFILE ?? homedir())
-  return findCliExecutable("codex", environment, platform) ?? await discover() ?? (platform === "win32" ? "codex.cmd" : "codex")
+  return resolveLocalCli("codex", environment, platform) ?? await discover() ?? (platform === "win32" ? "codex.cmd" : "codex")
 }

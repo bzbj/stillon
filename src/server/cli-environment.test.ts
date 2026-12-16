@@ -4,6 +4,7 @@ import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { cliFallbackPath, environmentPath, findCliExecutable, mergeSearchPaths, refreshCliEnvironment } from "./cli-environment"
+import { getClaudeCliCommand } from "./claude-executable"
 import { getCodexCliCommand } from "./codex-cli-command"
 
 test("fresh Windows user PATH replaces a stale snapshot while keeping inherited fallbacks", async () => {
@@ -41,21 +42,23 @@ test("Windows PATH comparison deduplicates without changing directory precedence
   expect(mergeSearchPaths("win32", "C:\\Custom;C:\\WINDOWS", "c:\\custom\\;C:\\New")).toBe("C:\\Custom;C:\\WINDOWS;C:\\New")
 })
 
-test("Codex detection and launch use the same executable in a path with spaces", async () => {
+test.each(["codex", "claude"])("%s detection and launch use the same executable in a path with spaces", async provider => {
   const root = await mkdtemp(path.join(tmpdir(), "stillon cli "))
   try {
-    const binary = path.join(root, process.platform === "win32" ? "codex.exe" : "codex")
+    const binary = path.join(root, process.platform === "win32" ? `${provider}.exe` : provider)
     if (process.platform === "win32") await copyFile(process.execPath, binary)
-    else { await writeFile(binary, "#!/bin/sh\nprintf 'codex-fixture\\n'\n"); await chmod(binary, 0o755) }
-    const environment = { ...process.env, PATH: root }
-    const command = await getCodexCliCommand(process.platform, environment, async () => "/desktop")
+    else { await writeFile(binary, "#!/bin/sh\nprintf 'cli-fixture\\n'\n"); await chmod(binary, 0o755) }
+    const environment = { PATH: root }
+    const command = provider === "codex"
+      ? await getCodexCliCommand(process.platform, environment, async () => "/desktop")
+      : getClaudeCliCommand({ environment })
     expect(command).toBe(binary)
     const output = await new Promise<string>((resolve, reject) => {
-      const child = spawn(command, ["--version"], { env: environment })
+      const child = spawn(command, ["--version"], { env: { ...process.env, ...environment } })
       let stdout = ""; child.stdout.on("data", chunk => stdout += chunk); child.stderr.resume()
       child.on("error", reject); child.on("close", code => code === 0 ? resolve(stdout) : reject(new Error(`exit ${code}`)))
     })
-    expect(output.trim()).toBe(process.platform === "win32" ? Bun.version : "codex-fixture")
+    expect(output.trim()).toBe(process.platform === "win32" ? Bun.version : "cli-fixture")
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 

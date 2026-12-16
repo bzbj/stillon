@@ -33,3 +33,12 @@ describe("Claude executable resolution", () => {
     expect(getClaudeCliCommand({ environment: {}, platform: "linux" })).toBe("claude")
   })
 })
+
+test("Claude setup and SDK expand overrides against the supplied environment", () => {
+  const environment = { HOME: "/srv/example", CLAUDE_EXECUTABLE: "~/bin/claude" }
+  expect(getClaudeCliCommand({ environment })).toBe("/srv/example/bin/claude")
+  expect(resolveClaudeCodeExecutable({ environment, homeDirectory: "/custom" })).toBe("/custom/bin/claude")
+  expect(resolveClaudeCodeExecutable({
+    platform: "win32", environment: { USERPROFILE: "C:\\Users\\example", CLAUDE_EXECUTABLE: "~\\bin\\claude.exe" },
+  })).toBe("C:\\Users\\example\\bin\\claude.exe")
+})
