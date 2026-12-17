@@ -74,6 +74,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   let root = updateRoot()
   if (await exists(path.join(root, "deployment.json"))) root = await realpath(root)
   const marker = path.join(root, "desktop.json")
+  let retry: SetupState | null = null
   async function transition() {
     desktopProgress("Preparing the StillOn update… This may take several minutes.")
     await requestDesktopTransition(source, root)
@@ -85,12 +86,16 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     const { deployment, control } = await verifyOwnedDeployment(root)
     const incoming = await verifyBundle(source, target)
     const active = await verifyBundle(control.runtime, deployment)
+    const setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
+    if (target.platform === "win32" && setup?.phase === "failed" && setup.taskAccessBlocked) retry = setup
+    if (setup?.phase === "recovery-required") {
+      throw new Error("Previous setup requires recovery. Inspect the service registration before upgrading. " + (setup.error ?? ""))
+    }
     if (newerRelease(active.version, incoming.version) && options.update) throw new Error("This installer is older than the running StillOn. Download a newer installer.")
-    if (newerRelease(incoming.version, active.version)) {
+    if (!retry && newerRelease(incoming.version, active.version)) {
       if (!options.update) throw new Error("Open this installer and confirm the upgrade to install the newer version.")
       return transition()
     }
-    const setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
     if (!setup || setup.phase === "enabled") {
       const health = await appStatus(deployment)
       if (!health?.ok) {
@@ -105,7 +110,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       if (options.open !== false) await openBrowser(deployment.port)
       return
     }
-    if (["queued", "installing", "verifying", "restoring", "recovery-required"].includes(setup.phase)) {
+    if (["queued", "installing", "verifying", "restoring"].includes(setup.phase)) {
       throw new Error("StillOn setup or recovery is still pending. Reopen StillOn after setup finishes.")
     }
   }
@@ -154,12 +159,19 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   }
   const port = options.port ?? 3210
   await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: source })
-  desktopProgress("Starting the StillOn background service…")
-  await manageService("install", {
-    responsibleExecutable: target.platform === "darwin" ? await installAgentHelper(install.runtime, home) : undefined,
-    executable: path.join(install.runtime, bunRelativePath(target.platform)),
-    entrypoint: path.join(install.runtime, "bin", "stillon"), homeDirectory: home,
-    port, host: "127.0.0.1", pathEnvironment: desktopPath(home), recordInstallation: true })
+  // A failed permission preflight left the original task running. Do not
+  // replace that task on retry until the setup worker checks it again.
+  if (retry) {
+    await verifyServiceRegistration(retry.registration)
+    desktopProgress("Checking the original StillOn background service…")
+  } else {
+    desktopProgress("Starting the StillOn background service…")
+    await manageService("install", {
+      responsibleExecutable: target.platform === "darwin" ? await installAgentHelper(install.runtime, home) : undefined,
+      executable: path.join(install.runtime, bunRelativePath(target.platform)),
+      entrypoint: path.join(install.runtime, "bin", "stillon"), homeDirectory: home,
+      port, host: "127.0.0.1", pathEnvironment: desktopPath(home), recordInstallation: true })
+  }
   // The first native PowerShell launch on Windows ARM can still be warming up
   // before a watchdog log exists. Keep a bounded first-start wait, without
   // reinstalling, weakening identity checks, or retrying an unhealthy service.

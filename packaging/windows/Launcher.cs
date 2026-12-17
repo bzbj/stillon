@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Collections.Generic;
 using System.Text;
+using System.Security.Principal;
 using System.Web.Script.Serialization;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -34,6 +35,16 @@ static class Launcher {
   }
   static void Failure(string message) {
     Environment.ExitCode = 1;
+    if (message.Contains("schtasks.exe /Create") || message.Contains("scheduled task") || message.Contains("requires recovery")) {
+      string detail = message.Contains("requires recovery")
+        ? "Previous setup needs recovery. Check the StillOn and StillOn Setup tasks before retrying. Keep your workspace and recovery files."
+        : "Check the StillOn task in Task Scheduler. Confirm the setup account can update this task. Review the launcher log before retrying.";
+      if (message.Contains("before switching services")) detail = "Setup stopped before switching services.\n\n" + detail;
+      var result = MessageBox.Show(detail + "\n\nLog: " + LogFile + "\n\nOpen the log folder?", "StillOn setup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+      if (result == DialogResult.Yes && Directory.Exists(Path.GetDirectoryName(LogFile)))
+        Process.Start(new ProcessStartInfo(Path.GetDirectoryName(LogFile)) { UseShellExecute = true });
+      return;
+    }
     MessageBox.Show(message + "\n\nDetails: " + LogFile, "StillOn needs attention", MessageBoxButtons.OK, MessageBoxIcon.Error);
   }
   static Dictionary<string, object> ReadJson(string file) {
@@ -55,12 +66,26 @@ static class Launcher {
     bool migration = !File.Exists(marker) && File.Exists(Path.Combine(root, "deployment.json"));
     string active = Value(ReadJson(Path.Combine(root, "control.json")), "runtime");
     bool upgrade = File.Exists(marker) && active != null && Newer(Value(ReadJson(Path.Combine(payload, "package.json")), "version"), Value(ReadJson(Path.Combine(active, "package.json")), "version"));
+    bool admin;
+    using (var identity = WindowsIdentity.GetCurrent()) {
+      admin = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+    if (!uninstall && (Control.ModifierKeys & Keys.Shift) != 0) {
+      string phase = Value(ReadJson(Path.Combine(root, "setup.json")), "phase") ?? "Not configured";
+      string status = "Launcher: " + (admin ? "Elevated" : "Standard") + "\nBackground setup: " + phase
+        + "\n\nThe setup worker checks its own task permissions before switching services. Codex Full Access does not change Windows permissions."
+        + "\n\nOK continues startup. Cancel exits without changing setup.";
+      if (MessageBox.Show(status, "StillOn permissions", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return 0;
+    }
     if (!uninstall && (migration || upgrade || !File.Exists(marker))) {
       string prompt = migration
         ? "Migrate to the installer version? Chats, settings, themes and connection settings are kept. Source code changes remain in the previous runtime and are not applied to the installer version. Finish agent tasks and close embedded terminals first. Future updates download prebuilt programs."
         : upgrade
         ? "Install the newer StillOn version? Data is backed up before switching and the previous version is restored if the update fails. Finish agent tasks and close embedded terminals first."
         : "StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. Codex or Claude Code must already be installed and signed in. Set up StillOn?";
+      prompt += admin
+        ? "\n\nThis launcher is elevated. The setup worker runs as the signed-in user and may be unable to update an administrator-owned task. Cancel to review the account before continuing."
+        : "\n\nSetup checks the signed-in user's permission to update the StillOn task before switching services.";
       if (MessageBox.Show(prompt, "StillOn", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return 0;
     }
     try {
@@ -68,7 +93,8 @@ static class Launcher {
       var start = new ProcessStartInfo(Path.Combine(payload, "runtime", "bun.exe")) {
         Arguments = "--no-env-file \"" + Path.Combine(payload, "bin", "desktop") + "\"" + (uninstall ? " --uninstall" : migration ? " --migrate" : upgrade ? " --update" : ""),
         WorkingDirectory = payload, UseShellExecute = false, CreateNoWindow = true,
-        RedirectStandardError = true, RedirectStandardOutput = true
+        RedirectStandardError = true, RedirectStandardOutput = true,
+        StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
       };
       using (var form = new Form { Text = "StillOn", Width = 500, Height = 160, StartPosition = FormStartPosition.CenterScreen, ControlBox = false }) {
         var progress = new Label { Text = uninstall ? "Removing background services…" : "Starting StillOn…", Width = 440, Height = 80, Left = 24, Top = 28 };
@@ -80,7 +106,7 @@ static class Launcher {
               await Task.Run(() => process.WaitForExit());
               string output = await stdout, errors = await stderr;
               Log("exit=" + process.ExitCode + "\nSTDOUT:\n" + output + "\nSTDERR:\n" + errors);
-              if (process.ExitCode != 0) Failure(output + "\n" + errors);
+              if (process.ExitCode != 0) Failure(String.IsNullOrWhiteSpace(errors) ? output : errors);
             }
           } catch (Exception error) { Log(error.ToString()); Failure(error.Message); }
           finally { form.Close(); }

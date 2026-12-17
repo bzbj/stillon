@@ -336,3 +336,25 @@ place; the previous bundle is retained beside it so running processes keep their
 original inode. The next successful install prunes older retired bundles, retaining
 only the immediate predecessor when a replacement occurs. Desktop uninstall removes this helper directory after stopping
 both services and preserves application data.
+
+## Desktop permission checks
+
+On Windows hold Shift while opening StillOn to check the launcher's elevation
+and the background setup phase. The Windows launcher reads the bundled
+runtime's UTF-8 output. The service command runner also handles Chinese
+Task Scheduler errors emitted in the OEM code page.
+
+The temporary setup worker checks the registered StillOn task's write permissions
+under its own identity before it stops the original service. A denied or
+unverifiable check leaves the original registration alone. This check is
+conservative and cannot guarantee a later write will succeed. Check the signed-in
+account and task permissions with the computer administrator, then reopen
+StillOn. Retry verifies the original registration before attempting the handover
+again. For an older installation already in recovery-required, preserve the
+workspace and recovery journal. Review the task and launcher log before
+retrying recovery. A newer installer does not override that state.
+
+On macOS, new installs offer a review of StillOn Agent after setup. Hold Option
+while opening StillOn and choose **Review permissions** to return. The guide
+reveals the installed helper and opens Privacy & Security. The user controls
+each grant in System Settings. Helper presence alone does not verify consent.

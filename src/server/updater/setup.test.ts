@@ -1,3 +1,4 @@
+import { checkTaskAccess } from "./windows-task-access"
 import { afterEach, expect, test } from "bun:test"
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -103,4 +104,12 @@ test("the original watchdog identity is captured from its installed XML rather t
   expect(await windowsServiceCommand(file)).toBe(command)
   await writeFile(file, "<Task><Arguments>custom.exe</Arguments></Task>")
   await expect(windowsServiceCommand(file)).rejects.toThrow("Cannot identify")
+})
+
+test("denied task access leaves the original service alone and records a retryable check", async () => {
+  const f = await fixture()
+  f.effects.check = () => checkTaskAccess(async () => ({ code: 0, signal: null, stdout: "denied", stderr: "" }))
+  expect(await runSetupTransaction(f.deployment, f.effects)).toBe(false)
+  expect(f.calls).toEqual([])
+  expect(await json<SetupState>(f.file)).toMatchObject({ phase: "failed", taskAccessBlocked: true })
 })
