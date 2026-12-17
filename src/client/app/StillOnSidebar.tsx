@@ -1,3 +1,4 @@
+import { SharedComputerSidebar } from "./SharedWorkspacesSettings"
 import { SIDEBAR_INITIAL_CHAT_LIMIT, SIDEBAR_MORE_CHAT_LIMIT, SIDEBAR_MAX_CHAT_LIMIT } from "../../shared/sidebar-view"
 import { isConnectBrowser } from "../lib/remoteSession"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
@@ -637,6 +638,7 @@ function StillOnSidebarImpl({
               </div>
             ) : null}
 
+            {guest && isSharedWorkspaceBrowser() && <SharedComputerSidebar />}
             {!showInitialLoading && data.projectGroups.length === 0 ? (
               <p className="text-sm text-slate-400 p-2 mt-6 text-center">No conversations yet</p>
             ) : null}
