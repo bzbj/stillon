@@ -10,6 +10,15 @@ a release does not automatically install it. Unsupported installations retain
 an instantly generated, copyable source-upgrade prompt. Deployment inspection
 happens when a coding agent executes that prompt, not while generating it.
 
+## Release checks
+
+Publishing a release runs CodeQL on the tagged revision before the release
+job verifies the tag, builds the application, runs the full test suite and
+audits dependencies on Linux. These checks gate asset uploads. The separate
+cross-platform CI matrix runs on main and can also be started manually.
+Ordinary releases then build the four desktop targets and publish the update
+manifest last. The source-only exception below remains available.
+
 ## Triggering a release
 
 Merging a pull request never creates a release automatically. After the desired

@@ -2,6 +2,30 @@ name: Desktop installers
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/desktop.yml'
+      - '.github/workflows/publish.yml'
+      - 'packaging/**'
+      - 'bin/**'
+      - 'assets/**'
+      - 'scripts/*desktop*'
+      - 'scripts/*installer*'
+      - 'scripts/install-inno-setup.ps1'
+      - 'scripts/*sign*'
+      - 'scripts/verify-windows-icons.ps1'
+      - 'scripts/rehearse-managed-updates-*'
+      - 'scripts/prepare-connect-runtime.ts'
+      - 'scripts/build-integrations.ts'
+      - 'scripts/build-provider-addon.ts'
+      - 'src/server/distribution/**'
+      - 'src/server/updater/**'
+      - 'src/server/service/**'
+      - 'src/server/claude-component.ts'
+      - 'src/server/connect/config.ts'
+      - 'src/server/connect/frp-components.json'
+      - 'src/server/connect/transport-component.ts'
+      - 'src/shared/update-instructions.ts'
   workflow_dispatch:
     inputs:
       require-signing:

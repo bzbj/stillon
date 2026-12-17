@@ -31,6 +31,18 @@ titles and release notes in English as well. Keep identifiers, commands and
 quoted source text unchanged when needed for accuracy.
 Release versions are chosen explicitly after merge; follow the [release guide](docs/releasing.md).
 
+## Automated checks
+
+Each pull request runs whitespace checks, TypeScript and a fast suite of shared
+and CLI tests on Linux. Pushing another commit cancels the previous quick run.
+Non-draft PRs that touch packaging, installation, services, updater code or
+related build inputs also build temporary desktop installers. See the path list
+in [desktop.yml](.github/workflows/desktop.yml).
+
+Pushes to main run the full cross-platform CI matrix and CodeQL. Use **Run
+workflow** in Actions for **CI**, **CodeQL** or **Desktop installers** to check
+a branch on demand. Only an explicit [release](docs/releasing.md) publishes assets.
+
 ## Public-repository hygiene
 
 - Never commit real usernames, home-directory paths, hostnames, tunnel URLs, tokens, credentials, or private project names.
