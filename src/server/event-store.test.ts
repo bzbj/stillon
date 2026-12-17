@@ -1037,7 +1037,7 @@ test("older sessions identify incomplete recorded usage until authoritative nati
   expect(store.requireChat(chat.id).statisticsState?.snapshot.recordedSince).toBeUndefined()
 })
 
-test.each(["claude", "codex"] as const)("%s forks keep context but reset tokens and timing across reload and nested forks", async provider => {
+test.each(["claude", "codex"] as const)("%s forks inherit context, tokens and timing across reload and nested forks", async provider => {
   const root = await createTempDataDir(), store = new EventStore(root, () => "test")
   await store.initialize()
   const project = await store.openProject("/tmp/fork-statistics", "Example"), source = await store.createChat(project.id)
@@ -1056,8 +1056,12 @@ test.each(["claude", "codex"] as const)("%s forks keep context but reset tokens 
   const parentBefore = structuredClone(store.requireChat(source.id).statisticsState)
   const fork = await store.forkChat(source.id)
   expect(fork.statisticsState?.scope).toBe("fork")
-  expect(fork.statisticsState?.snapshot.tokenUsage).toEqual({ uncachedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0 })
-  expect(fork.statisticsState?.snapshot.sessionStats).toMatchObject({ turns: 0, steps: 0, llmMs: 0, decodeMs: 0 })
+  expect(fork.statisticsState?.snapshot).toEqual(parentBefore!.snapshot)
+  expect(fork.statisticsState?.stats).not.toBe(store.requireChat(source.id).statisticsState?.stats)
+  const replay = new EventStore(root, () => "test")
+  await replay.initialize()
+  expect(replay.requireChat(fork.id).statisticsState).toEqual(fork.statisticsState)
+  const base = parentBefore!.snapshot.tokenUsage
   expect(await store.readAllMessages(fork.id)).toEqual(await store.readAllMessages(source.id))
   expect(store.requireChat(source.id).statisticsState).toEqual(parentBefore)
   await store.setSessionToken(fork.id, "branch-session")
@@ -1067,13 +1071,13 @@ test.each(["claude", "codex"] as const)("%s forks keep context but reset tokens 
   const restored = new EventStore(root, () => "test"); await restored.initialize()
   expect(restored.requireChat(fork.id).statisticsState?.scope).toBe("fork")
   await restored.recordStatistics(fork.id, observation("branch-second", 20, 10030))
-  expect(restored.requireChat(fork.id).statisticsState?.snapshot.tokenUsage).toEqual({ uncachedInputTokens: 30, cacheReadTokens: 6, cacheWriteTokens: 4, outputTokens: 8 })
-  expect(restored.requireChat(fork.id).statisticsState?.snapshot.sessionStats.steps).toBe(2)
+  expect(restored.requireChat(fork.id).statisticsState?.snapshot.tokenUsage).toEqual({ uncachedInputTokens: base.uncachedInputTokens + 30, cacheReadTokens: base.cacheReadTokens + 6, cacheWriteTokens: base.cacheWriteTokens + 4, outputTokens: base.outputTokens + 8 })
+  expect(restored.requireChat(fork.id).statisticsState?.snapshot.sessionStats.steps).toBe(3)
   const nested = await restored.forkChat(fork.id)
-  expect(nested.statisticsState?.snapshot.tokenUsage.outputTokens).toBe(0)
+  expect(nested.statisticsState?.snapshot).toEqual(restored.requireChat(fork.id).statisticsState?.snapshot)
   await restored.recordStatistics(nested.id, observation("nested-first", 5, 10035))
-  expect(restored.requireChat(nested.id).statisticsState?.snapshot.tokenUsage.uncachedInputTokens).toBe(5)
-  expect(restored.requireChat(fork.id).statisticsState?.snapshot.tokenUsage.uncachedInputTokens).toBe(30)
+  expect(restored.requireChat(nested.id).statisticsState?.snapshot.tokenUsage.uncachedInputTokens).toBe(base.uncachedInputTokens + 35)
+  expect(restored.requireChat(fork.id).statisticsState?.snapshot.tokenUsage.uncachedInputTokens).toBe(base.uncachedInputTokens + 30)
   expect(restored.requireChat(source.id).statisticsState).toEqual(parentBefore)
 })
 

@@ -14,7 +14,7 @@ export type StatisticsInput =
   | { runId: string; events: DshEvent[]; usageOnly?: boolean; nativeTokenUsage?: TokenBuckets }
   | { native: SessionStatistics }
 export interface StatisticsRecord {
-  /** Forks count observed settlements, never inherited native thread totals. */
+  /** After the fork checkpoint, apply settlements only to avoid double-counting native totals. */
   scope?: "fork"
   version: 1
   runId: string | null
@@ -33,7 +33,7 @@ export function createForkSessionStatistics(): StatisticsRecord {
   } }
 }
 
-/** Assign durable turn coordinates and select native or branch-local usage. */
+/** Assign durable turn coordinates and select native totals or incremental usage. */
 export function updateSessionStatistics(previous: StatisticsRecord | undefined, input: StatisticsInput): StatisticsRecord {
   let stats = previous?.stats ?? sessionStatsProjectionDefinition.init()
   let usage = previous?.usage ?? tokenUsageProjectionDefinition.init()

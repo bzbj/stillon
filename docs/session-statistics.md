@@ -27,12 +27,15 @@ decode time runs from the first qualifying text, reasoning or tool delta to the
 assembled assistant message. The original retry, replacement, cancellation,
 overlapping-tool and short-window behavior is preserved. There is no smoothing.
 
-Forked conversations keep their copied context and start statistics at zero.
-Each branch counts only its own subsequent input, cache and output usage, plus
-its own timing. Reusing inherited context in a new request still counts as
-input/cache usage for that request. Parent statistics remain unchanged.
-Forks retain this scope across restart and nested forks; their per-step native
-usage feeds the original DSH fold instead of inheriting Codex thread totals.
+New forks inherit the available statistics for the copied history. Like
+[DSH fork seeds](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/session/src/fork.ts)
+and [projection replay](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/session-data/src/state.ts),
+this includes the shared prefix. StillOn copies the idle session's folded
+checkpoint because it does not retain the raw statistics event stream.
+Each branch then applies its own per-step usage and timing independently.
+Codex cumulative thread totals cannot overwrite the fork checkpoint.
+Do not sum branch totals for billing. Untracked history and pre-change
+forks are not backfilled.
 DeepSeek Harness forking is currently unsupported.
 
 Codex App Server's native cumulative counters also cover ordinary resumed threads.
