@@ -5,6 +5,12 @@ on:
     types: [published]
 
 jobs:
+  security:
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+
   desktop:
     needs: publish
     if: "${{ !contains(github.event.release.body, '<!-- stillon-release: source-only -->') }}"
@@ -44,6 +50,7 @@ jobs:
           gh release upload "$RELEASE_TAG" dist/desktop/release/stillon-release.json
 
   publish:
+    needs: security
     runs-on: ubuntu-latest
     permissions:
       contents: write
