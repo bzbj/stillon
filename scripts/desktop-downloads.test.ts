@@ -10,7 +10,10 @@ test("publish only complete installer tables and keep the original notes once", 
     expect(body).toContain("https://github.com/bzbj/stillon/releases/download/v1.2.3/" + name)
     expect(body).toContain("https://stillon.cc/downloads/v1.2.3/" + name)
   }
-  expect(body.endsWith(release.body)).toBe(true)
+  const downloads = desktopNotes({ ...release, body: "" })
+  expect(downloads.startsWith("<!-- stillon-desktop-downloads -->\n## Desktop downloads")).toBe(true)
+  expect(body).toBe(release.body + "\n\n" + downloads)
+  expect(desktopNotes({ ...release, body: release.body + "\n" })).toBe(body)
   expect(desktopNotes({ ...release, body })).toBe(body)
   expect(() => desktopNotes({ ...release, assets: assets.slice(1) })).toThrow("Missing installer")
 })

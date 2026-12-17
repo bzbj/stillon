@@ -19,10 +19,12 @@ export function desktopNotes(release: Release) {
     lines.push("| " + (mac ? "macOS" : "Windows") + " | " + label + " | [" + link + "](" + github + "/" + name + ") | [" + link + "](" + mirror + "/" + name + ") |")
   }
   if (release.body.includes(marker)) return release.body
-  return [...lines, "",
+  const downloads = [...lines, "",
     "These unsigned beta installers include Bun and the Connect tunnel client (frpc). First setup works without GitHub. Email verification and remote access require a network connection. Install and sign in to your coding agent separately.",
     "", "[Setup guide](https://stillon.cc/setup/) · [SHA-256](" + mirror + "/SHA256SUMS.txt) · The mirror may take up to 30 minutes to sync.",
-    "", release.body].join("\n")
+  ].join("\n")
+  const notes = release.body.trimEnd()
+  return notes ? notes + "\n\n" + downloads : downloads
 }
 
 if (import.meta.main) process.stdout.write(desktopNotes(JSON.parse(await Bun.stdin.text())))
