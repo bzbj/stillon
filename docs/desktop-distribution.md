@@ -207,15 +207,13 @@ a running helper. Normal in-app runtime updates keep the controller pinned.
 
 ## Independent Connect component
 
-The application payload contains `runtime/frp-component.json`, not an frpc
-executable. It seals the required upstream version, platform, architecture,
-HTTPS archive URL, archive SHA-256 and installed executable SHA-256/size.
-Building StillOn reads this small requirement without downloading, extracting
-or executing frpc.
+The runtime seals the platform, version, archive and executable hashes in
+`runtime/frp-component.json`. Update archives stay small. Native DMGs and EXEs
+include a separate `connect-seed` directory beside the payload with the verified
+frpc client and upstream LICENSE. No frps server is installed.
 
-First-time desktop setup downloads and verifies the component before starting
-background services, so a successful component setup is ready for email linking
-without another download. An otherwise healthy local installation remains usable
+First setup and installer migrations verify the seed against the runtime pin and
+populate the shared cache without GitHub access. An otherwise healthy local installation remains usable
 if downloading or running the helper fails; Remote access shows the component
 failure and an explicit **Repair Connect component** action. A cold start under
 an older updater controller may make one asynchronous preparation attempt; local
@@ -245,7 +243,10 @@ changes exclusions, removes quarantine attributes, or promises permanent trust.
 
 The checked-in `src/server/connect/frp-components.json` pins the upstream
 **unsigned** 0.71.1 artifacts, matching the existing unsigned beta channel.
-Setup downloads directly from the pinned upstream release. This component flow
+For repair, mirror the four unchanged desktop archives under
+`https://stillon.cc/downloads/frp-<version>/` and verify their SHA-256 before
+publishing. Download failures or archive mismatches fall back to the pinned
+upstream URL. Both paths verify the archive and executable before installation. This component flow
 does not use signing certificates, notarization credentials or a separate
 StillOn component build/publication workflow. When changing frp, update the
 target descriptors and verify both archive and executable hashes. Subsequent
@@ -281,7 +282,7 @@ following a component failure.
 
 The current pinned unsigned component is not a supported guarantee of execution
 with Smart App Control enabled. Signing the outer installer does not sign this
-independently downloaded helper. A future trusted component publication must
+separately verified helper. A future trusted component publication must
 verify upstream provenance before signing, then pin the final signed executable
 and archive digests. Certificate-backed publication, Defender classification and
 physical Windows ARM64 acceptance with Smart App Control enabled remain separate

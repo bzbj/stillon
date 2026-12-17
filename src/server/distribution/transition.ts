@@ -132,7 +132,7 @@ export async function requestDesktopTransition(source: string, root: string) {
   const newRuntime = path.join(root, "releases", "desktop-" + bundle.buildId + "-" + id)
   await copyBundle(source, newRuntime, bundle)
   await prepareRuntimeTransport(newRuntime, { homeDirectory: oldDeployment.launch.homeDirectory,
-    localAppDataDirectory: oldDeployment.launch.localAppDataDirectory, legacyRuntime: oldRuntime })
+    localAppDataDirectory: oldDeployment.launch.localAppDataDirectory, installerSource: source, legacyRuntime: oldRuntime })
   const directory = path.join(root, "controllers", "desktop-" + id)
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const executable = path.join(directory, oldDeployment.platform === "win32" ? "bun.exe" : "bun")

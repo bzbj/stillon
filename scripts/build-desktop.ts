@@ -4,7 +4,7 @@ import pkg from "../package.json"
 import { artifactName, BUNDLE_FILE, bundleFiles, bunRelativePath, sha256, validateBundle, type ReleaseArtifact, type RuntimeBundle } from "../src/server/distribution/bundle"
 import { updateTarget } from "../src/server/updater/model"
 import transportComponents from "../src/server/connect/frp-components.json"
-import { TRANSPORT_DESCRIPTOR, validateTransportComponent } from "../src/server/connect/transport-component"
+import { downloadTransport, readTransportArchive, transportBinary, TRANSPORT_DESCRIPTOR, validateTransportComponent } from "../src/server/connect/transport-component"
 import { CLAUDE_COMPONENT_DESCRIPTOR, claudeComponentFromLock } from "../src/server/claude-component"
 import { desktopConnectConfig } from "../src/server/connect/config"
 import { buildBundledIntegrations } from "./build-integrations"
@@ -61,6 +61,7 @@ async function buildMacInstaller() {
   await mkdir(path.join(contents, "Resources"), { recursive: true })
   await copyFile(path.join(output, "StillOn.icns"), path.join(contents, "Resources", "StillOn.icns"))
   await cp(runtime, path.join(contents, "Resources", "payload"), { recursive: true })
+  await cp(path.join(output, "connect-seed"), path.join(contents, "Resources", "connect-seed"), { recursive: true })
   await run(["/usr/bin/clang", "-fobjc-arc", "-framework", "Cocoa", "-mmacosx-version-min=13.0", "packaging/macos/launcher.m", "-o", path.join(contents, "MacOS", "StillOn")])
   await writeFile(path.join(contents, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -97,6 +98,7 @@ async function buildWindowsInstaller() {
   const app = path.join(output, "windows")
   await mkdir(app, { recursive: true })
   await cp(runtime, path.join(app, "payload"), { recursive: true })
+  await cp(path.join(output, "connect-seed"), path.join(app, "connect-seed"), { recursive: true })
   const compiler = path.join(process.env.WINDIR ?? "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
   await run([compiler, "/nologo", "/target:winexe", "/platform:anycpu", `/win32icon:${path.join(repository, "packaging", "windows", "StillOn.ico")}`, "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", "/reference:System.Web.Extensions.dll", `/out:${path.join(app, "StillOn.exe")}`, path.join(repository, "packaging", "windows", "Launcher.cs")])
   const iscc = process.env.ISCC_PATH ?? "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"
@@ -138,8 +140,7 @@ async function main() {
   }
   await mkdir(path.join(runtime, "runtime"), { recursive: true })
   await buildBundledIntegrations(path.join(runtime, "dist/integrations"))
-  // Seal only the independent component requirement. Normal StillOn builds do
-  // not download, unpack or execute frpc; the installer prepares it once.
+  // Update archives carry the requirement only. Native installers also seed the cache.
   const selected = transportComponents.filter(c => c.platform === target.platform && c.architecture === target.architecture)
   if (selected.length !== 1) throw new Error("A unique Connect component is required for this target")
   const component = validateTransportComponent(selected[0], target)
@@ -195,6 +196,11 @@ async function main() {
   const artifact: ReleaseArtifact = { ...target, buildId, name: path.basename(archive), size: bytes.byteLength, sha256: sha256(bytes) }
   await writeFile(path.join(release, `artifact-${target.platform}-${target.architecture}.json`), JSON.stringify(artifact, null, 2) + "\n")
   if (process.argv.includes("--runtime-only")) return
+  const seed = path.join(output, "connect-seed")
+  await mkdir(seed)
+  const { binary, license } = await readTransportArchive(await downloadTransport(component), component)
+  await writeFile(path.join(seed, transportBinary(component)), binary, { mode: 0o755 })
+  await writeFile(path.join(seed, "LICENSE"), license)
   if (target.platform === "darwin") await buildMacInstaller()
   else await buildWindowsInstaller()
   console.timeEnd("desktop build")

@@ -153,7 +153,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     await atomicJson(marker, install)
   }
   const port = options.port ?? 3210
-  await prepareRuntimeTransport(install.runtime, { homeDirectory: home })
+  await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: source })
   desktopProgress("Starting the StillOn background service…")
   await manageService("install", {
     responsibleExecutable: target.platform === "darwin" ? await installAgentHelper(install.runtime, home) : undefined,

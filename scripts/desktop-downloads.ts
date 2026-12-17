@@ -1,0 +1,28 @@
+type Release = { tagName: string; body: string; assets: { name: string }[] }
+
+export function desktopNotes(release: Release) {
+  const tag = release.tagName
+  if (!/^v\d+\.\d+\.\d+(?:\.\d+)?$/.test(tag)) throw new Error("Invalid release tag")
+  const marker = "<!-- stillon-desktop-downloads -->"
+  const lines = [marker, "## Desktop downloads", "",
+    "| System | Processor | GitHub | StillOn mirror |", "| --- | --- | --- | --- |"]
+  const mirror = "https://stillon.cc/downloads/" + tag
+  for (const [os, cpu, label] of [
+    ["macos", "arm64", "Apple silicon"], ["macos", "x64", "Intel"],
+    ["windows", "x64", "Intel / AMD x64"], ["windows", "arm64", "ARM64"],
+  ] as const) {
+    const mac = os === "macos"
+    const name = "StillOn-" + tag.slice(1) + "-" + os + "-" + cpu + "-unsigned" + (mac ? ".dmg" : "-setup.exe")
+    if (!release.assets.some(asset => asset.name === name)) throw new Error("Missing installer: " + name)
+    const link = "Download " + (mac ? "DMG" : "EXE")
+    const github = "https://github.com/bzbj/stillon/releases/download/" + tag
+    lines.push("| " + (mac ? "macOS" : "Windows") + " | " + label + " | [" + link + "](" + github + "/" + name + ") | [" + link + "](" + mirror + "/" + name + ") |")
+  }
+  if (release.body.includes(marker)) return release.body
+  return [...lines, "",
+    "These unsigned beta installers include Bun and the Connect tunnel client (frpc). First setup works without GitHub. Email verification and remote access require a network connection. Install and sign in to your coding agent separately.",
+    "", "[Setup guide](https://stillon.cc/setup/) · [SHA-256](" + mirror + "/SHA256SUMS.txt) · The mirror may take up to 30 minutes to sync.",
+    "", release.body].join("\n")
+}
+
+if (import.meta.main) process.stdout.write(desktopNotes(JSON.parse(await Bun.stdin.text())))

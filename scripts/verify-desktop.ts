@@ -51,14 +51,17 @@ try {
   if (!component) throw new Error("Packaged Connect component requirement is missing")
   const componentProfile = path.join(root, "component-profile")
   const location = { homeDirectory: componentProfile, localAppDataDirectory: path.join(componentProfile, "AppData/Local") }
-  const installed = await prepareTransport(component, location)
-  if (installed.reused) throw new Error("First component preparation unexpectedly reused an installation")
+  const installerSource = path.resolve("dist/desktop", target.platform === "darwin"
+    ? "macos/StillOn.app/Contents/Resources/payload" : "windows/payload")
+  const offline = async (): Promise<never> => { throw new Error("Unexpected Connect download") }
+  const installed = await prepareTransport(component, { ...location, installerSource, effects: { download: offline } })
+  if (installed.source !== "installer") throw new Error("Missing verified installer seed")
   const before = await lstat(installed.file)
   const cached = await prepareTransport(component, { ...location, effects: {
     download: async () => { throw new Error("Unexpected repeat component download") }, probe: async () => { throw new Error("Unexpected repeat component execution") },
   } })
   if (!cached.reused || cached.file !== installed.file || (await lstat(cached.file)).mtimeMs !== before.mtimeMs) throw new Error("Unchanged component was rewritten")
-  checks.push("sealed Connect configuration; no embedded frpc; independent first install; verified cache reuse without download, execution or rewrite")
+  checks.push("sealed Connect configuration; lean update archive; offline installer seed; verified cache reuse without download, execution or rewrite")
   const executable = path.join(runtime, bunRelativePath(target.platform))
   const actual = JSON.parse(await run([executable, "--no-env-file", "-e", "console.log(JSON.stringify({platform:process.platform,architecture:process.arch}))"], env))
   if (actual.platform !== target.platform || actual.architecture !== target.architecture) throw new Error("Bundled runtime architecture mismatch")
@@ -80,7 +83,7 @@ try {
     await seedAppearanceFixture(path.join(profile, ".stillon"))
     nativeStarted = true
     started = performance.now()
-    await run([executable, "--no-env-file", path.join(runtime, "bin/desktop"), "--no-open"], env)
+    await run([path.join(installerSource, bunRelativePath(target.platform)), "--no-env-file", path.join(installerSource, "bin/desktop"), "--no-open"], env)
     timings.firstNativeSetup = Math.round(performance.now() - started)
     const health = await (await localFetch("http://127.0.0.1:3210/health")).json() as { ok?: boolean; version?: string }
     if (!health.ok || health.version !== bundle.version) throw new Error("Native installed service is unhealthy")
@@ -105,7 +108,7 @@ try {
     }, 20_000)
     checks.push("native per-user service with no recurring setup or updater task")
     const nativeCache = transportRoot(target.platform, profile, env.LOCALAPPDATA)
-    const nativeComponent = await prepareTransport(component, { cacheRoot: nativeCache })
+    const nativeComponent = await prepareTransport(component, { cacheRoot: nativeCache, effects: { download: offline } })
     if (!nativeComponent.reused) throw new Error("First native setup did not prepare the Connect component")
     // Launching again must open the existing deployment, preserving identity.
     started = performance.now()

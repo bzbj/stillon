@@ -11,7 +11,7 @@ import { downloadTransport, readTransportArchive, TRANSPORT_DESCRIPTOR, transpor
 
 export interface TransportLocation { homeDirectory?: string; localAppDataDirectory?: string; cacheRoot?: string }
 interface TransportReceipt { schema: 1; sha256: string; phase: "preparing" | "ready" | "failed"; error?: TransportErrorCode }
-export interface PreparedTransport { file: string; reused: boolean; source: "cache" | "legacy" | "download" }
+export interface PreparedTransport { file: string; reused: boolean; source: "cache" | "installer" | "legacy" | "download" }
 export interface TransportStatus { state: "ready" | "missing" | "preparing" | "error"; version: string; error?: TransportErrorCode }
 interface TransportEffects {
   download?: (component: TransportComponent) => Promise<Uint8Array>
@@ -135,7 +135,7 @@ async function acquire(lock: string) {
 
 /** Explicit install/update preparation only. The connector's retry loop never downloads. */
 export function prepareTransport(component: TransportComponent, options: TransportLocation & {
-  repair?: boolean; legacyRuntime?: string; progress?: (message: string) => void; effects?: TransportEffects
+  repair?: boolean; installerSource?: string; legacyRuntime?: string; progress?: (message: string) => void; effects?: TransportEffects
 } = {}): Promise<PreparedTransport> {
   validateTransportComponent(component)
   const files = locations(component, options), key = files.directory
@@ -186,13 +186,19 @@ export function prepareTransport(component: TransportComponent, options: Transpo
       if (!options.repair && await receipt(files.receipt, component)) throw new TransportError("CONNECTOR_REPAIR_REQUIRED")
       await atomicJson(files.receipt, { schema: 1, sha256: component.executable.sha256, phase: "preparing" } satisfies TransportReceipt)
       let data: { binary: Uint8Array; license: Uint8Array } | undefined, source: PreparedTransport["source"] = "download"
-      if (options.legacyRuntime) {
+      for (const [kind, directory] of [
+        ["installer", options.installerSource && path.resolve(options.installerSource, "..", "connect-seed")],
+        ["legacy", options.legacyRuntime && path.join(options.legacyRuntime, "runtime/frp")],
+      ] as const) {
+        if (!directory) continue
         try {
-          const directory = path.join(options.legacyRuntime, "runtime/frp")
           const file = await validBinary(directory, component), license = path.join(directory, "LICENSE")
-          if ((await regularFile(license)).size > 128 * 1024) throw new Error()
-          data = { binary: await readFile(file), license: await readFile(license) }; source = "legacy"
-        } catch { /* Only byte-identical legacy helpers are eligible for migration. */ }
+          const size = (await regularFile(license)).size
+          if (!size || size > 128 * 1024) throw new Error()
+          data = { binary: await readFile(file), license: await readFile(license) }
+          source = kind
+          break
+        } catch { /* Only byte-identical helpers are eligible for migration. */ }
       }
       if (!data) {
         options.progress?.("Downloading the Connect component…")
@@ -231,7 +237,7 @@ export function prepareTransport(component: TransportComponent, options: Transpo
 
 /** Component errors never roll back an otherwise healthy local application. */
 export async function prepareRuntimeTransport(runtime: string, options: TransportLocation & {
-  legacyRuntime?: string; report?: (message: string) => void
+  installerSource?: string; legacyRuntime?: string; report?: (message: string) => void
 } = {}) {
   const report = options.report ?? console.warn
   try {

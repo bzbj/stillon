@@ -101,7 +101,7 @@ jobs:
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
       - run: bun run check
-      - run: bun test src/server/distribution src/server/updater src/server/connect --timeout 30000
+      - run: bun test scripts/desktop-downloads.test.ts src/server/distribution src/server/updater src/server/connect --timeout 30000
       - name: Install pinned Inno Setup compiler
         if: runner.os == 'Windows'
         shell: pwsh

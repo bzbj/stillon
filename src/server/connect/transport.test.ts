@@ -348,3 +348,33 @@ test("explicit repair overlapping a failed ordinary check still restores a missi
   expect(await resolveTransport(f.component, f.options)).toBe(first.file)
   expect(f.counts()).toEqual({ downloads: 2, probes: 2 })
 })
+
+test("fresh installer seeds the cache offline and rejects a mismatched client", async () => {
+  for (const valid of [true, false]) {
+    const f = await fixture()
+    const directory = path.join(f.root, "connect-seed")
+    await mkdir(directory)
+    await writeFile(path.join(directory, transportBinary(f.component)), valid ? f.binary : "wrong", { mode: 0o755 })
+    await writeFile(path.join(directory, "LICENSE"), "license")
+    const options = { ...f.options, installerSource: path.join(f.root, "payload") }
+    const result = await prepareTransport(f.component, options)
+    expect(await readFile(result.file)).toEqual(Buffer.from(f.binary))
+    expect((await prepareTransport(f.component, options)).source).toBe("cache")
+    expect(f.counts()).toEqual({ downloads: valid ? 0 : 1, probes: 1 })
+  }
+})
+
+test("desktop component repair prefers verified mirror bytes and falls back to upstream", async () => {
+  const c = validateTransportComponent(pinned[0], pinned[0])
+  const bytes = new Uint8Array([1, 2])
+  const component = { ...c, archive: { ...c.archive, sha256: transportHash(bytes) } }
+  const mirror = "https://stillon.cc/downloads/frp-" + c.version + "/" + path.basename(c.archive.url)
+  for (const valid of [true, false]) {
+    const urls: string[] = []
+    expect(await downloadTransport(component, async url => {
+      urls.push(url)
+      return new Response(valid || url === c.archive.url ? bytes : new Uint8Array([3]))
+    })).toEqual(bytes)
+    expect(urls).toEqual(valid ? [mirror] : [mirror, c.archive.url])
+  }
+})

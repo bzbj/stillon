@@ -48,6 +48,8 @@ jobs:
         run: |
           gh release upload "$RELEASE_TAG" dist/desktop/release/*.tar.gz dist/desktop/release/*.dmg dist/desktop/release/*-setup.exe
           gh release upload "$RELEASE_TAG" dist/desktop/release/stillon-release.json
+          gh release view "$RELEASE_TAG" --json tagName,body,assets | bun scripts/desktop-downloads.ts > "$RUNNER_TEMP/notes.md"
+          gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/notes.md"
 
   publish:
     needs: security

@@ -89,9 +89,24 @@ export async function readTransportArchive(bytes: Uint8Array, component: Transpo
   } catch { throw new TransportError("CONNECTOR_INTEGRITY_FAILED") }
 }
 
-export async function downloadTransport(component: TransportComponent, fetcher: (url: string, options?: RequestInit) => Promise<Response> = fetch) {
+type FetchTransport = (url: string, options?: RequestInit) => Promise<Response>
+
+export async function downloadTransport(component: TransportComponent, fetcher: FetchTransport = fetch) {
+  const { url, sha256 } = component.archive
+  const base = `https://github.com/fatedier/frp/releases/download/v${component.version}/`
+  const filename = url.slice(base.length)
+  if (url.startsWith(base) && /^frp_[0-9.]+_(windows|darwin)_(amd64|arm64)\.(zip|tar\.gz)$/.test(filename)) {
+    try {
+      const bytes = await fetchArchive(`https://stillon.cc/downloads/frp-${component.version}/${filename}`, fetcher, 20_000)
+      if (transportHash(bytes) === sha256) return bytes
+    } catch { /* The pinned upstream remains available if the mirror is offline. */ }
+  }
+  return fetchArchive(url, fetcher, 120_000)
+}
+
+async function fetchArchive(url: string, fetcher: FetchTransport, timeout: number) {
   try {
-    const response = await fetcher(component.archive.url, { signal: AbortSignal.timeout(120_000) })
+    const response = await fetcher(url, { signal: AbortSignal.timeout(timeout) })
     if (!response.ok || !response.body || Number(response.headers.get("content-length")) > MAX_TRANSPORT_BYTES) throw new Error()
     const chunks: Uint8Array[] = [], reader = response.body.getReader()
     let size = 0
