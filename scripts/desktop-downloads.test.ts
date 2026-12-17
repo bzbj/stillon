@@ -11,7 +11,7 @@ test("publish only complete installer tables and keep the original notes once", 
     expect(body).toContain("https://stillon.cc/downloads/v1.2.3/" + name)
   }
   const downloads = desktopNotes({ ...release, body: "" })
-  expect(downloads.startsWith("<!-- stillon-desktop-downloads -->\n## Desktop downloads")).toBe(true)
+  expect(downloads.startsWith("## Desktop downloads")).toBe(true)
   expect(body).toBe(release.body + "\n\n" + downloads)
   expect(desktopNotes({ ...release, body: release.body + "\n" })).toBe(body)
   expect(desktopNotes({ ...release, body })).toBe(body)

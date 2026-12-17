@@ -593,6 +593,16 @@ describe("SettingsHeaderButton", () => {
 })
 
 describe("ChangelogSection", () => {
+  test("hides the legacy download marker and keeps the download section", () => {
+    const release = { ...SAMPLE_RELEASES[0], body: "<!-- stillon-desktop-downloads -->\r\n## Desktop downloads\r\n\r\n[Setup guide](https://stillon.cc/setup/)" }
+    const html = renderToStaticMarkup(
+      <ChangelogSection status="success" releases={[release]} error={null} onRetry={() => {}} currentVersion="0.8.1" />
+    )
+    expect(html).not.toContain("stillon-desktop-downloads")
+    expect(html).toContain("Desktop downloads")
+    expect(html).toContain("https://stillon.cc/setup/")
+  })
+
   test("renders release cards, markdown, links, and prerelease badges", () => {
     const html = renderToStaticMarkup(
       <ChangelogSection

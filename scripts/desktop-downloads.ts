@@ -3,8 +3,8 @@ type Release = { tagName: string; body: string; assets: { name: string }[] }
 export function desktopNotes(release: Release) {
   const tag = release.tagName
   if (!/^v\d+\.\d+\.\d+(?:\.\d+)?$/.test(tag)) throw new Error("Invalid release tag")
-  const marker = "<!-- stillon-desktop-downloads -->"
-  const lines = [marker, "## Desktop downloads", "",
+  const heading = "## Desktop downloads"
+  const lines = [heading, "",
     "| System | Processor | GitHub | StillOn mirror |", "| --- | --- | --- | --- |"]
   const mirror = "https://stillon.cc/downloads/" + tag
   for (const [os, cpu, label] of [
@@ -18,7 +18,7 @@ export function desktopNotes(release: Release) {
     const github = "https://github.com/bzbj/stillon/releases/download/" + tag
     lines.push("| " + (mac ? "macOS" : "Windows") + " | " + label + " | [" + link + "](" + github + "/" + name + ") | [" + link + "](" + mirror + "/" + name + ") |")
   }
-  if (release.body.includes(marker)) return release.body
+  if (release.body.split(/\r?\n/).includes(heading)) return release.body
   const downloads = [...lines, "",
     "These unsigned beta installers include Bun and the Connect tunnel client (frpc). First setup works without GitHub. Email verification and remote access require a network connection. Install and sign in to your coding agent separately.",
     "", "[Setup guide](https://stillon.cc/setup/) · [SHA-256](" + mirror + "/SHA256SUMS.txt) · The mirror may take up to 30 minutes to sync.",

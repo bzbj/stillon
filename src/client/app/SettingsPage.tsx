@@ -611,7 +611,7 @@ export function ChangelogSection({
             {release.body?.trim() ? (
               <div className="prose prose-sm mt-5 max-w-none text-foreground dark:prose-invert">
                 <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                  {release.body}
+                  {release.body.replace(/^<!-- stillon-desktop-downloads -->\r?\n/gm, "")}
                 </Markdown>
               </div>
             ) : (
