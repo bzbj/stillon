@@ -5,22 +5,39 @@ import { encodeWindowsPowerShell } from "../service/windows"
 // group SID in a filtered token does not grant the worker write access.
 const inspectTask = String.raw`
 $ErrorActionPreference = 'Stop'
-$scheduler = New-Object -ComObject Schedule.Service
-$scheduler.Connect()
-$task = $scheduler.GetFolder('\').GetTask('StillOn')
-$acl = [System.Security.AccessControl.RawSecurityDescriptor]::new($task.GetSecurityDescriptor(4))
-$id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
-$principal = [System.Security.Principal.WindowsPrincipal]::new($id)
-if ($null -eq $acl.DiscretionaryAcl) { 'allowed'; exit 0 }
-foreach ($ace in $acl.DiscretionaryAcl) {
-  if ($ace.AceFlags -band [System.Security.AccessControl.AceFlags]::InheritOnly) { continue }
-  if (!($ace -is [System.Security.AccessControl.CommonAce]) -or $ace.IsCallback) { 'unknown'; exit 0 }
-  if (!($ace.AccessMask -band 0x50000002)) { continue }
-  $sid = $ace.SecurityIdentifier
-  if ($ace.AceQualifier -eq 'AccessDenied' -and ($id.User.Equals($sid) -or $id.Groups.Contains($sid))) { 'denied'; exit 0 }
-  if ($ace.AceQualifier -eq 'AccessAllowed' -and ($id.User.Equals($sid) -or $principal.IsInRole($sid))) { 'allowed'; exit 0 }
+$stage = 'connect'
+try {
+  $scheduler = New-Object -ComObject Schedule.Service
+  $null = $scheduler.Connect()
+  $stage = 'descriptor'
+  $task = $scheduler.GetFolder('\').GetTask('StillOn')
+  $sddl = $task.GetSecurityDescriptor(7)
+  $stage = 'rules'
+  $security = New-Object System.Security.AccessControl.FileSecurity
+  $security.SetSecurityDescriptorSddlForm($sddl)
+  $rules = $security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+  $stage = 'identity'
+  $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = [System.Security.Principal.WindowsPrincipal]::new($identity)
+  $stage = 'access'
+  foreach ($rule in $rules) {
+    if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+    if (!([int]$rule.FileSystemRights -band 0x50000002)) { continue }
+    $sid = $rule.IdentityReference
+    if ($rule.AccessControlType -eq 'Deny' -and ($identity.User.Equals($sid) -or $identity.Groups.Contains($sid))) {
+      [Console]::WriteLine('denied')
+      exit 0
+    }
+    if ($rule.AccessControlType -eq 'Allow' -and ($identity.User.Equals($sid) -or $principal.IsInRole($sid))) {
+      [Console]::WriteLine('allowed')
+      exit 0
+    }
+  }
+  [Console]::WriteLine('denied')
+} catch {
+  [Console]::WriteLine(('check:{0}:{1}:{2}' -f $stage, $_.Exception.GetType().Name, $_.Exception.HResult))
+  exit 1
 }
-'denied'
 `
 
 export class TaskAccessError extends Error {}
@@ -28,6 +45,8 @@ export class TaskAccessError extends Error {}
 export async function checkTaskAccess(run: ServiceCommandRunner) {
   const result = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodeWindowsPowerShell(inspectTask)]).catch(() => null)
   if (result?.code === 0 && !result.signal && result.stdout.trim() === "allowed") return
-  const reason = result?.stdout.trim() === "denied" ? "Windows denied write access to" : "Could not verify write access to"
-  throw new TaskAccessError(reason + " the StillOn scheduled task. Setup stopped before switching services. Check the task permissions for the signed-in account in Task Scheduler and retry setup.")
+  const detail = result?.stdout.trim() ?? ""
+  const diagnostic = /^check:[a-z]+:[A-Za-z]+:-?[0-9]+$/.test(detail) ? detail : "exit=" + (result?.code ?? "unavailable")
+  const reason = detail === "denied" ? "Windows denied write access to" : "Could not verify write access to"
+  throw new TaskAccessError(reason + " the StillOn scheduled task (" + diagnostic + "). Setup stopped before switching services. Check the task permissions for the signed-in account in Task Scheduler and retry setup.")
 }
