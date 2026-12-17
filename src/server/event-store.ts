@@ -985,6 +985,11 @@ export class EventStore {
 
     const chatId = crypto.randomUUID()
     const createdAt = Date.now()
+    // Idle forks copy the full transcript. Its DSH fold is the checkpoint
+    // for that same prefix, including any observations awaiting a batch.
+    this.foldStatisticsInputs()
+    const inherited = this.shouldCollectStatistics(sourceChatId) && sourceChat.statisticsState
+      ? structuredClone(sourceChat.statisticsState) : undefined
     const createEvent: ChatEvent = {
       v: STORE_VERSION,
       type: "chat_created",
@@ -996,6 +1001,13 @@ export class EventStore {
       title: getForkedChatTitle(sourceChat.title),
     }
     await this.append(this.chatsLogPath, createEvent)
+    if (inherited && this.shouldCollectStatistics(chatId) && this.shouldCollectStatistics(sourceChatId)) {
+      this.requireChat(chatId).statisticsState = { ...inherited, scope: "fork" }
+      this.statisticsDirty.add(chatId)
+      await this.flushStatistics()
+      if (this.statisticsDirty.has(chatId)) await this.flushStatistics()
+      await this.statisticsWriteChain
+    }
     if (sourceChat.lastTurnPreferences) {
       await this.setChatTurnPreferences(chatId, sourceChat.lastTurnPreferences)
     } else {
