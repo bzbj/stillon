@@ -1,3 +1,4 @@
+import { jitteredRetryMs } from "../../shared/retry-jitter"
 import { connectorLaunchError } from "./launch-error"
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { rootCertificates } from "node:tls"
@@ -297,7 +298,7 @@ export async function createConnector(options: ConnectorOptions) {
         error = "CONNECTOR_BLOCKED"; componentStatus = { state: "error", version: component.version, error: "CONNECTOR_BLOCKED" }
         await stopTransport()
       }
-      nextBeat = now() + (routing?.retryDelay ?? 5_000)
+      nextBeat = now() + jitteredRetryMs(routing?.retryDelay ?? 5_000)
     } }).catch(() => {})
   }
   async function tick() {
@@ -368,7 +369,7 @@ export async function createConnector(options: ConnectorOptions) {
       error = caught instanceof ConnectorError ? caught.code : "SERVICE_UNAVAILABLE"
       if (error === "NOT_FOUND" && state?.binding) { status = "revoked"; state.paused = true; await save(); await stopTransport() }
       else if (error === "ACCESS_PAUSED") { status = "paused"; if (state) { state.paused = true; await save() }; await stopTransport() }
-      else { if (state?.binding) status = state.pendingUnbind ? "revocation-pending" : state.paused ? "paused" : "offline"; nextBeat = now() + (routing?.retryDelay ?? 5_000)
+      else { if (state?.binding) status = state.pendingUnbind ? "revocation-pending" : state.paused ? "paused" : "offline"; nextBeat = now() + jitteredRetryMs(routing?.retryDelay ?? 5_000)
         if (["CONNECTION_EXPIRED", "DEVICE_ALREADY_CONNECTED"].includes(error)) await stopTransport() }
     } finally { ticking = false }
   }
