@@ -1,6 +1,6 @@
 # Provider CLI updates
 
-Settings → Providers → CLI updates shows the executable StillOn actually
+Settings → Agent Engines → CLI updates shows the executable StillOn actually
 selects, its current version, and the publisher's latest non-preview GitHub
 release with its publication date and release notes. Opening the page or
 checking releases does not install anything. There is no recommended version

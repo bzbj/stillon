@@ -108,9 +108,9 @@ const sidebarItems = [
   },
   {
     id: "providers",
-    label: "Providers",
+    label: "Agent Engines",
     icon: MessageSquareQuote,
-    subtitle: "Manage the default chat provider and saved model settings for your enabled agents.",
+    subtitle: "Set up Codex, Claude Code and other engines. Choose defaults for new chats.",
   },
   {
     id: "usage",
@@ -1283,11 +1283,23 @@ export function WelcomeChecklist({ state }: { state: StillOnState }) {
         </div>
       </OnboardingStep>
       <OnboardingStep number={3} title="Set up your Agent" description="Choose Codex or Claude Code. One signed-in CLI is enough to start. Enable more agents in Integrations." complete={providerReady}>
-        <Link className="text-sm underline" to="/settings/providers">Open Providers</Link>
+        <Link className="text-sm underline" to="/settings/providers">Open Agent Engines</Link>
       </OnboardingStep>
       <Button onClick={() => { finishSetup(); navigate(settingsLandingPath(), { replace: true }) }}>Finish setup</Button>
     </div>
   </div>
+}
+
+export function EngineUsageLink({ snapshot, engine }: { snapshot: SubscriptionUsageSnapshot | null; engine: AgentProvider }) {
+  const usage = snapshot?.providers.find(item => item.provider === engine)
+  const remaining = usage?.windows.flatMap(window => {
+    const value = getRemainingUsagePercent(window.usedPercent)
+    return value === null ? [] : [`${window.label} · ${formatUsagePercent(value)} left`]
+  })
+  return <Link className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm underline underline-offset-4" to={`/settings/usage?provider=${engine}`}>
+    <span>View usage</span>
+    <span className="text-xs text-muted-foreground">{remaining?.join(" · ")}</span>
+  </Link>
 }
 
 function SubscriptionUsageProviderBlock({
@@ -2012,7 +2024,7 @@ function OwnerSettingsPage() {
   }, [handleReadLlmProvider, isConnecting, selectedPage])
 
   useEffect(() => {
-    if (selectedPage !== "usage" || isConnecting) return
+    if ((selectedPage !== "usage" && selectedPage !== "providers") || isConnecting) return
     void readSubscriptionUsage()
   }, [isConnecting, selectedPage, state.connectionStatus, state.socket])
 
@@ -2515,8 +2527,8 @@ function OwnerSettingsPage() {
                 ) : selectedPage === "providers" ? (
                   <div className="border-b border-border">
                     <SettingsRow
-                      title="Default Provider"
-                      description="The default harness for new chats. Last Used remembers the harness; new chats always use its defaults below."
+                      title="Default Agent Engine"
+                      description="Last Used remembers your most recent engine. New chats use the defaults below."
                       bordered={false}
                     >
                       <Select
@@ -2541,8 +2553,9 @@ function OwnerSettingsPage() {
                       </Select>
                     </SettingsRow>
 
-                    <p className="py-3 text-sm text-muted-foreground">Looking for another agent? <Link to="/settings/integrations" className="underline">Enable integrations</Link></p>
+                    <p className="py-3 text-sm text-muted-foreground">Looking for another engine? <Link to="/settings/integrations" className="underline">Enable integrations</Link></p>
                     <div className="py-5"><SegmentedControl value={providerTab} onValueChange={setProviderTab} options={state.availableProviders.map(provider => ({ value: provider.id, label: provider.id === "claude" ? "Claude Code" : provider.label }))} /></div>
+                    {(providerTab === "codex" || providerTab === "claude") && <EngineUsageLink engine={providerTab} snapshot={subscriptionUsageError ? null : subscriptionUsage} />}
                     <AgentSetupPanel key={providerTab} initialProvider={providerTab} showProviderPicker={false} hideUseWhenReady collapseWhenReady
                       machineName={confirmedMachineName} cliActions={(providerTab === "claude" || providerTab === "codex") ? <ProviderCliUpdatesPanel provider={providerTab} compact /> : undefined}
                       onStatus={() => {}} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }}>
@@ -2711,7 +2724,10 @@ function OwnerSettingsPage() {
                 ) : selectedPage === "usage" ? (
                   <div><SessionStatisticsSetting checked={appSettings?.showSessionStatistics === true} disabled={!appSettings || state.connectionStatus !== "connected"} onSave={value => handleWriteAppSettings({ showSessionStatistics: value })} />
                   <SubscriptionUsageSection
-                    snapshot={subscriptionUsage}
+                    snapshot={subscriptionUsage && requestedProvider ? {
+                      ...subscriptionUsage,
+                      providers: [...subscriptionUsage.providers].sort((a, b) => Number(b.provider === requestedProvider) - Number(a.provider === requestedProvider)),
+                    } : subscriptionUsage}
                     status={subscriptionUsageStatus}
                     error={subscriptionUsageError}
                     onRetry={() => {

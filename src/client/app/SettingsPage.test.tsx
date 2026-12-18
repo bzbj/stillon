@@ -210,6 +210,7 @@ describe("WelcomeChecklist", () => {
     )
 
     expect(html).toContain('href="/settings/about"')
+    expect(html).toContain("Open Agent Engines")
     expect(html).toContain('href="/settings/providers"')
     expect(html).not.toContain('id="onboarding-machine-name"')
     expect(html).toContain("Claude Code")
@@ -765,9 +766,9 @@ test("shared workspace settings expose Remote access without owner settings", ()
   try {
     const html = renderToStaticMarkup(<MemoryRouter initialEntries={["/settings/providers"]}><Routes><Route element={<Outlet context={{ openSidebar() {}, async handleSignOut() {} }} />}><Route path="/settings/:sectionId" element={<SettingsPage />} /></Route></Routes></MemoryRouter>)
     expect(html).toContain("Remote access")
-    expect(html).not.toContain("Providers")
+    expect(html).not.toContain("Agent Engines")
     expect(html).not.toContain("Appearance")
     expect(html).not.toContain("Sound settings")
-    expect(html).not.toContain("Default Provider")
+    expect(html).not.toContain("Default Agent Engine")
   } finally { initial.view = previous }
 })
