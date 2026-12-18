@@ -309,7 +309,10 @@ export function LocalDev({
                         className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                       >
                         <WorkspaceAvatar workspaceId={group.groupKey} className="size-6 shrink-0" />
-                        <span className="min-w-0 flex-1 truncate">{group.sidebarTitle ?? group.title}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{group.sidebarTitle ?? group.title}</span>
+                          {group.description && <span className="block truncate text-xs text-muted-foreground" title={group.description}>{group.description}</span>}
+                        </span>
                         {selectedProject?.groupKey === group.groupKey ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
                       </button>
                     ))}

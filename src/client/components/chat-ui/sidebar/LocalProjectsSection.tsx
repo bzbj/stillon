@@ -47,6 +47,7 @@ interface Props {
   onShowArchivedProject?: (projectId: string) => void
   onRunQuickCommand?: (projectId: string, command: QuickCommand) => void
   onOpenSchedules?: (projectId: string) => void
+  onIntroduction?: (projectId: string) => void
   onManageWorkspaceCommands?: (projectId: string) => void
   onNewLocalChat?: (localPath: string) => void
   onCopyPath?: (localPath: string) => void
@@ -72,6 +73,7 @@ interface SortableProjectGroupProps {
   onShowArchivedProject?: (projectId: string) => void
   onRunQuickCommand?: (projectId: string, command: QuickCommand) => void
   onOpenSchedules?: (projectId: string) => void
+  onIntroduction?: (projectId: string) => void
   onManageWorkspaceCommands?: (projectId: string) => void
   onNewLocalChat?: (localPath: string) => void
   onCopyPath?: (localPath: string) => void
@@ -238,6 +240,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
   onShowArchivedProject,
   onRunQuickCommand,
   onOpenSchedules,
+  onIntroduction,
   onManageWorkspaceCommands,
   onNewLocalChat,
   onCopyPath,
@@ -293,7 +296,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
           <TooltipTrigger asChild>
             <span data-stillon-part="workspace-title" className="min-w-0 flex-1 truncate text-sm font-semibold leading-5">{projectTitle}</span>
           </TooltipTrigger>
-          <TooltipContent side="right" sideOffset={4}><p>{projectTitle}</p><p>{localPath}</p><p className="mt-1 opacity-70">{description}</p></TooltipContent>
+          <TooltipContent side="right" sideOffset={4}><p>{projectTitle}</p>{group.description && <p className="my-1 max-w-xs whitespace-pre-wrap break-words">{group.description}</p>}<p>{localPath}</p><p className="mt-1 opacity-70">{description}</p></TooltipContent>
         </Tooltip>
         <ChevronRight aria-hidden="true" className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !collapsed && "rotate-90")} />
       </button>
@@ -328,6 +331,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
           onOpenSchedules={onOpenSchedules ? () => onOpenSchedules(groupKey) : undefined}
           onManageCommands={onManageWorkspaceCommands ? () => onManageWorkspaceCommands(groupKey) : undefined}
           onHide={() => onHideProject?.(groupKey)}
+          onIntroduction={onIntroduction ? () => onIntroduction(groupKey) : undefined}
           onCustomizeAvatar={() => setAvatarOpen(true)}
         >
           {header}
@@ -385,6 +389,7 @@ const LocalProjectsSectionImpl = function LocalProjectsSection({
   onShowArchivedProject,
   onRunQuickCommand,
   onOpenSchedules,
+  onIntroduction,
   onManageWorkspaceCommands,
   onNewLocalChat,
   onCopyPath,
@@ -503,6 +508,7 @@ const LocalProjectsSectionImpl = function LocalProjectsSection({
           onShowArchivedProject={onShowArchivedProject}
           onRunQuickCommand={onRunQuickCommand}
           onOpenSchedules={onOpenSchedules}
+          onIntroduction={onIntroduction}
           onManageWorkspaceCommands={onManageWorkspaceCommands}
           onNewLocalChat={onNewLocalChat}
           onCopyPath={onCopyPath}

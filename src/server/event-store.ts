@@ -1,3 +1,4 @@
+import { workspaceDescription } from "../shared/workspace-description"
 import { createForkSessionStatistics, updateSessionStatistics, type StatisticsInput, type SessionStatistics } from "../shared/session-statistics"
 import { isAddonProvider } from "../shared/types"
 import { createReadStream } from "node:fs"
@@ -104,6 +105,7 @@ interface ParsedReplayEvent {
 function getReplayEventPriority(event: StoreEvent) {
   switch (event.type) {
     case "project_opened":
+    case "project_description_set":
     case "project_sidebar_renamed":
     case "project_removed":
       return 0
@@ -529,6 +531,13 @@ export class EventStore {
         this.state.projectIdsByPath.delete(project.localPath)
         break
       }
+      case "project_description_set": {
+        const project = this.getProject(event.projectId)
+        if (!project) break
+        if (event.description) project.description = event.description
+        else delete project.description
+        break
+      }
       case "project_sidebar_renamed": {
         const project = this.state.projectsById.get(event.projectId)
         if (!project) break
@@ -913,6 +922,22 @@ export class EventStore {
       projectId,
     }
     await this.append(this.projectsLogPath, event)
+  }
+
+  async setProjectDescription(projectId: string, value: string, expected: string) {
+    const description = workspaceDescription(value)
+    const write = this.writeChain.then(async () => {
+      const project = this.getProject(projectId)
+      if (!project) throw new Error("Workspace not found")
+      const current = project.description ?? ""
+      if (current === description) return
+      if (current !== expected) throw new Error("Introduction changed elsewhere. Reopen to review it.")
+      const event: ProjectEvent = { v: STORE_VERSION, type: "project_description_set", timestamp: Date.now(), projectId, description }
+      await appendFile(this.projectsLogPath, JSON.stringify(event) + "\n", "utf8")
+      this.applyEvent(event)
+    })
+    this.writeChain = write.catch(() => {})
+    return write
   }
 
   async renameProjectSidebarTitle(projectId: string, title: string) {

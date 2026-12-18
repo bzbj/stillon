@@ -656,6 +656,7 @@ export interface SidebarProjectGroup {
   title: string
   realTitle: string
   sidebarTitle?: string
+  description?: string
   localPath: string
   chats: SidebarChatRow[]
   previewChats: SidebarChatRow[]

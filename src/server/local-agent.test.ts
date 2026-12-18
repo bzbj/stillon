@@ -24,6 +24,7 @@ test("agent files work on cold start with unreachable Connect and no enrollment"
   })
   try {
     const project = await app.store.openProject(dir, "docs")
+    await writeFile(path.join(dir, "WORKSPACE.md"), "Private draft")
     const origin = "http://127.0.0.1:" + app.port
     const base = origin + "/api/agent/v1/"
     const token = randomBytes(32).toString("base64url")
@@ -32,7 +33,10 @@ test("agent files work on cold start with unreachable Connect and no enrollment"
     expect((await call("workspaces")).status).toBe(401)
     const file = path.join(dataDir, "agent-token")
     await writeFile(file, token, { mode: 0o600 })
-    expect((await (await call("workspaces")).json()).some((p: any) => p.id === project.id)).toBe(true)
+    const entry = async () => (await (await call("workspaces")).json()).find((p: any) => p.id === project.id)
+    expect(await entry()).toEqual({ id: project.id, title: "docs" })
+    await app.store.setProjectDescription(project.id, "Published", "")
+    expect(await entry()).toEqual({ id: project.id, title: "docs", description: "Published" })
     expect(
       (
         await fetch(base + "tasks", {

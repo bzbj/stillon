@@ -25,6 +25,7 @@ import { getResolvedKeybindings } from "../lib/keybindings"
 import type { KeybindingsSnapshot, SidebarData, SidebarChatRow, SidebarView } from "../../shared/types"
 import type { ManagedUpdateStatus } from "../../shared/protocol"
 import type { StillOnState } from "./useStillOnState"
+import { WorkspaceIntroduction } from "./WorkspaceIntroduction"
 import type { SocketStatus } from "./socket"
 import {
   getSidebarJumpTargetIndex,
@@ -209,6 +210,8 @@ function StillOnSidebarImpl({
     else setSidebarWidth(clampSidebarWidth(configuredWidth ?? DEFAULT_SIDEBAR_WIDTH))
   }, [configuredWidth, safeMode])
   const [isResizingSidebar, setIsResizingSidebar] = useState(false)
+  const [introductionId, setIntroductionId] = useState<string | null>(null)
+  const introduction = data.projectGroups.find(group => group.groupKey === introductionId)
   const [commandsProjectId, setCommandsProjectId] = useState<string | null>(null)
   const storedCommands = useAppSettingsStore(store => store.settings?.quickCommands)
   const quickCommands = useMemo(() => normalizeQuickCommands(storedCommands), [storedCommands])
@@ -685,6 +688,7 @@ function StillOnSidebarImpl({
               onShowArchivedProject={key => { setArchivedLimit(SIDEBAR_MORE_CHAT_LIMIT); setArchivedProjectId(key) }}
               onRunQuickCommand={onRunQuickCommand}
               onOpenSchedules={!guest ? projectId => { navigate(`/?${new URLSearchParams({ workspace: projectId, schedules: "1" })}`); onClose() } : undefined}
+              onIntroduction={!guest && socket && actionsEnabled ? setIntroductionId : undefined}
               onManageWorkspaceCommands={!guest && onWriteQuickCommands ? setCommandsProjectId : undefined}
               onNewLocalChat={(localPath) => {
                 const projectId = projectIdByPath.get(localPath)
@@ -782,6 +786,7 @@ function StillOnSidebarImpl({
         />
       </div>
 
+      {!guest && socket && introduction && <WorkspaceIntroduction key={introduction.groupKey} project={introduction} socket={socket} close={() => setIntroductionId(null)} />}
       <Dialog open={Boolean(commandsProject)} onOpenChange={open => { if (!open) setCommandsProjectId(null) }}>
         <DialogContent size="lg" className="w-[calc(100%-24px)] sm:max-w-2xl">
           <DialogHeader><DialogTitle>Workspace Preset Prompts</DialogTitle><DialogDescription>{commandsProject?.title || "Workspace"} · Preset prompts for this workspace.</DialogDescription></DialogHeader>
