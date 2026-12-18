@@ -1,3 +1,4 @@
+import { jitteredRetryMs } from "../../shared/retry-jitter"
 import { decodeSidebarEnvelope } from "../../shared/sidebar-wire"
 import { receiveClaudeModelPolicy } from "../stores/claudeModelPolicyStore"
 import { InterruptedOperation } from "./messageDelivery"
@@ -402,9 +403,9 @@ export class StillOnSocket {
     if (this.phase !== "backoff" || this.reconnectTimer !== null) return
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null
-      this.connect()
       this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, 5_000)
-    }, this.reconnectDelayMs)
+      this.connect()
+    }, jitteredRetryMs(this.reconnectDelayMs))
   }
 
   private getStatus(): SocketStatus {
