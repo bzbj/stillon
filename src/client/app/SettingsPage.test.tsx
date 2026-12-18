@@ -1,3 +1,4 @@
+import { PhoneSignIn } from "./RemoteAccessSettings"
 import { afterEach, describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { RefreshCw } from "lucide-react"
@@ -5,6 +6,7 @@ import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom"
 import { useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
 import {
   SettingsPage,
+  EngineUsageLink,
   ChangelogSection,
   STILLON_UPDATE_PROMPT,
   getOnboardingCompletedTaskCount,
@@ -771,4 +773,26 @@ test("shared workspace settings expose Remote access without owner settings", ()
     expect(html).not.toContain("Sound settings")
     expect(html).not.toContain("Default Agent Engine")
   } finally { initial.view = previous }
+})
+
+test("engine usage links to a focused Usage page and excludes unknown windows", () => {
+  const html = renderToStaticMarkup(<MemoryRouter><EngineUsageLink engine="codex" snapshot={{
+    generatedAt: 1, providers: [{
+      provider: "codex", label: "Codex", readinessStatus: "ready", readinessError: null,
+      status: "available", source: "fixture", updatedAt: 1, error: null,
+      windows: [{ id: "weekly", label: "Week", usedPercent: 17 }, { id: "five_hour", label: "Unknown", usedPercent: null }],
+    }],
+  }} /></MemoryRouter>)
+  expect(html).toContain("/settings/usage?provider=codex")
+  expect(html).toContain("83% left")
+  expect(html).not.toContain("Unknown")
+})
+
+test("phone sign-in QR encodes only the HTTPS portal origin", () => {
+  const render = (origin: string) => renderToStaticMarkup(<PhoneSignIn origin={origin} />)
+  const html = render("https://connect.example.com")
+  expect(html).toContain("<svg")
+  expect(render("https://connect.example.com/path?code=sample#fragment")).toBe(html)
+  expect(render("http://connect.example.com")).toBe("")
+  expect(render("invalid")).toBe("")
 })

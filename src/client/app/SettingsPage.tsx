@@ -1285,6 +1285,10 @@ export function WelcomeChecklist({ state }: { state: StillOnState }) {
       <OnboardingStep number={3} title="Set up your Agent" description="Choose Codex or Claude Code. One signed-in CLI is enough to start. Enable more agents in Integrations." complete={providerReady}>
         <Link className="text-sm underline" to="/settings/providers">Open Agent Engines</Link>
       </OnboardingStep>
+      {providerReady && <div className="flex flex-wrap items-center gap-3 text-sm">
+        <Button onClick={() => { finishSetup(); navigate("/") }}>Open a workspace</Button>
+        <Link className="underline" to="/settings/remote">Set up remote access</Link>
+      </div>}
       <Button onClick={() => { finishSetup(); navigate(settingsLandingPath(), { replace: true }) }}>Finish setup</Button>
     </div>
   </div>
@@ -1292,10 +1296,10 @@ export function WelcomeChecklist({ state }: { state: StillOnState }) {
 
 export function EngineUsageLink({ snapshot, engine }: { snapshot: SubscriptionUsageSnapshot | null; engine: AgentProvider }) {
   const usage = snapshot?.providers.find(item => item.provider === engine)
-  const remaining = usage?.windows.flatMap(window => {
+  const remaining = usage?.status === "available" ? usage.windows.flatMap(window => {
     const value = getRemainingUsagePercent(window.usedPercent)
     return value === null ? [] : [`${window.label} · ${formatUsagePercent(value)} left`]
-  })
+  }) : undefined
   return <Link className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm underline underline-offset-4" to={`/settings/usage?provider=${engine}`}>
     <span>View usage</span>
     <span className="text-xs text-muted-foreground">{remaining?.join(" · ")}</span>
@@ -2561,6 +2565,7 @@ function OwnerSettingsPage() {
                       onStatus={() => {}} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }}>
                       {providerTab === "deepseek" && state.availableProviders.find(p => p.id === "deepseek")?.capabilities?.modelManagement && <HarnessModelsPanel onDefaultModel={model => { handleProviderDefaultModelChange("deepseek", model); handleProviderDefaultModelOptionsChange("deepseek", { reasoningEffort: "default" }) }} />}
                     </AgentSetupPanel>
+                    {!setupComplete && <Link className="inline-block py-3 text-sm underline" to="/settings/welcome">Return to setup</Link>}
                     {isAddonProvider(providerTab) && state.availableProviders.some(provider => provider.id === providerTab) && <div>
                       <SettingsRow title="DeepSeek Harness Defaults" description="Choose an enabled Harness model and its reasoning level." alignStart>
                         <ChatPreferenceControls availableProviders={state.availableProviders} selectedProvider={providerTab} showProviderPicker={false} providerLocked

@@ -19,6 +19,7 @@ export function AgentSetupPanel({ initialProvider = "codex", machineName, onStat
   const [status, setStatus] = useState<ProviderSetupStatus | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState("")
   const [waiting, setWaiting] = useState<"login" | "install" | null>(null)
+  const [progress, setProgress] = useState("")
   const [confirmInstall, setConfirmInstall] = useState(false)
   const [existing, setExisting] = useState(false), [executable, setExecutable] = useState("")
   const [complete, setComplete] = useState(false)
@@ -41,7 +42,26 @@ export function AgentSetupPanel({ initialProvider = "codex", machineName, onStat
     } catch (error) { if (request.current === id) setError(error instanceof Error ? error.message : "Check failed.") }
     finally { if (request.current === id) setBusy(false) }
   }, [provider])
-  useEffect(() => { setStatus(null); setWaiting(null); setComplete(false); setConfirmInstall(false); setExisting(false); setExpanded(false); void check(); return () => { request.current++ } }, [check])
+  useEffect(() => { setProgress(""); setStatus(null); setWaiting(null); setComplete(false); setConfirmInstall(false); setExisting(false); setExpanded(false); void check(); return () => { request.current++ } }, [check])
+  async function desktopSetup(action: "managed" | "mirror" | "browser") {
+    const id = ++request.current
+    setBusy(true)
+    setError("")
+    setProgress(action === "browser" ? "Complete sign-in in your browser…" : "Downloading and verifying Codex…")
+    try {
+      const response = await fetch(`/api/provider-setup/codex/${action}`, { method: "POST" })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || "Codex setup failed.")
+      if (request.current !== id) return
+      setConfirmInstall(false)
+      setProgress("")
+      await check()
+    } catch (cause) {
+      if (request.current === id) setError(cause instanceof Error ? cause.message : "Recheck Codex and try again.")
+    } finally {
+      if (request.current === id) { setBusy(false); setProgress("") }
+    }
+  }
   async function openTerminal(action: "login" | "install") {
     setBusy(true); setError("")
     try {
@@ -82,19 +102,37 @@ export function AgentSetupPanel({ initialProvider = "codex", machineName, onStat
     </div>}
     <div id={detailsId} hidden={canCollapse && !expanded} className="space-y-5">
     <div className={cn("space-y-3", !canCollapse && "border-t border-border pt-4")}><h3 className="text-sm font-semibold">{showProviderPicker ? "2. " : ""}Check {label} CLI</h3>
-      {!status ? <p className="flex items-center gap-2 text-sm text-muted-foreground">{busy && <Loader2 className="size-4 animate-spin" />}Checking for an existing installation…</p> : status.installed ? <div className="rounded-lg bg-muted/50 p-3 text-sm"><p className="font-medium">Existing CLI found{status.version ? ` · ${status.version}` : ""}</p><p className="mt-1 break-all font-mono text-xs text-muted-foreground">{status.executable}</p></div> : <>
+      {!status ? <p className="flex items-center gap-2 text-sm text-muted-foreground">{busy && <Loader2 className="size-4 animate-spin" />}Checking for an existing installation…</p> : status.installed ? <div className="rounded-lg bg-muted/50 p-3 text-sm"><p className="font-medium">{status.source === "StillOn" ? "Managed by StillOn" : status.source === "Codex App" ? "Using Codex App" : "Existing CLI found"}{status.version ? ` · ${status.version}` : ""}</p><p className="mt-1 break-all font-mono text-xs text-muted-foreground">{status.executable}</p></div> : <>
         <p className="text-sm text-muted-foreground">Could not find {label} CLI on {machineName || "this computer"}. If you already installed it, recheck or choose its location.</p>
         {status.canOpenTerminal && <Button disabled={busy || Boolean(waiting)} onClick={() => setConfirmInstall(true)}>Install {label} CLI</Button>}
       </>}
-      {confirmInstall && <div className="space-y-3 rounded-lg border border-border p-3"><p className="text-sm">This opens a terminal on {machineName || "this computer"} and runs the official {label} CLI installer. Continue if you want to install a new CLI.</p><div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void openTerminal("install")}>Open terminal and install</Button><Button disabled={busy} variant="ghost" onClick={() => setConfirmInstall(false)}>Cancel</Button></div></div>}
-      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => void check()}>{waiting === "install" ? "I have installed it · Recheck" : "Recheck installation"}</Button>{(status?.canOpenTerminal || (isAddonProvider(provider) && status?.canSelectExecutable)) && <Button variant="ghost" disabled={busy} onClick={() => setExisting(!existing)}>Use an existing CLI</Button>}{cliActions}</div>
+      {status?.managedUpdate && status.canOpenTerminal && <Button disabled={busy} onClick={() => setConfirmInstall(true)}>Update to {status.managedUpdate}</Button>}
+      {confirmInstall && status?.canOpenTerminal && (!status.installed || status.managedUpdate) && <div className="space-y-3 rounded-lg border border-border p-3">
+        {provider === "codex" && <>
+          <p className="text-sm">Install a verified copy of Codex in StillOn’s data folder. No Node.js or Codex app required.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} onClick={() => void desktopSetup("managed")}>Install from npm</Button>
+            <Button variant="outline" disabled={busy} onClick={() => void desktopSetup("mirror")}>Use npmmirror instead</Button>
+          </div>
+          <p className="text-xs text-muted-foreground">The optional third-party mirror uses the same integrity check.</p>
+        </>}
+        {!status.installed && <p className="text-sm">You can also run the official {label} installer in a terminal on {machineName || "this computer"}.</p>}
+        <div className="flex flex-wrap gap-2">
+          {!status.installed && <Button disabled={busy} variant="outline" onClick={() => void openTerminal("install")}>Open terminal and install</Button>}
+          <Button disabled={busy} variant="ghost" onClick={() => setConfirmInstall(false)}>Cancel</Button>
+        </div>
+      </div>}
+      {progress && <p role="status" className="text-sm">{progress}</p>}
+      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => void check()}>{waiting === "install" ? "I have installed it · Recheck" : "Recheck installation"}</Button>{(status?.canOpenTerminal || (isAddonProvider(provider) && status?.canSelectExecutable)) && <Button variant="ghost" disabled={busy} onClick={() => setExisting(!existing)}>Use an existing CLI</Button>}{status?.source !== "StillOn" && cliActions}</div>
       {existing && <div className="space-y-2 rounded-lg border border-border p-3"><label htmlFor={`${detailsId}-executable`} className="text-xs font-medium">Existing CLI executable</label><Input id={`${detailsId}-executable`} value={executable} onChange={event => setExecutable(event.target.value)} placeholder={status?.platform === "win32" ? `C:\\Users\\example\\.local\\bin\\${provider}.exe` : `~/.local/bin/${provider}`} /><div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy || !executable.trim()} onClick={() => void useExecutable(executable)}>Use this CLI</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void useExecutable(null)}>Use automatic detection</Button></div></div>}
       <a href={PROVIDER_SETUP_GUIDES[provider]} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground underline">Official CLI installation guide<ExternalLink className="size-3" /></a>
     </div>
     <div className="space-y-3 border-t border-border pt-4"><h3 className="text-sm font-semibold">{showProviderPicker ? "3. " : ""}{isAddonProvider(provider) ? "CLI status" : `Sign in to ${label}`}</h3>
       {status?.state === "ready" ? <><p className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-4" />{isAddonProvider(provider) ? `${label} CLI is available.` : `${label} CLI is signed in.`}</p>{!hideUseWhenReady && <Button disabled={busy || complete} onClick={() => void finish()}>{complete ? "Agent setup complete" : `Use ${label}`}</Button>}{complete && <a className="ml-3 text-sm underline" href="/">Open a workspace</a>}</> : <>
-        <p className="text-sm leading-6 text-muted-foreground">{provider === "deepseek" ? "Configure a model service and discover its models below, or use your existing Harness configuration." : "Sign in with the official CLI in a visible terminal. Complete its browser sign-in, then return here."}</p>
-        {status?.canOpenTerminal ? <div className="flex flex-wrap gap-2"><Button disabled={busy || !status.installed || status.state === "error"} onClick={() => void openTerminal("login")}><Terminal className="mr-2 size-4" />{waiting === "login" ? "Reopen sign-in terminal" : "Open terminal to sign in"}</Button><Button variant="outline" disabled={busy || !status.installed} onClick={() => void check()}>Check sign-in</Button></div> : status && !isAddonProvider(provider) && <p className="text-sm text-muted-foreground">Open StillOn locally on {machineName || "the Agent computer"} to install or sign in.</p>}
+        <p className="text-sm leading-6 text-muted-foreground">{provider === "deepseek" ? "Configure a model service and discover its models below, or use your existing Harness configuration." : provider === "codex" ? "Complete sign-in with ChatGPT in your browser. If it does not open, try terminal sign-in." : "Sign in with the official CLI in a visible terminal. Complete its browser sign-in, then return here."}</p>
+        {status?.canOpenTerminal ? <div className="flex flex-wrap gap-2">
+          {provider === "codex" && status.state === "signed-out" && <Button disabled={busy} onClick={() => void desktopSetup("browser")}>Sign in with ChatGPT</Button>}
+          <Button variant="outline" disabled={busy || !status.installed || status.state === "error"} onClick={() => void openTerminal("login")}><Terminal className="mr-2 size-4" />{waiting === "login" ? "Reopen sign-in terminal" : "Open terminal to sign in"}</Button><Button variant="outline" disabled={busy || !status.installed} onClick={() => void check()}>Check sign-in</Button></div> : status && !isAddonProvider(provider) && <p className="text-sm text-muted-foreground">Open StillOn locally on {machineName || "the Agent computer"} to install or sign in.</p>}
       </>}
       {waiting && <p role="status" className="text-xs text-muted-foreground">Finish {waiting === "install" ? "installation" : "sign-in"} in the terminal, then recheck. Closing the terminal keeps this step unfinished.</p>}
       {status?.message && <p className="text-sm text-muted-foreground">{status.message}</p>}
