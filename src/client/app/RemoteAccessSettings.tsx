@@ -1,3 +1,4 @@
+import { QRCodeSVG } from "qrcode.react"
 import { useEffect, useState } from "react"
 import { Check, Copy, ExternalLink, LoaderCircle, Monitor } from "lucide-react"
 import { Button, buttonVariants } from "../components/ui/button"
@@ -116,6 +117,7 @@ export function RemoteAccessSettings({ onSignOut }: { onSignOut: () => Promise<v
       </div> : <>
         {local.origin && <div className="space-y-3">
           <h3 className="text-sm font-medium">Remote login URL</h3>
+          {local.state === "online" && <PhoneSignIn origin={local.origin} />}
           <div className="flex items-center gap-2 rounded-lg border bg-muted/30 p-2 pl-3"><a href={local.origin} target="_blank" rel="noreferrer" className="min-w-0 flex-1 break-all text-sm underline underline-offset-4">{local.origin}</a><Button size="icon" variant="ghost" aria-label={copied ? "Remote URL copied" : "Copy remote URL"} onClick={() => void copyRemoteUrl()}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}</Button></div>
         </div>}
       </>}
@@ -130,4 +132,14 @@ export function RemoteAccessSettings({ onSignOut }: { onSignOut: () => Promise<v
     {(local || remote) && <div className="space-y-2 border-t pt-4"><Button variant="ghost" onClick={() => void copyDiagnostics()}>{diagnosticsCopied ? "Diagnostics copied" : "Copy connection diagnostics"}</Button><p className="text-xs text-muted-foreground">Connection status and versions, without email addresses, keys or file contents.</p></div>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </section>
+}
+
+export function PhoneSignIn({ origin }: { origin: string }) {
+  let portal: URL
+  try { portal = new URL(origin) } catch { return null }
+  if (portal.protocol !== "https:" || portal.username || portal.password) return null
+  return <div className="flex flex-wrap items-center gap-4">
+    <QRCodeSVG value={portal.origin} size={144} marginSize={4} level="M" title="Open StillOn Connect on your phone" />
+    <p className="max-w-xs text-sm text-muted-foreground">Scan with your phone and sign in with the linked email. Keep this computer awake and online.</p>
+  </div>
 }

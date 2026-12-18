@@ -132,3 +132,76 @@ test.skipIf(process.platform !== "win32")("native PowerShell executes a CLI path
     await expect(stat(file)).rejects.toHaveProperty("code", "ENOENT")
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+test("desktop Codex actions require a local same-origin POST and target Codex only", async () => {
+  const calls: string[] = []
+  const options = {
+    local: true, validateOrigin: () => true, settings: { set: async () => {} },
+    setup: {
+      status: async () => { throw new Error("Unexpected status") },
+      openTerminal: async () => { throw new Error("Unexpected terminal") },
+      desktopAction: async (action: string) => { calls.push(action); return { completed: true } },
+    },
+  }
+  for (const action of ["managed", "mirror", "browser"]) {
+    const url = new URL("http://localhost/api/provider-setup/codex/" + action)
+    const post = () => new Request(url, { method: "POST" })
+    expect((await handleProviderSetupRequest(new Request(url), url, options))?.status).toBe(405)
+    expect((await handleProviderSetupRequest(post(), url, { ...options, local: false }))?.status).toBe(403)
+    expect((await handleProviderSetupRequest(post(), url, { ...options, validateOrigin: () => false }))?.status).toBe(403)
+    expect((await handleProviderSetupRequest(post(), url, options))?.status).toBe(200)
+    url.pathname = url.pathname.replace("codex", "claude")
+    expect((await handleProviderSetupRequest(post(), url, options))?.status).toBe(404)
+  }
+  expect(calls).toEqual(["managed", "mirror", "browser"])
+})
+
+test("Codex packages pin four desktop targets and reject unsupported platforms", async () => {
+  const { codexPackage } = await import("./managed-codex")
+  for (const platform of ["darwin", "win32"]) for (const arch of ["arm64", "x64"]) {
+    const pkg = codexPackage(platform, arch)
+    expect(pkg.archive).toEndWith(platform + "-" + arch + ".tgz")
+    expect(Buffer.from(pkg.digest, "base64")).toHaveLength(64)
+    expect(path.basename(pkg.binary)).toBe(platform === "win32" ? "codex.exe" : "codex")
+  }
+  expect(() => codexPackage("linux", "x64")).toThrow()
+})
+
+test.skipIf(process.platform === "win32")("browser login uses the selected executable, then rejects signed-in retries", async () => {
+  const f = await fixture()
+  try {
+    await writeFile(f.cli, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo codex-cli; elif [ "$2" = status ]; then test -f "$HOME/signed"; else echo private-output; echo ok > "$HOME/signed"; fi\n')
+    const setup = createProviderSetup({ dataDir: f.root, platform: "darwin", getEnvironment: async () => f.environment })
+    const save = async () => { throw new Error("Unexpected configuration write") }
+    expect(await setup.desktopAction("browser", save)).toEqual({ completed: true })
+    expect((await setup.status("codex", true)).state).toBe("ready")
+    await expect(setup.desktopAction("browser", save)).rejects.toThrow("Recheck")
+    await expect(setup.desktopAction("managed", save)).rejects.toThrow("already installed")
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
+
+test("managed updates verify before saving and release the idle reservation", async () => {
+  const f = await fixture()
+  try {
+    const dir = path.join(f.root, "engines", "codex")
+    await mkdir(dir, { recursive: true })
+    const old = path.join(dir, "codex")
+    await writeFile(old, "fixture", { mode: 0o700 })
+    const { managedVersion } = await import("./managed-codex")
+    let valid = false, reserved = false, saved = ""
+    const setup = createProviderSetup({
+      dataDir: f.root, platform: process.platform === "win32" ? "win32" : "darwin",
+      getEnvironment: async () => ({ ...f.environment, CODEX_EXECUTABLE: old }),
+      install: async (_, mirror, activate) => { expect(mirror).toBe(true); await activate(f.cli) },
+      reserve: async () => { reserved = true; return () => { reserved = false } },
+      run: async (file, args) => ({ code: args[0] === "app-server" && !valid ? 1 : 0, stdout: "codex-cli " + (file === old ? "0.1.0" : managedVersion) }),
+    })
+    const save = async (file: string) => { expect(reserved).toBe(true); saved = file }
+    await expect(setup.desktopAction("mirror", save)).rejects.toThrow("verification failed")
+    expect(saved).toBe("")
+    valid = true
+    await setup.desktopAction("mirror", save)
+    expect(saved).toBe(f.cli)
+    expect(reserved).toBe(false)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})

@@ -11,7 +11,7 @@ import { normalizeQuickCommands, type QuickCommand, type QuickCommandsPatch } fr
 import { useAppSettingsStore } from "../stores/appSettingsStore"
 import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
-import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, MessageCirclePlus, Settings } from "lucide-react"
+import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, MessageCirclePlus, Settings, Gauge } from "lucide-react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useOptionalAppearance } from "../hooks/useAppearance"
 import { Button } from "../components/ui/button"
@@ -713,6 +713,11 @@ function StillOnSidebarImpl({
             onClick={() => { navigate("/settings/about"); onClose() }}>
             StillOn {availableTag} available →
           </button>}
+          {!guest && <button type="button" aria-current={location.pathname === "/settings/usage" ? "page" : undefined}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-muted aria-[current=page]:bg-muted"
+            onClick={() => { navigate("/settings/usage"); onClose() }}>
+            <Gauge className="h-4 w-4 text-muted-foreground" /> Usage
+          </button>}
           <button
             type="button"
             onClick={() => {
@@ -721,7 +726,7 @@ function StillOnSidebarImpl({
             }}
             className={cn(
               "w-full rounded-xl rounded-t-md border px-3 py-2 text-left transition-colors",
-              isSettingsActive
+              isSettingsActive && location.pathname !== "/settings/usage"
                 ? "bg-muted border-border"
                 : "border-border/0 hover:bg-muted hover:border-border active:bg-muted/80"
             )}
