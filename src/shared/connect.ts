@@ -33,6 +33,7 @@ export interface ConnectBrowserSessions {
   now: number
 }
 export interface ConnectLocalStatus {
+  defaultOrigin?: string | null
   configured: boolean
   origin: string | null
   state: "unbound" | "pending" | "connecting" | "online" | "offline" | "paused" | "revoked" | "revocation-pending"

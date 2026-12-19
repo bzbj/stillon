@@ -1,3 +1,4 @@
+import { originalProfile, checkSourceRegistration, ensureDesktopReady, installKind, preserveUnregisteredProfile, requireFreePort } from "./desktop-state"
 import { installAgentHelper, agentDirectory } from "../service/macos-agent"
 import { cliFallbackPath, mergeSearchPaths } from "../cli-environment"
 import { randomUUID } from "node:crypto"
@@ -69,6 +70,7 @@ async function verifyOwnedDeployment(root: string) {
 
 /** First launch is explicitly confirmed by the native launcher/installer. */
 export async function launchDesktop(source: string, options: { open?: boolean; port?: number; migrate?: boolean; update?: boolean } = {}) {
+  desktopProgress("Checking the current installation and permissions…")
   const target = updateTarget()
   const home = os.homedir()
   let root = updateRoot()
@@ -81,39 +83,57 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     if (options.open !== false) await openBrowser((await json<UpdateDeployment>(path.join(root, "deployment.json"))).port)
   }
   if (await desktopTransitionPending(root)) return transition()
-  if (await exists(marker) && await exists(path.join(root, "deployment.json"))) {
+  const kind = await installKind(root)
+  if (kind === "incomplete") throw new Error("Incomplete StillOn installation. Restore the missing installation records before retrying. No files were replaced.")
+  if (kind === "registered-source") {
+    if (!options.migrate) throw new Error("A registered source installation was found. Reopen the installer and confirm migration.")
+    const registration = await json<ServiceRegistration>(path.join(root, "service-registration.json"))
+    await verifyServiceRegistration(registration)
+    const old = registration.launch.workingDirectory
+    if (await originalProfile(home) !== ".stillon") throw new Error("Source data folder missing. Check the original profile before migrating.")
+    const pkg = await json<{name:string;version:string}>(path.join(old, "package.json"))
+    if (pkg.name !== "@bzbj/stillon" || await exists(path.join(old,BUNDLE_FILE))) throw new Error("Unrecognized source tree. The original installation was preserved.")
+    const incoming = await verifyBundle(source, target)
+    checkSourceRegistration(registration, home, pkg.version, incoming.version)
+    desktopProgress("Checking the registered source service and rehearsing its build before migration…")
+    await setupManagedUpdates(root)
+    await waitUntil(async () => {
+      const setup = await json<SetupState>(path.join(root, "setup.json"))
+      if (["failed", "restored", "recovery-required"].includes(setup.phase)) throw new Error(setup.error ?? "Source setup requires recovery.")
+      return setup.phase === "enabled" && !await leaseAlive(root)
+    }, DESKTOP_WAIT_MS)
+    return transition()
+  }
+  if (kind === "desktop") {
     const { deployment, control } = await verifyOwnedDeployment(root)
+    desktopProgress("Verifying installed files and the incoming package…")
     const incoming = await verifyBundle(source, target)
     const active = await verifyBundle(control.runtime, deployment)
     if (newerRelease(active.version, incoming.version) && options.update) throw new Error("This installer is older than the running StillOn. Download a newer installer.")
-    if (newerRelease(incoming.version, active.version)) {
-      if (!options.update) throw new Error("Open this installer and confirm the upgrade to install the newer version.")
-      return transition()
-    }
+    const upgrade = newerRelease(incoming.version, active.version)
+    if (upgrade && !options.update) throw new Error("Open this installer and confirm the upgrade to install the newer version.")
     const setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
     if (!setup || setup.phase === "enabled") {
-      const health = await appStatus(deployment)
-      if (!health?.ok) {
-        // A stopped or failed deployment needs explicit recovery; never reinstall
-        // over an active transaction or silently replace its saved configuration.
-        throw new Error("StillOn is installed but is not healthy. Use the installed update status/recover commands; existing settings and data have been kept.")
-      }
-      const runner = await json<UpdateRunnerStatus>(path.join(root, "runner.json"))
-      if (health.updateInstance !== runner.instance) throw new Error("Another application owns the StillOn port")
+      if (deployment.platform !== target.platform || deployment.launch.homeDirectory !== home ||
+          deployment.dataRoot !== path.join(home, ".stillon")) throw new Error("This service belongs to a different installation.")
+      const runner = await ensureDesktopReady(deployment, control, {
+        receipt: async () => (await verifyDesktopReceipt(root)).service, progress: desktopProgress,
+      })
+      if (upgrade) return transition()
       if (!await exists(path.join(root, "desktop-receipt.json")) && (await json<DesktopInstallation>(marker)).phase === "staged") await saveDesktopReceipt(deployment)
       await atomicJson(marker, { schema: 1, runtime: runner.runtime, phase: "installed" } satisfies DesktopInstallation)
       if (options.open !== false) await openBrowser(deployment.port)
       return
     }
-    if (["queued", "installing", "verifying", "restoring", "recovery-required"].includes(setup.phase)) {
-      throw new Error("StillOn setup or recovery is still pending. Reopen StillOn after setup finishes.")
-    }
+    throw new Error(setup.error ?? "StillOn setup or recovery is pending. Complete recovery before starting another installation.")
   }
+  desktopProgress("Verifying installer files…")
   const sourceBundle = await verifyBundle(source, target)
   if (await exists(path.join(root, "deployment.json"))) {
     if (!options.migrate) throw new Error("A source installation was found. Reopen StillOn and choose Migrate to installer version. Chats and settings are kept; source edits remain in the previous runtime.")
     return transition()
   }
+  let reuseRunningService = false
   let install: DesktopInstallation
   if (await exists(marker)) {
     install = await json<DesktopInstallation>(marker)
@@ -125,14 +145,18 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       if (registration.launch.workingDirectory !== install.runtime) throw new Error("An existing custom service must be migrated explicitly")
       await verifyServiceRegistration(registration)
       const portIndex = registration.launch.args.indexOf("--port")
-      const response = await localFetch(`http://127.0.0.1:${registration.launch.args[portIndex + 1]}/health?update-setup=1`).catch(() => null)
+      const expectedPort = options.port ?? 3210
+      if (portIndex < 0 || Number(registration.launch.args[portIndex+1]) !== expectedPort) throw new Error("The registered port has changed. Review service settings before retrying.")
+      const response = await localFetch(`http://127.0.0.1:${expectedPort}/health?update-setup=1`, { redirect:"error" }).catch(() => null)
       if (response) {
         const health = await response.json() as { ok?: boolean; busy?: boolean; managedUpdateProtocol?: number }
         if (!health.ok || health.managedUpdateProtocol !== 1 || health.busy !== false) throw new Error("Finish active work before retrying desktop setup")
+        reuseRunningService = true
       }
     }
   } else {
     // Refuse both recorded and unrecorded legacy services before copying anything.
+    desktopProgress("Checking startup registration and the local port…")
     const launch = createServiceLaunchSpec({ homeDirectory: home, entrypoint: path.join(source, "bin", "stillon") })
     const serviceFile = target.platform === "darwin" ? getMacosServicePaths(home).plistPath : getWindowsServicePaths(launch).taskXml
     const query = target.platform === "darwin"
@@ -142,10 +166,8 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       throw new Error("An existing StillOn installation was found. Open its workspace to update, or migrate its source customizations before switching to the desktop package. It has not been replaced.")
     }
     const port = options.port ?? 3210
-    try {
-      await localFetch(`http://127.0.0.1:${port}/health`)
-      throw new Error("The StillOn port is already in use")
-    } catch (error) { if (error instanceof Error && error.message === "The StillOn port is already in use") throw error }
+    await requireFreePort(port)
+    if (await preserveUnregisteredProfile(home, root, desktopProgress)) await requireFreePort(port)
     const runtime = path.join(root, "releases", `desktop-${sourceBundle.buildId}-${randomUUID()}`)
     desktopProgress("Preparing the StillOn runtime…")
     await copyBundle(source, runtime, sourceBundle)
@@ -153,13 +175,25 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     await atomicJson(marker, install)
   }
   const port = options.port ?? 3210
-  await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: source })
-  desktopProgress("Starting the StillOn background service…")
-  await manageService("install", {
+  desktopProgress("Checking the optional Connect component…")
+  let componentWarning = ""
+  await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: source, report(message) {
+    desktopProgress(message)
+    if (message.includes("not ready")) componentWarning = " Connect needs attention in Remote access settings."
+  } })
+  if (target.platform === "win32") {
+    desktopProgress("Checking Windows PowerShell for the current user…")
+    const check = await runServiceCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "exit 0"]).catch(() => null)
+    if (!check || check.code !== 0) throw new Error("Windows PowerShell could not start. Ask your administrator to check application restrictions, then retry setup.")
+  }
+  desktopProgress(reuseRunningService ? "Resuming setup with the registered service…" : "Starting the StillOn background service…")
+  if (!reuseRunningService) await requireFreePort(port)
+  if (!reuseRunningService) await manageService("install", {
     responsibleExecutable: target.platform === "darwin" ? await installAgentHelper(install.runtime, home) : undefined,
     executable: path.join(install.runtime, bunRelativePath(target.platform)),
     entrypoint: path.join(install.runtime, "bin", "stillon"), homeDirectory: home,
     port, host: "127.0.0.1", pathEnvironment: desktopPath(home), recordInstallation: true })
+  desktopProgress("Waiting for the local service to respond…")
   // The first native PowerShell launch on Windows ARM can still be warming up
   // before a watchdog log exists. Keep a bounded first-start wait, without
   // reinstalling, weakening identity checks, or retrying an unhealthy service.
@@ -169,16 +203,17 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       const data = await response.json() as { ok?: boolean; busy?: boolean; managedUpdateProtocol?: number; runtimeProfile?: string }
       return response.ok && data.ok === true && data.busy === false && data.managedUpdateProtocol === 1 && data.runtimeProfile === "prod"
     } catch { return false }
-  }, DESKTOP_WAIT_MS)
+  }, DESKTOP_WAIT_MS).catch(error => { throw new Error("Local service did not become ready. Check startup permissions and service logs. " + error.message) })
   desktopProgress("Enabling managed updates and verifying StillOn…")
   await setupManagedUpdates(root)
   await waitUntil(async () => {
     const setup = await json<SetupState>(path.join(root, "setup.json"))
     if (["failed", "restored", "recovery-required"].includes(setup.phase)) throw new Error(setup.error ?? "Desktop setup needs recovery")
     return setup.phase === "enabled"
-  }, DESKTOP_WAIT_MS)
+  }, DESKTOP_WAIT_MS).catch(error => { throw new Error("Managed update setup failed. " + error.message) })
   await saveDesktopReceipt(await json<UpdateDeployment>(path.join(root, "deployment.json")))
   await atomicJson(marker, { ...install, phase: "installed" })
+  desktopProgress(`Setup complete. Open http://127.0.0.1:${port} in your browser.${componentWarning}`)
   if (options.open !== false) await openBrowser(port)
 }
 

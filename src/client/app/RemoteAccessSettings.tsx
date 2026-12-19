@@ -9,6 +9,11 @@ import type { ConnectLocalStatus, ConnectRemoteStatus } from "../../shared/conne
 
 const labels: Record<ConnectLocalStatus["state"], string> = { unbound: "No email linked", pending: "Waiting for email verification", connecting: "Connecting", online: "Remote access is on", offline: "This computer is offline", paused: "Remote access is paused", revoked: "Computer unlinked", "revocation-pending": "Connection closed; unlinking pending" }
 const errors: Record<string, string> = {
+  SERVICE_CHANGED: "The service changed. Review the new address before linking.",
+  INVALID_SERVICE_ORIGIN: "Enter a current HTTPS server address without a path, query, or sign-in details.",
+  INVALID_BODY: "Check the server address and try a shorter URL.",
+  SAVE_FAILED: "Could not save the service. Check local file permissions and try again.",
+  UNLINK_REQUIRED: "Finish unlinking or cancel the pending link before switching services.",
   CONNECTOR_MISSING: "The previously installed Connect component is missing. Review your security software’s quarantine or protection history before choosing Repair Connect component. Local use remains available.",
   CONNECTOR_POLICY_BLOCKED: "Windows application control blocked the Connect component. Review Windows Security or contact your administrator for a trusted component. After the block is resolved, choose Repair Connect component. Local use remains available.",
   CONNECTOR_ACCESS_DENIED: "The operating system denied permission to run the Connect component. Review file permissions and security notifications, then choose Repair Connect component. Local use remains available.",
@@ -29,6 +34,7 @@ export function RemoteAccessSettings({ onSignOut }: { onSignOut: () => Promise<v
   const [error, setError] = useState("")
   const [copied, setCopied] = useState(false)
   const [diagnosticsCopied, setDiagnosticsCopied] = useState(false)
+  const [serverDraft, setServerDraft] = useState<string | null>(null)
   const [confirmUnbind, setConfirmUnbind] = useState(false)
   async function refresh() {
     const response = await fetch("/auth/status", { cache: "no-store" })
@@ -43,13 +49,21 @@ export function RemoteAccessSettings({ onSignOut }: { onSignOut: () => Promise<v
     }
   }
   useEffect(() => { void refresh().catch(e => setError(e.message)); const timer = window.setInterval(() => { void refresh().catch(() => {}) }, 5_000); return () => window.clearInterval(timer) }, [])
-  async function action(name: "enroll" | "pause" | "resume" | "unbind" | "repair-transport") {
+  async function action(name: "enroll" | "pause" | "resume" | "unbind" | "repair-transport" | "service", origin?: string | null) {
     setBusy(true); setError("")
     try {
-      const response = await fetch(`/api/connect-local/${name}`, { method: "POST" })
+      const response = await fetch(`/api/connect-local/${name}`, {
+        method: "POST",
+        ...(name === "service" ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ origin }) }
+          : name === "enroll" && local?.origin ? { headers: { "X-StillOn-Service": local.origin } } : {}),
+      })
       const data = await response.json()
       if (!response.ok) throw new Error(errors[data.error] ?? "Unable to reach the remote service. Please try again shortly.")
-      await refresh(); setConfirmUnbind(false)
+      if (name === "service") {
+        setLocal(data)
+        setServerDraft(null)
+      } else await refresh()
+      setConfirmUnbind(false)
     } catch (e) { setError(e instanceof Error ? e.message : "The action could not be completed.") }
     finally { setBusy(false) }
   }
@@ -97,6 +111,34 @@ export function RemoteAccessSettings({ onSignOut }: { onSignOut: () => Promise<v
         </div>
         {local.hostId && !["revoked", "revocation-pending"].includes(local.state) && <div className="flex flex-wrap gap-2"><Button disabled={busy} variant="outline" onClick={() => void action(local.state === "paused" ? "resume" : "pause")}>{busy && <LoaderCircle className="mr-2 size-4 animate-spin" />}{local.state === "paused" ? "Resume remote access" : "Pause remote access"}</Button><Button disabled={busy} variant="default" onClick={() => setConfirmUnbind(true)}>Unlink email</Button></div>}
       </div>
+      {local.origin && local.origin !== local.defaultOrigin && local.defaultOrigin !== undefined &&
+        <p className="break-all text-sm">Custom Connect service · {local.origin}</p>}
+      <details className="rounded-xl border p-4">
+        <summary className="cursor-pointer text-sm font-medium">Advanced settings</summary>
+        <div className="mt-4 space-y-3 text-sm">
+          <p className="break-all text-muted-foreground">Current Connect service · {local.origin || "None"}</p>
+          {local.state !== "unbound" ? <>
+            <p>Unlink this computer or cancel linking before changing the service.</p>
+            {local.state === "revoked" && <Button disabled={busy} variant="outline" onClick={() => void action("unbind")}>Clear revoked link</Button>}
+          </> : <form className="space-y-3" onSubmit={event => {
+            event.preventDefault()
+            if (serverDraft?.trim()) void action("service", serverDraft.trim())
+          }}>
+            <label className="block">Custom Connect service
+              <input type="url" required maxLength={235} autoComplete="off" spellCheck={false} disabled={busy}
+                className="mt-2 block w-full rounded-lg border bg-background px-3 py-2"
+                placeholder="https://connect.example.com" value={serverDraft ?? ""}
+                onChange={event => setServerDraft(event.target.value)} />
+            </label>
+            <p className="text-xs leading-5 text-muted-foreground">Only use a server you trust. Its operator controls remote access to this computer. Link your email after saving.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={busy || !serverDraft?.trim()}>Save service</Button>
+              {local.defaultOrigin && local.origin !== local.defaultOrigin &&
+                <Button type="button" variant="outline" disabled={busy} onClick={() => void action("service", null)}>Restore default</Button>}
+            </div>
+          </form>}
+        </div>
+      </details>
       {confirmUnbind && <div className="space-y-3 rounded-xl border p-4"><p className="text-sm leading-6">Unlink this email? All remote connections to this computer will close. Local files and tasks are preserved.</p><div className="flex gap-3"><Button disabled={busy} variant="default" onClick={() => void action("unbind")}>Confirm unlink</Button><Button variant="ghost" onClick={() => setConfirmUnbind(false)}>Cancel</Button></div></div>}
       {!local.hostId && <p className="text-sm leading-6 text-muted-foreground">Link your email to access this computer from another device. Keep this computer on and StillOn running.</p>}
       {local.transport && local.transport.state !== "ready" && <div role="status" className="space-y-3 rounded-xl border p-4">
