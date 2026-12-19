@@ -2897,7 +2897,7 @@ function OwnerSettingsPage() {
                       </SettingsRow>
 
                     <div className="flex items-center justify-between gap-4 border-t border-border py-5">
-                      <div><div className="text-sm font-medium">App Version</div><p className="mt-1 text-[13px] text-muted-foreground">{RELEASE_EDITION} Version {appVersion === "0.8.8.3" ? "0.8.8 Preview 3 (0.8.8.3)" : appVersion}</p></div>
+                      <div><div className="text-sm font-medium">App Version</div><p className="mt-1 text-[13px] text-muted-foreground">{RELEASE_EDITION} Version {appVersion === "0.8.8.4" ? "0.8.8 Preview 4 (0.8.8.4)" : appVersion}</p></div>
                       <SettingsHeaderButton onClick={retryChangelog} disabled={changelogStatus === "loading"} icon={<RefreshCw className={cn("h-4 w-4", changelogStatus === "loading" && "animate-spin")} />}>Check for Updates</SettingsHeaderButton>
                     </div>
                     <h2 className="py-5 text-base font-semibold">Release notes</h2>

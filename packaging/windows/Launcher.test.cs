@@ -8,6 +8,18 @@ using System.Threading.Tasks;
 
 static partial class Launcher {
   static void Capture(Form form, string name) {
+    int dpi;
+    if (Int32.TryParse(Environment.GetEnvironmentVariable("STILLON_TEST_DPI"), out dpi)) {
+      name += "-" + dpi;
+      foreach (Control item in form.Controls) {
+        if (item is Mark || item is ProgressBar) continue;
+        float expected = (item.Name == "heading" ? 20f : 14f) * dpi / 96f;
+        if (item.Font.Unit != GraphicsUnit.Pixel || Math.Abs(item.Font.Size - expected) > 0.1f)
+          throw new Exception("Wrong DPI font for " + item.GetType().Name);
+        if (item is Checklist && item.Font.Height > item.Height / 9)
+          throw new Exception("Checklist row overflow");
+      }
+    }
     using (var image = new Bitmap(form.Width, form.Height)) {
       form.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
       image.Save(Path.Combine("dist/desktop/reports", name + ".png"), System.Drawing.Imaging.ImageFormat.Png);

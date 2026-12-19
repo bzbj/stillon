@@ -42,7 +42,7 @@ int main(int argc, const char *argv[]) {
     if (uninstall || migration || upgrade || !installed) {
       NSAlert *prompt = [[NSAlert alloc] init];
       prompt.messageText = uninstall ? @"Remove StillOn background services?" : migration ? @"Migrate to the installer version?" : upgrade ? @"Upgrade StillOn?" : @"Set up StillOn on this Mac?";
-      prompt.messageText = [@"0.8.8 Preview 3 — " stringByAppendingString:prompt.messageText];
+      prompt.messageText = [@"0.8.8 Preview 4 — " stringByAppendingString:prompt.messageText];
       prompt.informativeText = uninstall
         ? @"Your chats, settings, themes and skins will be kept. You can then remove StillOn from Applications."
         : migration

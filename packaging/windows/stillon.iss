@@ -18,7 +18,7 @@
 AppId={{85A34765-6311-41BB-A86D-5AB8FB4FA0A1}
 AppName=StillOn
 AppVersion={#AppVersion}
-AppVerName=StillOn 0.8.8 Preview 3
+AppVerName=StillOn 0.8.8 Preview 4
 AppPublisher=StillOn
 AppPublisherURL=https://github.com/bzbj/stillon
 DefaultDirName={localappdata}\Programs\StillOn

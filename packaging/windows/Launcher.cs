@@ -172,14 +172,14 @@ static partial class Launcher {
 
   static Form Window(string title, int height) {
     var form = new Form {
-      Text = "StillOn 0.8.8 Preview 3", StartPosition = FormStartPosition.CenterScreen,
+      Text = "StillOn 0.8.8 Preview 4", StartPosition = FormStartPosition.CenterScreen,
       FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
       Font = new Font("Segoe UI", 10f), BackColor = Color.White, ForeColor = Color.FromArgb(33,32,57),
       ClientSize = new Size(524, height)
     };
     form.Controls.Add(new Mark { Left = 22, Top = 18, Width = 56, Height = 56 });
     form.Controls.Add(new Label { Left = 90, Top = 27, Width = 420, Height = 42,
-      Text = title, Font = new Font("Segoe UI", 15f, FontStyle.Bold) });
+      Name = "heading", Text = title, Font = new Font("Segoe UI", 15f, FontStyle.Bold) });
     return form;
   }
 
@@ -190,12 +190,48 @@ static partial class Launcher {
     form.AutoScaleDimensions = new SizeF(96,96);
     form.ResumeLayout(true);
     form.MaximumSize = Screen.FromControl(form).WorkingArea.Size;
+    // Inherited point fonts can retain a 96-DPI native handle even when
+    // WinForms scales the dialog bounds. Set each text control explicitly
+    // from a fixed design size after layout, never from the previous font.
+    var owned = new List<Font>();
+    Action<int> applyFonts = dpi => {
+      var previous = owned;
+      owned = new List<Font>();
+      float scale = dpi / 96f;
+      var body = new Font("Segoe UI", 14f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+      var strong = new Font("Segoe UI", 14f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+      var heading = new Font("Segoe UI", 20f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+      owned.AddRange(new [] { body, strong, heading });
+      foreach (Control item in form.Controls) {
+        if (item is Mark || item is ProgressBar) continue;
+        item.Font = item.Name == "heading" ? heading : item.Font.Bold ? strong : body;
+        item.Invalidate();
+      }
+      foreach (var font in previous) font.Dispose();
+    };
+    form.Load += (sender, e) => {
+      int dpi = form.DeviceDpi;
+#if UI_TEST
+      int simulated;
+      if (Int32.TryParse(Environment.GetEnvironmentVariable("STILLON_TEST_DPI"), out simulated)) {
+        form.MaximumSize = Size.Empty;
+        form.Scale(new SizeF((float)simulated/dpi, (float)simulated/dpi));
+        dpi = simulated;
+      }
+#endif
+      applyFonts(dpi);
+    };
+    form.DpiChanged += (sender, e) => form.BeginInvoke((MethodInvoker)delegate {
+      if (!form.IsDisposed) applyFonts(form.DeviceDpi);
+    });
+    form.Disposed += (sender, e) => { foreach (var font in owned) font.Dispose(); };
+
   }
 
   static bool Prompt(string title, string message, string action, bool cancel, bool heavy = false) {
     int lines;
-    using (var font = new Font("Segoe UI",10f))
-    using (var g = Graphics.FromHwnd(IntPtr.Zero)) {
+    using (var g = Graphics.FromHwnd(IntPtr.Zero))
+    using (var font = new Font("Segoe UI",14f*g.DpiX/96f,GraphicsUnit.Pixel)) {
       float scale = g.DpiX/96f;
       lines = (int)Math.Ceiling(TextRenderer.MeasureText(g, message, font, new Size((int)(456*scale),Int32.MaxValue),
         TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height/scale);
