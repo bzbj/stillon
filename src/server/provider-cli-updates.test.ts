@@ -187,3 +187,16 @@ test("Claude npm and native updates request the exact target using the existing 
     expect((await inspectCliInstallation("claude", engine.environment)).executable).toBe(before.executable)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+test("Codex version changes notify discovery only after the installer releases the CLI", async () => {
+  const f = fixture({ onCodexUpdated: () => f.calls.push(f.manager.busy ? "locked" : "sync") })
+  const initial = await f.manager.status("codex")
+  await f.manager.start("codex", initial.updateToken!)
+  while (f.manager.busy) await Bun.sleep(1)
+  await f.manager.status("codex")
+  expect(f.calls).toEqual(["reserve", "install", "verify", "release", "sync"])
+  f.set({ version: "1.2.5" })
+  await f.manager.status("codex")
+  expect(f.calls.filter(call => call === "sync")).toHaveLength(1)
+  await f.manager.close()
+})

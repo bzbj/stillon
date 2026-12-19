@@ -442,3 +442,37 @@ test("desktop confirmations share a durable request and old versions return the 
   await expect(api.request("99.0.1", false)).rejects.toThrow("already pending")
   expect(wakes).toBe(3)
 })
+
+test("compatible desktop retries roll back the program without moving the profile", async () => {
+  for (const fail of [false, true]) {
+    const f = await fixture()
+    const history = path.join(f.config.dataRoot, "history.json")
+    const engine = new UpdateEngine(f.config, { ...f.effects,
+      async resume(runtime) {
+        f.calls.push(runtime === f.state.oldRuntime ? "old" : "new")
+        if (runtime === f.state.newRuntime) await writeFile(history, "compatible write")
+      },
+      async verify(runtime) {
+        if (fail && runtime === f.state.newRuntime) throw new Error("rejected")
+      },
+    }, { reuseProfile: true })
+    await engine.execute()
+    expect(engine.state.phase).toBe(fail ? "rolled-back" : "succeeded")
+    expect(engine.state.reuseProfile).toBe(true)
+    expect(engine.state.backupReady).toBeUndefined()
+    expect(await Bun.file(path.join(engine.transaction, "data-manifest.json")).exists()).toBe(false)
+    expect(await readFile(history, "utf8")).toBe("compatible write")
+    expect(f.calls.includes("old")).toBe(fail)
+  }
+})
+
+test("compatible interrupted switches require a matching recovery policy", async () => {
+  const f = await fixture()
+  await atomicJson(path.join(f.root, "state.json"), { ...f.state, phase: "starting", reuseProfile: true, newMayHaveStarted: true })
+  const engine = new UpdateEngine(f.config, f.effects, { reuseProfile: true })
+  await engine.execute()
+  expect(engine.state.phase).toBe("rolled-back")
+  expect(f.calls).toContain("old")
+  f.engine.state = engine.state
+  await expect(f.engine.restoreData()).rejects.toThrow("No verified data backup")
+})

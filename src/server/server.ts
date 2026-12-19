@@ -377,6 +377,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   })
   providerCliUpdates = new ProviderCliUpdates({
     ...options.providerCliUpdates,
+    onCodexUpdated: () => { void codexModelPolicy.syncModels(true).catch(() => {}) },
     journalDirectory: path.join(store.dataDir, "cli-updates"),
     getEnvironment: async () => { await cliEnvironment.refresh(); return getUpdateEnvironment() },
     reserve: reserveEngine,

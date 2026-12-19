@@ -57,7 +57,7 @@ export function CodexModelPolicyPanel({ socket, connected }: { socket: StillOnSo
   return (
     <div className="flex w-full min-w-0 flex-col gap-3">
       <p className="text-sm text-muted-foreground">
-        After updating Codex CLI, fetch its available models here. Choose which models to enable, then confirm to apply.
+        New models appear automatically. Choose which models to show or change the defaults for chats and background tasks.
       </p>
       {snapshot ? <p className="text-xs text-muted-foreground">
         {snapshot.policy.models.length} enabled models · Saved on this server · Active turns keep their current model
@@ -74,7 +74,7 @@ export function CodexModelPolicyPanel({ socket, connected }: { socket: StillOnSo
               onChange={(event) => setSelected((ids) => event.target.checked ? [...ids, candidate.model.id] : ids.filter((id) => id !== candidate.model.id))} />
             <span className="min-w-0 break-words">
               <span className="font-medium">{candidate.model.label}</span>
-              {candidate.available && !draft.selectedModelIds.includes(candidate.model.id) ? <span className="ml-2 text-xs text-muted-foreground">New</span> : null}
+              {candidate.available && !snapshot?.policy.hiddenModelIds?.includes(candidate.model.id) && !draft.selectedModelIds.includes(candidate.model.id) ? <span className="ml-2 text-xs text-muted-foreground">New</span> : null}
               <span className="block text-xs text-muted-foreground">{candidate.model.id}</span>
               {!candidate.available ? <span className="block text-xs text-amber-600 dark:text-amber-400">Not returned by Codex; kept until you deselect it. Availability is unverified.</span> : null}
               {candidate.disabledReason ? <span className="block text-xs text-destructive">{candidate.disabledReason}</span> : null}

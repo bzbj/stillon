@@ -1,3 +1,4 @@
+import { profileHome } from "./windows-storage"
 import { applyWorkspaceCollapsePatch, normalizeWorkspaceCollapsed, normalizeWorkspaceCollapseVersions } from "../shared/workspace-collapse"
 import { mergeQuickCommands } from "../shared/quick-commands"
 import { migrateQuickCommandDefaults } from "./quick-command-migrations"
@@ -268,7 +269,7 @@ function toSnapshot(state: AppSettingsState): AppSettingsSnapshot {
 
 function normalizeAppSettings(
   value: unknown,
-  filePath = getSettingsFilePath(homedir()),
+  filePath = getSettingsFilePath(profileHome()),
   defaultMachineName = "This Machine",
 ): NormalizedAppSettings {
   const source = value && typeof value === "object" && !Array.isArray(value)
@@ -417,7 +418,7 @@ function applyPatch(
   }, state.filePathDisplay, defaultMachineName).payload
 }
 
-export async function readAppSettingsSnapshot(filePath = getSettingsFilePath(homedir())) {
+export async function readAppSettingsSnapshot(filePath = getSettingsFilePath(profileHome())) {
   try {
     const text = await readFile(filePath, "utf8")
     if (!text.trim()) {
@@ -451,7 +452,7 @@ export class AppSettingsManager {
   private readonly listeners = new Set<(snapshot: AppSettingsSnapshot) => void>()
   private writeQueue: Promise<unknown> = Promise.resolve()
 
-  constructor(filePath = getSettingsFilePath(homedir()), options: AppSettingsManagerOptions = {}) {
+  constructor(filePath = getSettingsFilePath(profileHome()), options: AppSettingsManagerOptions = {}) {
     this.filePath = filePath
     this.defaultMachineName = normalizeMachineName(options.defaultMachineName) ?? "This Machine"
     this.state = normalizeAppSettings(undefined, filePath, this.defaultMachineName).payload

@@ -78,16 +78,22 @@ export async function createConnector(options: ConnectorOptions) {
     catch { componentStatus = { state: "error", version: FRP_VERSION, error: "CONNECTOR_COMPONENT_INVALID" } }
   }
   const servicePath = path.join(directory, "service.json")
+  let invalidService = false
   let savedService: Record<string, unknown> | undefined
   try {
     const value = JSON.parse(await readFile(servicePath, "utf8"))
-    if (value && typeof value === "object" && !Array.isArray(value)) savedService = value
-  } catch { /* No readable saved service: use explicit/package configuration. */ }
+    if (!value || typeof value.origin !== "string") throw new Error("Invalid service record")
+    validOrigin(value.origin)
+    savedService = value
+  } catch (caught) {
+    invalidService = (caught as NodeJS.ErrnoException).code !== "ENOENT"
+  }
   let packageConfig: ConnectRuntimeConfig | null = null
   let error: string | undefined
   try { packageConfig = parseConnectRuntimeConfig(JSON.parse(await readFile(path.join(runtimeRoot, "runtime/connect.json"), "utf8"))) }
   catch (caught) { if (!(caught instanceof Error && "code" in caught && caught.code === "ENOENT")) error = "INVALID_SERVICE_ORIGIN" }
-  const configuredOrigin = savedService?.custom === true ? savedService.origin : options.origin ?? savedService?.origin ?? packageConfig?.origin
+  if (invalidService) error = "INVALID_SERVICE_ORIGIN"
+  const configuredOrigin = invalidService ? null : savedService?.custom === true ? savedService.origin : options.origin ?? savedService?.origin ?? packageConfig?.origin
   let defaultOrigin = packageConfig?.origin ?? null
   if (options.origin) {
     try { defaultOrigin = validOrigin(options.origin) } catch { defaultOrigin = null }
@@ -128,13 +134,13 @@ export async function createConnector(options: ConnectorOptions) {
   }
   // Only the package publisher's exact allowlist can move an existing authority.
   // Save the service first so an interrupted two-file migration retries safely.
-  if (origin && packageConfig?.migrateFromOrigins?.includes(origin)
+  if (!savedService?.custom && origin && packageConfig?.migrateFromOrigins?.includes(origin)
     && (!options.origin || options.origin === origin || options.origin === packageConfig.origin)) {
     const nextOrigin = packageConfig.origin
     await saveJson(servicePath, { ...savedService, origin: nextOrigin })
     if (state) { state = migrateConnectState(state, nextOrigin); await save() }
     origin = nextOrigin
-  } else if (packageConfig && state?.origin === packageConfig.origin && typeof savedService?.origin === "string"
+  } else if (!savedService?.custom && packageConfig && state?.origin === packageConfig.origin && typeof savedService?.origin === "string"
     && packageConfig.migrateFromOrigins?.includes(savedService.origin)) {
     // Also finish a migration interrupted after device.json was already saved.
     await saveJson(servicePath, { ...savedService, origin: packageConfig.origin })

@@ -1,3 +1,4 @@
+import { profileHome } from "./windows-storage"
 import { watch, type FSWatcher } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -15,7 +16,7 @@ export class KeybindingsManager {
   private snapshot: KeybindingsSnapshot
   private readonly listeners = new Set<(snapshot: KeybindingsSnapshot) => void>()
 
-  constructor(filePath = getKeybindingsFilePath(homedir())) {
+  constructor(filePath = getKeybindingsFilePath(profileHome())) {
     this.filePath = filePath
     this.snapshot = createDefaultSnapshot(this.filePath)
   }
@@ -106,7 +107,7 @@ export async function readKeybindingsSnapshot(filePath: string) {
   }
 }
 
-export function normalizeKeybindings(value: KeybindingsFile | null | undefined, filePath = getKeybindingsFilePath(homedir())): KeybindingsSnapshot {
+export function normalizeKeybindings(value: KeybindingsFile | null | undefined, filePath = getKeybindingsFilePath(profileHome())): KeybindingsSnapshot {
   const warnings: string[] = []
   const source = value && typeof value === "object" && !Array.isArray(value)
     ? value

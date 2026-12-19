@@ -1,3 +1,4 @@
+import { profileHome } from "../windows-storage"
 import { installAgentHelper } from "../service/macos-agent"
 import { randomUUID } from "node:crypto"
 import { chmod, copyFile, mkdir, realpath } from "node:fs/promises"
@@ -130,7 +131,7 @@ export async function setupManagedUpdates(root = updateRoot()) {
     if (!build.success) throw new AggregateError(build.logs, "Could not build the independent controller.")
   }
   const deployment: UpdateDeployment = { schema: 1, controllerUpdates: true, ...serviceTarget, root, controller: path.join(bundleDirectory, "controller.js"),
-    port, dataRoot: path.join(launch.homeDirectory, ".stillon"),
+    port, dataRoot: path.join(profileHome(launch.homeDirectory), ".stillon"),
     launch: { ...launch, responsibleExecutable: packaged && target.platform === "darwin" ? await installAgentHelper(runtime, launch.homeDirectory) : undefined, executable: controllerExecutable, workingDirectory: runtime,
       args: launch.args.map((arg) => arg === previousEntry ? entrypoint : arg) } }
   const baseline = await manifest(path.join(runtime, "dist"))

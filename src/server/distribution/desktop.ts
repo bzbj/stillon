@@ -1,3 +1,4 @@
+import { profileHome } from "../windows-storage"
 import { checkTaskRetry, originalProfile, checkSourceRegistration, ensureDesktopReady, installKind, preserveUnregisteredProfile, requireFreePort } from "./desktop-state"
 import { installAgentHelper, agentDirectory } from "../service/macos-agent"
 import { cliFallbackPath, mergeSearchPaths } from "../cli-environment"
@@ -18,8 +19,8 @@ import { stopWindowsEncodedProcesses } from "../updater/processes"
 import { captureServiceRegistration, hashServiceFile, verifyServiceRegistration, windowsServiceCommand, windowsServiceHash, type ServiceRegistration } from "../updater/registration"
 import type { SetupState } from "../updater/setup"
 import { requestDesktopTransition } from "./transition"
-import { BUNDLE_FILE, bunRelativePath, copyBundle, validateBundle, verifyBundle } from "./bundle"
-import { DESKTOP_WAIT_MS, desktopProgress, openDesktopBrowser as openBrowser, waitForDesktopTransition } from "./desktop-progress"
+import { BUNDLE_FILE, installerSource, stagedWindowsRuntime, bunRelativePath, copyBundle, validateBundle, verifyBundle, type RuntimeBundle } from "./bundle"
+import { DESKTOP_WAIT_MS, desktopStep, desktopProgress, openDesktopBrowser as openBrowser, waitForDesktopTransition } from "./desktop-progress"
 import { prepareRuntimeTransport } from "../connect/transport"
 
 export interface DesktopInstallation { schema: 1; runtime: string; phase: "staged" | "installed" }
@@ -85,21 +86,24 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   let root = updateRoot()
   if (await exists(path.join(root, "deployment.json"))) root = await realpath(root)
   const marker = path.join(root, "desktop.json")
-  async function transition() {
+  async function transition(verified?: RuntimeBundle, active?: RuntimeBundle) {
     desktopProgress("Preparing the StillOn update… This may take several minutes.")
-    await requestDesktopTransition(source, root)
-    await waitForDesktopTransition(root)
+    desktopStep(verified ? "plan upgrade" : "plan resume")
+    await requestDesktopTransition(source, root, desktopProgress, verified, desktopStep, active)
+    await waitForDesktopTransition(root, { step: desktopStep })
     if (options.open !== false) await openBrowser((await json<UpdateDeployment>(path.join(root, "deployment.json"))).port)
   }
   if (await desktopTransitionPending(root)) return transition()
   const kind = await installKind(root)
+  if (kind === "fresh") desktopStep("plan install")
+  if (kind === "staged") desktopStep("plan staged")
   if (kind === "incomplete") throw new Error("Incomplete StillOn installation. Restore the missing installation records before retrying. No files were replaced.")
   if (kind === "registered-source") {
     if (!options.migrate) throw new Error("A registered source installation was found. Reopen the installer and confirm migration.")
     const registration = await json<ServiceRegistration>(path.join(root, "service-registration.json"))
     await verifyServiceRegistration(registration)
     const old = registration.launch.workingDirectory
-    if (await originalProfile(home) !== ".stillon") throw new Error("Source data folder missing. Check the original profile before migrating.")
+    if (await originalProfile(profileHome(home)) !== ".stillon") throw new Error("Source data folder missing. Check the original profile before migrating.")
     const pkg = await json<{name:string;version:string}>(path.join(old, "package.json"))
     if (pkg.name !== "@bzbj/stillon" || await exists(path.join(old,BUNDLE_FILE))) throw new Error("Unrecognized source tree. The original installation was preserved.")
     const incoming = await verifyBundle(source, target)
@@ -111,13 +115,13 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       if (["failed", "restored", "recovery-required"].includes(setup.phase)) throw new Error(setup.error ?? "Source setup requires recovery.")
       return setup.phase === "enabled" && !await leaseAlive(root)
     }, DESKTOP_WAIT_MS)
-    return transition()
+    return transition(incoming)
   }
   if (kind === "desktop") {
     const { deployment, control } = await verifyOwnedDeployment(root)
     desktopProgress("Verifying installed files and the incoming package…")
     const incoming = await verifyBundle(source, target)
-    const active = await verifyBundle(control.runtime, deployment)
+    const active = source === control.runtime ? incoming : await verifyBundle(control.runtime, deployment)
     let setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
     if (setup?.phase === "recovery-required") {
       throw new Error("Previous setup requires recovery. Inspect the service registration before upgrading. " + (setup.error ?? ""))
@@ -126,7 +130,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     const upgrade = newerRelease(incoming.version, active.version)
     if (upgrade && !options.update) throw new Error("Open this installer and confirm the upgrade to install the newer version.")
     if (deployment.platform !== target.platform || deployment.launch.homeDirectory !== home ||
-        deployment.dataRoot !== path.join(home, ".stillon")) throw new Error("This service belongs to a different installation.")
+        deployment.dataRoot !== path.join(profileHome(home), ".stillon")) throw new Error("This service belongs to a different installation.")
     if (target.platform === "win32" && setup?.phase === "failed" && setup.taskAccessBlocked) {
       // Resume the original handover without reinstalling the registered task.
       desktopProgress("Checking the original StillOn background service…")
@@ -144,7 +148,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       const runner = await ensureDesktopReady(deployment, control, {
         receipt: async () => (await verifyDesktopReceipt(root)).service, progress: desktopProgress,
       })
-      if (upgrade) return transition()
+      if (upgrade) return transition(incoming, active)
       if (!await exists(path.join(root, "desktop-receipt.json")) && (await json<DesktopInstallation>(marker)).phase === "staged") await saveDesktopReceipt(deployment)
       await atomicJson(marker, { schema: 1, runtime: runner.runtime, phase: "installed" } satisfies DesktopInstallation)
       if (options.open !== false) await openBrowser(deployment.port)
@@ -156,7 +160,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   const sourceBundle = await verifyBundle(source, target)
   if (await exists(path.join(root, "deployment.json"))) {
     if (!options.migrate) throw new Error("A source installation was found. Reopen StillOn and choose Migrate to installer version. Chats and settings are kept; source edits remain in the previous runtime.")
-    return transition()
+    return transition(sourceBundle)
   }
   let reuseRunningService = false
   let install: DesktopInstallation
@@ -192,17 +196,27 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     }
     const port = options.port ?? 3210
     await requireFreePort(port)
-    if (await preserveUnregisteredProfile(home, root, desktopProgress)) await requireFreePort(port)
-    const runtime = path.join(root, "releases", `desktop-${sourceBundle.buildId}-${randomUUID()}`)
+    if (await preserveUnregisteredProfile(profileHome(home), root, message => {
+      desktopStep("plan restore")
+      desktopStep("profile")
+      desktopProgress(message)
+    })) await requireFreePort(port)
+    const direct = stagedWindowsRuntime(source, root)
+    const runtime = direct ? source : path.join(root, "releases", `desktop-${sourceBundle.buildId}-${randomUUID()}`)
     desktopProgress("Preparing the StillOn runtime…")
-    await copyBundle(source, runtime, sourceBundle)
+    if (direct) desktopStep("direct")
+    else {
+      desktopStep("copy")
+      await copyBundle(source, runtime, sourceBundle, desktopProgress, desktopStep)
+    }
     install = { schema: 1, runtime, phase: "staged" }
     await atomicJson(marker, install)
   }
   const port = options.port ?? 3210
+  desktopStep("prepare")
   desktopProgress("Checking the optional Connect component…")
   let componentWarning = ""
-  await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: source, report(message) {
+  await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: installerSource(source), report(message) {
     desktopProgress(message)
     if (message.includes("not ready")) componentWarning = " Connect needs attention in Remote access settings."
   } })
@@ -211,6 +225,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     const check = await runServiceCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "exit 0"]).catch(() => null)
     if (!check || check.code !== 0) throw new Error("Windows PowerShell could not start. Ask your administrator to check application restrictions, then retry setup.")
   }
+  desktopStep("starting")
   desktopProgress(reuseRunningService ? "Resuming setup with the registered service…" : "Starting the StillOn background service…")
   if (!reuseRunningService) await requireFreePort(port)
   if (!reuseRunningService) await manageService("install", {
@@ -218,6 +233,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     executable: path.join(install.runtime, bunRelativePath(target.platform)),
     entrypoint: path.join(install.runtime, "bin", "stillon"), homeDirectory: home,
     port, host: "127.0.0.1", pathEnvironment: desktopPath(home), recordInstallation: true })
+  desktopStep("verifying")
   desktopProgress("Waiting for the local service to respond…")
   // The first native PowerShell launch on Windows ARM can still be warming up
   // before a watchdog log exists. Keep a bounded first-start wait, without

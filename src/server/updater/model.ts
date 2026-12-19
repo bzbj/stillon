@@ -1,3 +1,4 @@
+import { windowsStorageRoot } from "../windows-storage"
 import os from "node:os"
 import path from "node:path"
 import type { ServiceLaunchSpec } from "../service/types"
@@ -36,6 +37,7 @@ export interface UpdateState {
   idleWaitStartedAt?: string
   idleDeadline?: string
   idleWaitError?: string
+  reuseProfile?: boolean
   backupReady?: boolean
   dataExisted?: boolean
   newMayHaveStarted?: boolean
@@ -78,7 +80,7 @@ export function updateTarget(platform = process.platform, architecture = process
 
 export function updateRoot(platform = process.platform, home = os.homedir(), localAppData = process.env.LOCALAPPDATA) {
   if (platform === "win32") {
-    return path.win32.join(localAppData || path.win32.join(home, "AppData", "Local"), "StillOn", "ManagedUpdates")
+    return path.win32.join(windowsStorageRoot(home) ?? path.win32.join(localAppData || path.win32.join(home, "AppData", "Local"), "StillOn"), "ManagedUpdates")
   }
   return path.posix.join(home, "Library", "Application Support", "StillOn", "ManagedUpdates")
 }
