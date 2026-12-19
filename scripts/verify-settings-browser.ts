@@ -56,7 +56,7 @@ const managedUpdate = {
   },
 }
 const managed = localOnly ? null : await createConnectFixture(1, async () => ({ managedUpdate }))
-const server = managed?.hosts[0] ?? await startStillOnServer({ managedUpdate, port: 0, strictPort: true, dataDir: path.join(root, "data"), discoveryHome: root })
+const server = managed?.hosts[0] ?? await startStillOnServer({ managedUpdate, connect: { origin: "https://default.example.invalid" }, port: 0, strictPort: true, dataDir: path.join(root, "data"), discoveryHome: root })
 const origin = `http://127.0.0.1:${server.port}`
 const entries: { name: string; origin: string; cookie?: string }[] = [{ name: "local", origin }]
 const cookies = (r: Response) => r.headers.getSetCookie().map(c => c.split(";")[0]).join("; ")
@@ -245,6 +245,20 @@ try {
     await p.goto(entries[i]!.origin + "/settings")
     await p.locator("#machine-name").waitFor()
     assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Network", "Agent Engines", "Usage", "Skills & Prompts", "Appearance", "Sound", "Remote access", "Integrations", "About"])
+    await settings(p, i, "remote")
+    if (localOnly) {
+      await p.getByText("Advanced settings", { exact: true }).click()
+      const service = p.getByLabel("Custom Connect service", { exact: true })
+      await service.fill("https://custom.example.invalid")
+      await p.getByRole("button", { name: "Save service" }).click()
+      await p.getByText("Custom Connect service · https://custom.example.invalid").waitFor()
+      await p.reload()
+      await p.getByText("Custom Connect service · https://custom.example.invalid").waitFor()
+      await p.getByText("Advanced settings", { exact: true }).click()
+      await p.getByRole("button", { name: "Restore default" }).click()
+      await p.getByText("Current Connect service · https://default.example.invalid").waitFor()
+      checks.push("Custom Connect service selection, reload and reset")
+    }
     await settings(p, i, "keybindings")
     assert.equal(await p.getByRole("button", { name: "Keyboard Shortcuts", exact: true }).getAttribute("aria-pressed"), "true")
     await settings(p, i, "quick-commands")

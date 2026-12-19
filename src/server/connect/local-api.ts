@@ -2,7 +2,7 @@ import type { createConnector } from "./connector"
 import { ConnectorError } from "./connector"
 import type { Ingress } from "./ingress"
 
-async function sessionBody(request: Request) {
+async function localBody(request: Request) {
   if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") return null
   const reader = request.body?.getReader()
   if (!reader) return null
@@ -16,7 +16,7 @@ async function sessionBody(request: Request) {
       if (size > 256) { await reader.cancel(); return null }
       chunks.push(next.value)
     }
-    return JSON.parse(Buffer.concat(chunks).toString()) as { sessionId?: unknown } | null
+    return JSON.parse(Buffer.concat(chunks).toString()) as { sessionId?: unknown; origin?: unknown } | null
   } catch { return null }
 }
 
@@ -39,7 +39,7 @@ export async function handleConnectLocal(request: Request, ingress: Ingress, con
   if ((route === "/api/connect-local/sessions" && request.method === "GET") || (route === "/api/connect-local/sessions/revoke" && request.method === "POST")) {
     try {
       if (request.method === "GET") return json(await connector.browserSessions())
-      const body = await sessionBody(request)
+      const body = await localBody(request)
       if (!body || typeof body.sessionId !== "string" || !/^[\w-]{1,128}$/.test(body.sessionId) || Object.keys(body).length !== 1) return json({ error: "INVALID_BODY" }, 400)
       return json(await connector.revokeBrowserSession(body.sessionId))
     } catch (error) {
@@ -47,12 +47,21 @@ export async function handleConnectLocal(request: Request, ingress: Ingress, con
     }
   }
   if (request.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405)
-  // No caller-supplied URL, private key, port or cloud credential is accepted.
+  if (route === "/api/connect-local/service") {
+    const body = await localBody(request)
+    if (!body || !Object.hasOwn(body, "origin") || Object.keys(body).length !== 1) return json({ error: "INVALID_BODY" }, 400)
+    try {
+      await connector.selectService(body.origin)
+      return json(connector.status())
+    } catch (error) {
+      return error instanceof ConnectorError ? json({ error: error.code }, error.status) : json({ error: "SAVE_FAILED" }, 500)
+    }
+  }
   if (request.headers.get("content-length") && Number(request.headers.get("content-length")) > 32) return json({ error: "INVALID_BODY" }, 400)
   try {
     switch (route) {
       case "/api/connect-local/repair-transport": await connector.repairTransport(); break
-      case "/api/connect-local/enroll": return json(await connector.enroll())
+      case "/api/connect-local/enroll": return json(await connector.enroll(request.headers.get("X-StillOn-Service")))
       case "/api/connect-local/pause": await connector.pause(); break
       case "/api/connect-local/resume": await connector.resume(); break
       case "/api/connect-local/unbind": await connector.unbind(); break
