@@ -273,7 +273,15 @@ try {
     stage = entries[i]!.name + ": settings entry"
     await p.goto(entries[i]!.origin + "/settings")
     await p.locator("#machine-name").waitFor()
-    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Network", "Agent Engines", "Usage", "Skills & Prompts", "Appearance", "Sound", "Remote access", "Integrations", "About"])
+    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Agent Engines", "Usage", "Skills & Prompts", "Appearance", "Sound", "Network", "Remote access", "Integrations", "About"])
+    await settings(p, i, "network")
+    await p.getByText("VPN & Proxy", { exact: true }).waitFor()
+    await p.getByRole("combobox").filter({ hasText: "Follow system" }).click()
+    await p.getByRole("option", { name: "Manual proxy" }).click()
+    await p.getByPlaceholder("7897").fill("17891")
+    await p.getByRole("button", { name: "Discard", exact: true }).click()
+    await p.getByRole("combobox").filter({ hasText: "Follow system" }).waitFor()
+    checks.push("Network placement and manual proxy draft discard")
     await settings(p, i, "remote")
     if (localOnly) {
       await p.getByText("Advanced settings", { exact: true }).click()
