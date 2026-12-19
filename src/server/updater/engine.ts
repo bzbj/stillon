@@ -19,6 +19,8 @@ export interface UpdateEffects {
 export interface UpdateEngineOptions {
   /** Poll interval for a deferred upgrade; the controller polls every five seconds. */
   idlePollMs?: number
+  /** Only set by a desktop transition with a reviewed, reversible data contract. */
+  reuseProfile?: boolean
   /** How long one idle check session runs before yielding. */
   idleSessionMs?: number
   now?: () => number
@@ -47,6 +49,7 @@ export class UpdateEngine {
 
   async restoreData() {
     if (!this.state.newMayHaveStarted || this.state.dataRestored) return
+    if (this.state.reuseProfile && this.options.reuseProfile) return
     if (!this.state.backupReady) throw new Error("No verified data backup; recovery remains paused.")
     const data = this.deployment.dataRoot
     const parent = path.dirname(data)
@@ -183,13 +186,18 @@ export class UpdateEngine {
         if (this.state.prepareOnly) { await this.save("prepared"); return }
         if (!await this.pauseWhenIdle()) return
       }
-      await this.save("backing-up")
-      const dataExisted = await exists(this.deployment.dataRoot)
-      if (dataExisted) {
-        const files = await copyTree(this.deployment.dataRoot, path.join(this.transaction, "data"))
-        await atomicJson(path.join(this.transaction, "data-manifest.json"), files)
+      if (this.options.reuseProfile) {
+        // Persist the recovery policy before launching the candidate, including on process loss.
+        await this.save("starting", { reuseProfile: true, newMayHaveStarted: true })
+      } else {
+        await this.save("backing-up")
+        const dataExisted = await exists(this.deployment.dataRoot)
+        if (dataExisted) {
+          const files = await copyTree(this.deployment.dataRoot, path.join(this.transaction, "data"))
+          await atomicJson(path.join(this.transaction, "data-manifest.json"), files)
+        }
+        await this.save("starting", { backupReady: true, dataExisted, newMayHaveStarted: true })
       }
-      await this.save("starting", { backupReady: true, dataExisted, newMayHaveStarted: true })
       await this.effects.resume(this.state.newRuntime)
       await this.save("verifying")
       await this.effects.verify(this.state.newRuntime)

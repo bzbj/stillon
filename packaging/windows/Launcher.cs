@@ -120,6 +120,11 @@ static partial class Launcher {
     }
     public void Advance(string step) {
       if (step.StartsWith("plan ")) { Plan(step.Substring(5)); return; }
+      if (step == "direct" || step == "reuse") {
+        rows = Array.FindAll(rows, key => step == "direct" ? key != "copy" && key != "files" : key != "backing-up");
+        UpdateView();
+        return;
+      }
       if (step == "manual") { Manual = true; issue = "Open the workspace manually"; UpdateView(); return; }
       if (step == "rolling-back" || step == "recovery-required" || step == "rolled-back") {
         Recovering = true;
@@ -148,8 +153,8 @@ static partial class Launcher {
       var g = e.Graphics;
       g.SmoothingMode = SmoothingMode.AntiAlias;
       float scale = Width/468f;
-      float h = Height/9f;
-      float offset = (9-rows.Length)*h/2;
+      float h = Height/Math.Max(7f,rows.Length);
+      float offset = 0;
       using (var bold = new Font(Font, FontStyle.Bold))
       for (int i=0; i<rows.Length; i++) {
         float cy = offset + (i+0.5f)*h;
@@ -164,100 +169,149 @@ static partial class Launcher {
             if (active) using (var fill = new SolidBrush(color)) g.FillEllipse(fill,6*scale,cy-3*scale,6*scale,6*scale);
           }
         }
-        TextRenderer.DrawText(g, active && issue != null ? issue : labels[rows[i]], active ? bold : Font,
-          new Rectangle((int)(25*scale),(int)(cy-h/2),Width-(int)(25*scale),(int)h), color,
-          TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        PaintText(g, active && issue != null ? issue : labels[rows[i]], active ? bold : Font,
+          new RectangleF(29*scale, cy-h/2, Width-29*scale,h),color,false);
       }
+    }
+  }
+
+  // Use the same pixel coordinate space for measurement and painting. GDI
+  // TextRenderer can scale an already scaled font again on a high-DPI desktop.
+  static void PaintText(Graphics g, string text, Font font, RectangleF area, Color color, bool center) {
+    g.PageUnit = GraphicsUnit.Pixel;
+    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+    using (var ink = new SolidBrush(color))
+    using (var format = new StringFormat { Alignment = center ? StringAlignment.Center : StringAlignment.Near,
+      LineAlignment = StringAlignment.Center, Trimming = StringTrimming.None }) {
+      g.DrawString(text, font, ink, area, format);
+    }
+  }
+  sealed class CopyLabel : Label {
+    public CopyLabel() { AutoSize = false; DoubleBuffered = true; }
+    protected override void OnPaint(PaintEventArgs e) {
+      PaintText(e.Graphics, Text, Font, new RectangleF(Padding.Left,0,Width-Padding.Horizontal,Height), ForeColor,false);
+    }
+  }
+  sealed class ActionButton : Button {
+    public ActionButton() { FlatStyle = FlatStyle.Flat; DoubleBuffered = true; }
+    protected override void OnPaint(PaintEventArgs e) {
+      var g = e.Graphics;
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+      g.Clear(Parent.BackColor);
+      float d = Height * .38f;
+      using (var path = new GraphicsPath()) {
+        path.AddArc(0,0,d,d,180,90); path.AddArc(Width-d-1,0,d,d,270,90);
+        path.AddArc(Width-d-1,Height-d-1,d,d,0,90); path.AddArc(0,Height-d-1,d,d,90,90);
+        path.CloseFigure();
+        using (var fill = new SolidBrush(ClientRectangle.Contains(PointToClient(Cursor.Position)) ?
+          ControlPaint.Dark(BackColor,.06f) : BackColor)) g.FillPath(fill,path);
+      }
+      PaintText(g,Text,Font,ClientRectangle,ForeColor,true);
+      if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-5,-5),ForeColor,BackColor);
+    }
+  }
+  sealed class Rail : Control {
+    readonly Timer clock = new Timer { Interval = 35 };
+    public ProgressBarStyle Style = ProgressBarStyle.Marquee;
+    public int Maximum = 100, Value;
+    public Rail() { DoubleBuffered=true; clock.Tick += (s,e) => Invalidate(); clock.Start(); }
+    protected override void Dispose(bool disposing) { if (disposing) clock.Dispose(); base.Dispose(disposing); }
+    protected override void OnPaint(PaintEventArgs e) {
+      e.Graphics.Clear(Color.FromArgb(235,232,249));
+      bool sweep = Style == ProgressBarStyle.Marquee;
+      float w = sweep ? Width*.22f : Width*(float)Value/Maximum;
+      float x = sweep ? (Width-w)*(.5f+.5f*(float)Math.Sin(Environment.TickCount/560.0)) : 0;
+      using (var ink = new SolidBrush(Color.FromArgb(108,87,235))) e.Graphics.FillRectangle(ink,x,0,w,Height);
     }
   }
 
   static Form Window(string title, int height) {
     var form = new Form {
-      Text = "StillOn 0.8.8 Preview 5", StartPosition = FormStartPosition.CenterScreen,
+      Text = "StillOn 0.8.8 Preview 6", StartPosition = FormStartPosition.CenterScreen,
       FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
       Font = new Font("Segoe UI", 10f), BackColor = Color.White, ForeColor = Color.FromArgb(33,32,57),
       ClientSize = new Size(524, height)
     };
-    form.Controls.Add(new Mark { Left = 22, Top = 18, Width = 56, Height = 56 });
-    form.Controls.Add(new Label { Left = 90, Top = 27, Width = 420, Height = 42,
+    form.Controls.Add(new Mark { Left = 25, Top = 18, Width = 44, Height = 44 });
+    form.Controls.Add(new CopyLabel { Left = 80, Top = 17, Width = 420, Height = 46,
       Name = "heading", Text = title, Font = new Font("Segoe UI", 15f, FontStyle.Bold) });
     return form;
   }
 
   static void ScaleWindow(Form form) {
-    form.SuspendLayout();
-    form.AutoScroll = true;
-    form.AutoScaleMode = AutoScaleMode.Dpi;
-    form.AutoScaleDimensions = new SizeF(96,96);
-    form.ResumeLayout(true);
-    form.MaximumSize = Screen.FromControl(form).WorkingArea.Size;
-    // Inherited point fonts can retain a 96-DPI native handle even when
-    // WinForms scales the dialog bounds. Set each text control explicitly
-    // from a fixed design size after layout, never from the previous font.
+    form.AutoScaleMode = AutoScaleMode.None;
+    var bounds = new Dictionary<Control, Rectangle>();
+    foreach (Control item in form.Controls) bounds[item] = item.Bounds;
+    Size design = form.ClientSize;
     var owned = new List<Font>();
-    Action<int> applyFonts = dpi => {
+    Action<int> layout = dpi => {
+      float scale = dpi/96f;
+      Func<int,int> px = n => (int)Math.Round(n * scale);
+      form.SuspendLayout();
+      form.AutoScroll = false;
       var previous = owned;
       owned = new List<Font>();
-      float scale = dpi / 96f;
-      var body = new Font("Segoe UI", 14f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-      var strong = new Font("Segoe UI", 14f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
-      var heading = new Font("Segoe UI", 20f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
-      owned.AddRange(new [] { body, strong, heading });
-      foreach (Control item in form.Controls) {
-        if (item is Mark || item is ProgressBar) continue;
-        item.Font = item.Name == "heading" ? heading : item.Font.Bold ? strong : body;
+      var body = new Font("Segoe UI", 14f*scale, GraphicsUnit.Pixel);
+      var small = new Font("Segoe UI", 12.5f*scale, GraphicsUnit.Pixel);
+      var heading = new Font("Segoe UI Semibold", 20f*scale, GraphicsUnit.Pixel);
+      owned.AddRange(new [] { body,small,heading });
+      foreach (var pair in bounds) {
+        var item = pair.Key; var r = pair.Value;
+        item.Bounds = new Rectangle(px(r.X),px(r.Y),px(r.Width),px(r.Height));
+        if (item is Mark || item is Rail) continue;
+        item.Font = item.Name == "heading" ? heading : item.Name == "meta" ? small : body;
+        if (item.Name == "warning") item.Padding = new Padding(px(14),0,px(10),0);
         item.Invalidate();
       }
+      var area = Screen.FromControl(form).WorkingArea;
+      form.MaximumSize = area.Size;
+      form.ClientSize = new Size(px(design.Width),px(design.Height));
+      form.AutoScroll = true;
+      form.ResumeLayout(true);
       foreach (var font in previous) font.Dispose();
     };
-    form.Load += (sender, e) => {
-      int dpi = form.DeviceDpi;
+    form.Load += (sender,e) => {
+      int dpi=form.DeviceDpi;
 #if UI_TEST
       int simulated;
-      if (Int32.TryParse(Environment.GetEnvironmentVariable("STILLON_TEST_DPI"), out simulated)) {
-        form.MaximumSize = Size.Empty;
-        form.Scale(new SizeF((float)simulated/dpi, (float)simulated/dpi));
-        dpi = simulated;
-      }
+      if (Int32.TryParse(Environment.GetEnvironmentVariable("STILLON_TEST_DPI"), out simulated)) dpi=simulated;
 #endif
-      applyFonts(dpi);
+      layout(dpi);
     };
-    form.DpiChanged += (sender, e) => form.BeginInvoke((MethodInvoker)delegate {
-      if (!form.IsDisposed) applyFonts(form.DeviceDpi);
+    form.DpiChanged += (sender,e) => form.BeginInvoke((MethodInvoker)delegate {
+      if (!form.IsDisposed) layout(form.DeviceDpi);
     });
-    form.Disposed += (sender, e) => { foreach (var font in owned) font.Dispose(); };
-
+    form.Disposed += (sender,e) => { foreach (var font in owned) font.Dispose(); };
   }
 
   static bool Prompt(string title, string message, string action, bool cancel, bool heavy = false) {
     int lines;
     using (var g = Graphics.FromHwnd(IntPtr.Zero))
-    using (var font = new Font("Segoe UI",14f*g.DpiX/96f,GraphicsUnit.Pixel)) {
-      float scale = g.DpiX/96f;
-      lines = (int)Math.Ceiling(TextRenderer.MeasureText(g, message, font, new Size((int)(456*scale),Int32.MaxValue),
-        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height/scale);
+    using (var font = new Font("Segoe UI",14f,GraphicsUnit.Pixel)) {
+      g.PageUnit = GraphicsUnit.Pixel;
+      lines = (int)Math.Ceiling(g.MeasureString(message,font,440).Height);
     }
-    int body = cancel ? Math.Max(58,lines+22) : Math.Min(230,Math.Max(82,lines+24));
-    int buttons = 94 + body + (heavy ? 86 : 0);
+    int body = cancel ? Math.Max(46,lines+12) : Math.Min(230,Math.Max(82,lines+28));
+    int buttons = 96 + body + (heavy ? 68 : 0);
     using (var form = Window(title, buttons+58)) {
       ((Mark)form.Controls[0]).Failed = !cancel && action == "Close";
       if (cancel) {
-        form.Controls.Add(new Label { Left=28, Top=83, Width=468, Height=body, Text=message, UseMnemonic=false });
+        form.Controls.Add(new CopyLabel { Left=28, Top=72, Width=468, Height=body, Text=message, UseMnemonic=false });
       } else {
-        form.Controls.Add(new TextBox { Left=28, Top=83, Width=468, Height=body,
+        form.Controls.Add(new TextBox { Left=28, Top=72, Width=468, Height=body,
           BackColor=Color.White, ReadOnly=true, Multiline=true, BorderStyle=BorderStyle.None,
           ScrollBars=lines > body ? ScrollBars.Vertical : ScrollBars.None, TabStop=false, Text=message });
       }
-      if (heavy) form.Controls.Add(new Label {
-        Left=28, Top=84+body, Width=468, Height=78, Padding=new Padding(11,7,10,5),
-        ForeColor=Color.FromArgb(112,65,8), BackColor=Color.FromArgb(255,247,221),
+      if (heavy) form.Controls.Add(new CopyLabel {
+        Left=28, Name="warning", Top=82+body, Width=468, Height=60, Padding=new Padding(11,7,10,5),
+        ForeColor=Color.FromArgb(64,56,102), BackColor=Color.FromArgb(244,242,255),
         Font=new Font("Segoe UI",10f,FontStyle.Bold),
-        Text="Keep your computer on and awake. Do not restart.\r\nFinish running tasks and close embedded terminals before you continue."
+        Text="Keep your computer awake. Do not restart or close the lid.\r\nFinish tasks and close embedded terminals before continuing."
       });
-      var yes = new Button { Text=action, Left=330, Top=buttons, Width=166, Height=36, DialogResult=DialogResult.OK,
+      var yes = new ActionButton { Text=action, Left=330, Top=buttons, Width=166, Height=36, DialogResult=DialogResult.OK,
         BackColor=Color.FromArgb(87,71,214), ForeColor=Color.White, FlatStyle=FlatStyle.Flat };
       if (cancel) {
-        var no = new Button { Text="Later", Left=216, Top=buttons, Width=102, Height=36, DialogResult=DialogResult.Cancel };
+        var no = new ActionButton { Text="Later", BackColor=Color.FromArgb(243,242,248), Left=216, Top=buttons, Width=102, Height=36, DialogResult=DialogResult.Cancel };
         form.Controls.Add(no);
         form.CancelButton=no;
       }
@@ -328,13 +382,71 @@ static partial class Launcher {
     Version a, b;
     return Version.TryParse(target, out a) && Version.TryParse(current, out b) && a > b;
   }
+  // Keep Inno's file ownership confined to the launcher directory. The
+  // pointer contains only a generated id, never an arbitrary executable path.
+  static string BaseFolder = AppDomain.CurrentDomain.BaseDirectory;
+  static string LocalRoot = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
+    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StillOn", "ManagedUpdates");
+  static string Pointer = Path.Combine(BaseFolder, "runtime.id");
+  static string StagePath(Guid id) {
+    return Path.Combine(LocalRoot, "releases", "desktop-stage-" + id.ToString("N"));
+  }
+  static string Payload() {
+    var original = Path.Combine(BaseFolder, "payload");
+    if (Directory.Exists(original) || !File.Exists(Pointer)) return original;
+    Guid id;
+    if (!Guid.TryParseExact(File.ReadAllText(Pointer), "N", out id)) throw new IOException("Invalid installation reference.");
+    return StagePath(id);
+  }
+  static void Stage() {
+    var original = Path.Combine(BaseFolder, "payload");
+    if (!Directory.Exists(original)) return;
+    var id = Guid.NewGuid();
+    var target = StagePath(id);
+    // If the move fails or is interrupted, the original directory wins.
+    // Do not copy across volumes or reuse an existing release directory.
+    try {
+      if (!String.Equals(Path.GetPathRoot(original), Path.GetPathRoot(target), StringComparison.OrdinalIgnoreCase)) return;
+      Directory.CreateDirectory(Path.GetDirectoryName(target));
+      if ((File.GetAttributes(original) & FileAttributes.ReparsePoint) != 0) return;
+      if (File.Exists(Pointer)) File.Delete(Pointer);
+      using (var output = new FileStream(Pointer, FileMode.CreateNew, FileAccess.Write)) {
+        var bytes = Encoding.ASCII.GetBytes(id.ToString("N"));
+        output.Write(bytes, 0, bytes.Length);
+        output.Flush(true);
+      }
+      Directory.Move(original, target);
+    } catch (IOException) { Log("Directory handoff unavailable. Using verified copy."); }
+      catch (UnauthorizedAccessException) { Log("Directory handoff denied. Using verified copy."); }
+  }
+
+  // Run outside ManagedUpdates so uninstall can rename the inactive tree.
+  static int RemoveServices(string payload) {
+    var runner = Path.Combine(BaseFolder, "remove-" + Guid.NewGuid().ToString("N") + ".exe");
+    File.Copy(Path.Combine(payload, "runtime", "bun.exe"), runner);
+    try {
+      using (var process = Process.Start(new ProcessStartInfo(runner) {
+        WorkingDirectory=BaseFolder, UseShellExecute=false, CreateNoWindow=true,
+        Arguments="--no-env-file \"" + Path.Combine(payload, "bin", "desktop") + "\" --uninstall"
+      })) {
+        process.WaitForExit();
+        return process.ExitCode;
+      }
+    } finally { File.Delete(runner); }
+  }
+
   [STAThread]
   static int Main(string[] args) {
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
-    string payload = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "payload");
+    if (args.Length == 1 && args[0] == "--stage") { Stage(); return 0; }
+    string payload;
+    try {
+      payload = Payload();
+      if (args.Length == 1 && args[0] == "--remove-services") return RemoveServices(payload);
+    } catch (Exception error) { Log(error.Message); return 1; }
     bool uninstall = args.Length == 1 && args[0] == "--uninstall";
-    string marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StillOn", "ManagedUpdates", "desktop.json");
+    string marker = Path.Combine(LocalRoot, "desktop.json");
     string root = Path.GetDirectoryName(marker);
     bool migration = !File.Exists(marker) && (File.Exists(Path.Combine(root, "deployment.json")) || File.Exists(Path.Combine(root, "service-registration.json")));
     string active = Value(ReadJson(Path.Combine(root, "control.json")), "runtime");
@@ -358,10 +470,10 @@ static partial class Launcher {
       string prompt = migration
         ? "Allow several minutes for a backup and service restart. Large backups may take longer. A trusted source checkout may need Git and a local build. Local code changes will stay in the old checkout."
         : upgrade
-        ? "StillOn will pause briefly to back up your data and restart. This can take several minutes, or longer for large workspaces."
+        ? "StillOn will restart and keep your workspaces and settings. Allow a few minutes, especially if a data backup is needed."
         : "StillOn starts at sign-in and runs in the background. Your workspace will open in your browser. You can set up Codex or connect Claude Code there.";
       prompt += admin
-        ? "\n\nThis launcher is elevated. The setup worker runs as the signed-in user and may be unable to update an administrator-owned task. Choose Later to review the account first."
+        ? "\n\nRunning as administrator. Setup checks the signed-in account’s permissions before switching services."
         : upgrade ? "" : "\n\nSetup checks the signed-in user's permission to update the StillOn task before switching services.";
       if (!Prompt(migration ? "Migrate StillOn" : upgrade ? "Upgrade StillOn" : "Ready to launch StillOn",
           prompt, migration ? "Start migration" : upgrade ? "Start upgrade" : "Launch StillOn", true, migration || upgrade)) return 0;
@@ -374,19 +486,20 @@ static partial class Launcher {
         RedirectStandardError = true, RedirectStandardOutput = true,
         StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false)
       };
-      using (var form = Window(uninstall ? "Removing StillOn" : upgrade ? "Upgrading StillOn" : migration ? "Migrating StillOn" : "Starting StillOn", 490)) {
+      start.EnvironmentVariables["STILLON_DESKTOP_SEED_PARENT"] = BaseFolder;
+      using (var form = Window(uninstall ? "Removing StillOn" : upgrade ? "Upgrading StillOn" : migration ? "Migrating StillOn" : "Starting StillOn", 478)) {
         form.ControlBox = false;
         var list = new Checklist((Mark)form.Controls[0], uninstall ? "remove" : upgrade || migration ? "upgrade" : File.Exists(marker) ? "open" : "install") {
-          Top=78, Left=28, Width=468, Height=216
+          Top=74, Left=28, Width=468, Height=234
         };
-        var progress = new Label { Text = uninstall ? "Removing background services..." : "Checking your installation...",
-          Width = 468, Height = 60, Left = 28, Top = 306 };
-        var bar = new ProgressBar { Left = 28, Top = 370, Width = 468, Height = 10, Style = ProgressBarStyle.Marquee };
-        var elapsed = new Label { Width = 338, Height = 30, Left = 28, Top = 393 };
-        var help = new Label { Width = 468, Height = 56, Top = 427, Left = 28,
+        var progress = new CopyLabel { Text = uninstall ? "Removing background services..." : "Checking your installation...",
+          Width = 468, Height = 60, Left = 28, Top = 308 };
+        var bar = new Rail { Left = 28, Top = 370, Width = 468, Height = 4, Style = ProgressBarStyle.Marquee };
+        var elapsed = new CopyLabel { Name="meta", ForeColor=Color.FromArgb(94,91,120), Width = 338, Height = 30, Left = 28, Top = 383 };
+        var help = new CopyLabel { Name="meta", ForeColor=Color.FromArgb(94,91,120), Width = 468, Height = 56, Top = 414, Left = 28,
           Text = "Keep your computer on and awake until StillOn finishes." };
-        var log = new LinkLabel { Left = 370, Top = 393, Width = 132, Height = 28, Text = "Open setup log", Visible = false };
-        log.LinkClicked += (s, click) => {
+        var log = new ActionButton { Name="meta", ForeColor=Color.FromArgb(87,71,214), BackColor=Color.FromArgb(245,243,255), Left = 370, Top = 383, Width = 132, Height = 28, Text = "Open setup log", Visible = false };
+        log.Click += (s, click) => {
           try { Process.Start(Path.Combine(Environment.SystemDirectory, "notepad.exe"), "\"" + LogFile + "\""); }
           catch { help.Text = LogFile; }
         };

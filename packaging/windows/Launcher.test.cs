@@ -12,10 +12,17 @@ static partial class Launcher {
     if (Int32.TryParse(Environment.GetEnvironmentVariable("STILLON_TEST_DPI"), out dpi)) {
       name += "-" + dpi;
       foreach (Control item in form.Controls) {
-        if (item is Mark || item is ProgressBar) continue;
-        float expected = (item.Name == "heading" ? 20f : 14f) * dpi / 96f;
+        if (item is Mark || item is Rail) continue;
+        float expected = (item.Name == "heading" ? 20f : item.Name == "meta" ? 12.5f : 14f) * dpi / 96f;
         if (item.Font.Unit != GraphicsUnit.Pixel || Math.Abs(item.Font.Size - expected) > 0.1f)
           throw new Exception("Wrong DPI font for " + item.GetType().Name);
+        if (item.Visible && (item is CopyLabel || item is ActionButton)) {
+          using (var g = form.CreateGraphics()) {
+            g.PageUnit = GraphicsUnit.Pixel;
+            var size = g.MeasureString(item.Text,item.Font,Math.Max(1,item.Width-item.Padding.Horizontal));
+            if (size.Height > item.Height+1) throw new Exception("Text clipped: " + item.Text);
+          }
+        }
         if (item is Checklist && item.Font.Height > item.Height / 9)
           throw new Exception("Checklist row overflow");
       }
@@ -38,6 +45,12 @@ static partial class Launcher {
     await Task.Delay(200);
     if (list.AccessibleName != "Back up local data") throw new Exception("Missing backup milestone");
     Capture(form,"backup");
+    list.Advance("plan upgrade");
+    list.Advance("direct");
+    list.Advance("reuse");
+    list.Advance("starting");
+    progress.Text = "Starting the updated StillOn service...";
+    Capture(form,"direct");
     list.Advance("rolling-back");
     list.Complete();
     if (list.AccessibleName != "Restoring the previous version") throw new Exception("Rollback was hidden");

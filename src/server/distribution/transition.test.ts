@@ -7,7 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { BUNDLE_FILE, artifactName, bundleFiles, bunRelativePath, sha256, verifyBundle, type RuntimeBundle } from "./bundle"
-import { executeDesktopTransition, requestDesktopTransition, TRANSITION_FILE, type DesktopTransition, type TransitionNativeEffects } from "./transition"
+import { compatibleProfile, executeDesktopTransition, requestDesktopTransition, TRANSITION_FILE, type DesktopTransition, type TransitionNativeEffects } from "./transition"
 import { appStatus, pauseManagedServer, waitUntil } from "../updater/control"
 import { UpdateEngine, realUpdateEffects, enqueueUpdate } from "../updater/engine"
 import { worker, withWorkerLease } from "../updater/entry"
@@ -257,3 +257,16 @@ test.skipIf(process.platform !== "darwin")("rejected request preflights and fail
   expect(await readFile(agentExecutable(home), "utf8")).toBe("original")
   expect(await exists(path.join(f.root, TRANSITION_FILE))).toBe(false)
 }, 30000)
+
+test("only the reviewed desktop pair with matching data writers can reuse a profile", () => {
+  const file = { size: 1, executable: false, sha256: "a".repeat(64) }
+  const old = { schema: 1, buildId: "old", bunVersion: Bun.version, minimumUpdaterProtocol: 1, version: "0.8.8.5", revision: "5e44ca046e5432e5c23ffc508af3e0bfd013f7f1",
+    platform: "win32", architecture: "x64", files: { "src/server/event-store.ts": file } } as RuntimeBundle
+  const next = { ...old, version: "0.8.8.6" }
+  expect(compatibleProfile(old,next)).toBe(true)
+  expect(compatibleProfile(undefined,next)).toBe(false)
+  expect(compatibleProfile({ ...old, revision: "other" },next)).toBe(false)
+  expect(compatibleProfile(old,{ ...next, version: "0.8.9" })).toBe(false)
+  expect(compatibleProfile(old,{ ...next, files: {} })).toBe(false)
+  expect(compatibleProfile(old,{ ...next, files: { ...old.files, "runtime/connect.json": file } })).toBe(false)
+})

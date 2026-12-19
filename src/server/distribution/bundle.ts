@@ -139,6 +139,16 @@ export async function runtimeExecutable(runtime: string, fallback: string) {
 }
 
 /** Copy a previously verified vendor manifest; verify every copied byte before use. */
+export function stagedWindowsRuntime(source: string, root: string) {
+  return process.platform === "win32" && path.dirname(source) === path.join(root, "releases")
+    && /^desktop-stage-[a-f0-9]{32}$/.test(path.basename(source))
+}
+
+export function installerSource(source: string) {
+  return process.platform === "win32" && process.env.STILLON_DESKTOP_SEED_PARENT
+    ? path.join(process.env.STILLON_DESKTOP_SEED_PARENT, "payload") : source
+}
+
 export async function copyBundle(source: string, destination: string, verified: RuntimeBundle, report?: (message: string) => void, step?: (name: string) => void) {
   validateBundle(verified)
   if (await exists(destination)) throw new Error("Refusing to overwrite an installed runtime")

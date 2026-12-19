@@ -60,13 +60,13 @@ int main(int argc, const char *argv[]) {
     if (uninstall || migration || upgrade || !installed) {
       NSAlert *prompt = [[NSAlert alloc] init];
       prompt.messageText = uninstall ? @"Remove StillOn background services?" : migration ? @"Migrate to the installer version?" : upgrade ? @"Upgrade StillOn?" : @"Set up StillOn on this Mac?";
-      prompt.messageText = [@"0.8.8 Preview 5 — " stringByAppendingString:prompt.messageText];
+      prompt.messageText = [@"0.8.8 Preview 6 — " stringByAppendingString:prompt.messageText];
       prompt.informativeText = uninstall
         ? @"Your chats, settings, themes and skins will be kept. You can then remove StillOn from Applications."
         : migration
           ? @"A registered source service may need a Git download and a local build rehearsal. Continue only for your own trusted source checkout. Your chats, settings, themes and connection settings will be kept. Source code changes stay in the previous runtime and are not applied to the installer version. Finish active agent tasks and close embedded terminals first. Future updates download prebuilt programs."
           : upgrade
-          ? @"Install the newer version from this app. Your data is backed up before switching; the previous version is restored if the update fails. Finish active agent tasks and close embedded terminals first."
+          ? @"Install the newer version from this app. Compatible updates keep your data in place. Other upgrades back up your data before switching. Finish active agent tasks and close embedded terminals first."
           : @"StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. You can set up Codex in StillOn or use an existing Claude Code installation.";
       [prompt addButtonWithTitle:uninstall ? @"Remove services" : migration ? @"Migrate and open" : upgrade ? @"Upgrade and open" : @"Set up and open"];
       [prompt addButtonWithTitle:@"Cancel"];

@@ -13,7 +13,7 @@ foreach ($dpi in 96,120,144,168,192) {
   $render = Start-Process -FilePath $probe -WorkingDirectory $root -PassThru
   if (-not $render.WaitForExit(45000)) { $render.Kill(); throw "UI probe timed out at $dpi DPI" }
   if ($render.ExitCode -ne 0) { throw "UI probe failed at $dpi DPI" }
-  foreach ($screen in 'confirmation','copy','backup','rollback') {
+  foreach ($screen in 'confirmation','copy','backup','direct','rollback') {
     if (-not (Test-Path "dist/desktop/reports/$screen-$dpi.png")) { throw "Missing $screen preview at $dpi DPI" }
   }
 }

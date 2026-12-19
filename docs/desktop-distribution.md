@@ -415,3 +415,9 @@ uses only the matching updater journal. Elapsed time does not advance the list.
 A manual browser handoff or a rollback cannot produce a success animation.
 The Windows acceptance harness renders synthetic progress and rollback states
 in a separate executable without triggering real upgrades.
+
+### Preview 6 upgrade paths
+
+Windows setup attempts a same-volume directory rename to an unused release directory before startup. The launcher resolves a generated GUID under the release root, preferring the original payload if the handoff could not complete. Other locations use the verified copy path. Uninstall runs from outside the managed tree to allow retirement of the stopped runtime.
+
+Only a verified Preview 5 desktop build with matching application data writers, dependency lock and service defaults can take the in-place profile path to Preview 6. The transaction records this policy before the new server starts. Failure switches the service and deployment metadata back without replacing compatible user data. A new pair requires a fresh compatibility review. Source migrations, other releases and ordinary managed update requests retain full snapshot recovery.

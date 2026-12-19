@@ -18,7 +18,7 @@ import { stopWindowsEncodedProcesses } from "../updater/processes"
 import { captureServiceRegistration, hashServiceFile, verifyServiceRegistration, windowsServiceCommand, windowsServiceHash, type ServiceRegistration } from "../updater/registration"
 import type { SetupState } from "../updater/setup"
 import { requestDesktopTransition } from "./transition"
-import { BUNDLE_FILE, bunRelativePath, copyBundle, validateBundle, verifyBundle, type RuntimeBundle } from "./bundle"
+import { BUNDLE_FILE, installerSource, stagedWindowsRuntime, bunRelativePath, copyBundle, validateBundle, verifyBundle, type RuntimeBundle } from "./bundle"
 import { DESKTOP_WAIT_MS, desktopStep, desktopProgress, openDesktopBrowser as openBrowser, waitForDesktopTransition } from "./desktop-progress"
 import { prepareRuntimeTransport } from "../connect/transport"
 
@@ -85,10 +85,10 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   let root = updateRoot()
   if (await exists(path.join(root, "deployment.json"))) root = await realpath(root)
   const marker = path.join(root, "desktop.json")
-  async function transition(verified?: RuntimeBundle) {
+  async function transition(verified?: RuntimeBundle, active?: RuntimeBundle) {
     desktopProgress("Preparing the StillOn update… This may take several minutes.")
     desktopStep(verified ? "plan upgrade" : "plan resume")
-    await requestDesktopTransition(source, root, desktopProgress, verified, desktopStep)
+    await requestDesktopTransition(source, root, desktopProgress, verified, desktopStep, active)
     await waitForDesktopTransition(root, { step: desktopStep })
     if (options.open !== false) await openBrowser((await json<UpdateDeployment>(path.join(root, "deployment.json"))).port)
   }
@@ -120,7 +120,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     const { deployment, control } = await verifyOwnedDeployment(root)
     desktopProgress("Verifying installed files and the incoming package…")
     const incoming = await verifyBundle(source, target)
-    const active = await verifyBundle(control.runtime, deployment)
+    const active = source === control.runtime ? incoming : await verifyBundle(control.runtime, deployment)
     let setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
     if (setup?.phase === "recovery-required") {
       throw new Error("Previous setup requires recovery. Inspect the service registration before upgrading. " + (setup.error ?? ""))
@@ -147,7 +147,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       const runner = await ensureDesktopReady(deployment, control, {
         receipt: async () => (await verifyDesktopReceipt(root)).service, progress: desktopProgress,
       })
-      if (upgrade) return transition(incoming)
+      if (upgrade) return transition(incoming, active)
       if (!await exists(path.join(root, "desktop-receipt.json")) && (await json<DesktopInstallation>(marker)).phase === "staged") await saveDesktopReceipt(deployment)
       await atomicJson(marker, { schema: 1, runtime: runner.runtime, phase: "installed" } satisfies DesktopInstallation)
       if (options.open !== false) await openBrowser(deployment.port)
@@ -200,10 +200,14 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       desktopStep("profile")
       desktopProgress(message)
     })) await requireFreePort(port)
-    const runtime = path.join(root, "releases", `desktop-${sourceBundle.buildId}-${randomUUID()}`)
+    const direct = stagedWindowsRuntime(source, root)
+    const runtime = direct ? source : path.join(root, "releases", `desktop-${sourceBundle.buildId}-${randomUUID()}`)
     desktopProgress("Preparing the StillOn runtime…")
-    desktopStep("copy")
-    await copyBundle(source, runtime, sourceBundle, desktopProgress, desktopStep)
+    if (direct) desktopStep("direct")
+    else {
+      desktopStep("copy")
+      await copyBundle(source, runtime, sourceBundle, desktopProgress, desktopStep)
+    }
     install = { schema: 1, runtime, phase: "staged" }
     await atomicJson(marker, install)
   }
@@ -211,7 +215,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   desktopStep("prepare")
   desktopProgress("Checking the optional Connect component…")
   let componentWarning = ""
-  await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: source, report(message) {
+  await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: installerSource(source), report(message) {
     desktopProgress(message)
     if (message.includes("not ready")) componentWarning = " Connect needs attention in Remote access settings."
   } })

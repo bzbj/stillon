@@ -17,10 +17,16 @@ if ($process.ExitCode -ne 0) { Get-Content $log; throw ('Installer failed: ' + $
 & "$PSScriptRoot/verify-windows-icons.ps1" -Path @((Join-Path $directory 'StillOn.exe'), (Join-Path $directory 'unins000.exe'))
 $registration = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{85A34765-6311-41BB-A86D-5AB8FB4FA0A1}_is1'
 if ($registration.DisplayIcon -ne (Join-Path $directory 'StillOn.exe')) { throw 'Installed Apps does not reference the branded launcher icon' }
-& (Join-Path $directory 'payload/runtime/bun.exe') --no-env-file (Join-Path $directory 'payload/bin/desktop') --verify
+$id = [Guid]::ParseExact((Get-Content (Join-Path $directory 'runtime.id') -Raw), 'N')
+$runtime = Join-Path $env:LOCALAPPDATA ("StillOn/ManagedUpdates/releases/desktop-stage-" + $id.ToString("N"))
+if (Test-Path (Join-Path $directory 'payload')) { throw 'Expected same-volume directory handoff' }
+$env:STILLON_DESKTOP_SEED_PARENT = $directory
+& (Join-Path $runtime 'runtime/bun.exe') --no-env-file (Join-Path $runtime 'bin/desktop') --verify
 if ($LASTEXITCODE -ne 0) { throw 'Installed payload did not verify' }
-& (Join-Path $directory 'payload/runtime/bun.exe') --no-env-file (Join-Path $directory 'payload/bin/desktop') --no-open
+& (Join-Path $runtime 'runtime/bun.exe') --no-env-file (Join-Path $runtime 'bin/desktop') --no-open
 if ($LASTEXITCODE -ne 0) { throw 'Installed payload did not start its native services' }
+$record = Get-Content (Join-Path $env:LOCALAPPDATA 'StillOn/ManagedUpdates/desktop.json') -Raw | ConvertFrom-Json
+if ($record.runtime -ne $runtime) { throw 'Unexpected second runtime copy' }
 $uninstall = Start-Process -FilePath (Join-Path $directory 'unins000.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
 if ($uninstall.ExitCode -ne 0) { throw ('Uninstaller failed: ' + $uninstall.ExitCode) }
 if (Test-Path (Join-Path $directory 'StillOn.exe')) { throw 'Uninstaller left the desktop launcher' }

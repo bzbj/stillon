@@ -39,7 +39,7 @@ const steps: Record<string, string> = {
   "backing-up": "Backing up local data. Larger workspaces take longer.",
   starting: "Starting the updated StillOn service...",
   verifying: "Checking that the updated service responds...",
-  "rolling-back": "Restoring the previous version and data...",
+  "rolling-back": "Restoring the previous version...",
   "recovery-required": "Checking recovery status...",
 }
 
