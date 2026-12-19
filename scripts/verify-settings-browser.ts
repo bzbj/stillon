@@ -102,6 +102,35 @@ try {
     page.on("pageerror", error => console.error("Browser error: " + (error.stack ?? error.message)))
     pages.push(page); activePages.push(page)
   }
+  stage = "workspace introduction"
+  const example = path.join(root, "Sample")
+  await mkdir(example)
+  await writeFile(path.join(example, "WORKSPACE.md"), "Report reviews")
+  await server.store.openProject(example, "Sample")
+  async function introduction(index: number) {
+    const page = pages[index]!
+    await page.goto(entries[index]!.origin + "/")
+    await page.getByRole("button", { name: "Sample workspace options" }).click()
+    await page.getByRole("menuitem", { name: "Workspace introduction" }).click()
+    return page.getByRole("dialog", { name: "Workspace introduction" })
+  }
+  const local = await introduction(0)
+  await local.getByText("Load draft from WORKSPACE.md").click()
+  await local.getByRole("button", { name: "Publish" }).click()
+  await local.waitFor({ state: "hidden" })
+  const other = await introduction(entries.length - 1)
+  const input = other.getByRole("textbox")
+  assert.equal(await input.inputValue(), "Report reviews")
+  await input.fill("x".repeat(301))
+  assert.ok(await other.getByRole("button", { name: "Publish" }).isDisabled())
+  await input.fill("")
+  await other.getByRole("button", { name: "Unpublish" }).click()
+  await other.waitFor({ state: "hidden" })
+  const reopened = await introduction(0)
+  assert.equal(await reopened.getByRole("textbox").inputValue(), "")
+  await reopened.getByRole("button", { name: "Cancel" }).click()
+  checks.push("Workspace introduction draft, publication, limit and removal across reloads")
+
   async function settings(p: Page, entry: number, section: string) {
     stage = entries[entry]!.name + ": " + section
     await p.goto(entries[entry]!.origin + "/settings/" + section)

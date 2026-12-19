@@ -2,6 +2,7 @@ import type { AgentProvider, AsyncQuestionResponse, ChatTurnPreferences, CodexTr
 
 export interface ProjectRecord extends ProjectSummary {
   sidebarTitle?: string
+  description?: string
   deletedAt?: number
 }
 
@@ -61,6 +62,12 @@ export type ProjectEvent = {
   timestamp: number
   projectId: string
   title: string | null
+} | {
+  v: 2
+  type: "project_description_set"
+  timestamp: number
+  projectId: string
+  description: string
 } | {
   v: 2
   type: "project_removed"

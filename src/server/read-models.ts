@@ -161,6 +161,7 @@ export function deriveSidebarData(
       groupKey: project.id,
       title: project.sidebarTitle ?? project.title,
       realTitle: project.title,
+      ...(project.description ? { description: project.description } : {}),
       ...(project.sidebarTitle ? { sidebarTitle: project.sidebarTitle } : {}),
       localPath: project.localPath,
       chats, ...buckets,

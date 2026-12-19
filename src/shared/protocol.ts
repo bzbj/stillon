@@ -127,6 +127,8 @@ export type TerminalEvent =
 export type ClientCommand =
   | { type: "project.open"; localPath: string }
   | { type: "project.create"; localPath: string; title: string }
+  | { type: "project.readIntroductionDraft"; projectId: string }
+  | { type: "project.publishIntroduction"; projectId: string; description: string; expected: string }
   | { type: "project.rename"; projectId: string; title: string }
   | { type: "project.remove"; projectId: string }
   | { type: "filesystem.listDirectories"; localPath?: string }

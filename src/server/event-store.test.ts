@@ -1151,3 +1151,30 @@ test("scheduled prompts restore archived chats and recover a crash before metada
   await again.initialize()
   expect(again.getChat(chat.id)?.archivedAt).toBeUndefined()
 })
+
+test("workspace introductions survive replay and compaction without overwriting concurrent edits", async () => {
+  const root = await createTempDataDir()
+  const store = new EventStore(root)
+  await store.initialize()
+  const { id } = await store.openProject(root, "Example")
+  const text = "📄".repeat(300)
+  await expect(store.setProjectDescription(id, text + "!", "")).rejects.toThrow("300")
+  await Promise.all([
+    store.setProjectDescription(id, text, ""),
+    expect(store.setProjectDescription(id, "stale", "")).rejects.toThrow("changed elsewhere"),
+  ])
+  await store.setProjectDescription(id, text, "")
+  await store.renameProjectSidebarTitle(id, "Research")
+  const reopened = new EventStore(root)
+  await reopened.initialize()
+  expect(reopened.getProject(id)?.description).toBe(text)
+  await reopened.compact()
+  const restored = new EventStore(root)
+  await restored.initialize()
+  expect(restored.getProject(id)?.description).toBe(text)
+  await restored.setProjectDescription(id, "", text)
+  const cleared = new EventStore(root)
+  await cleared.initialize()
+  expect(cleared.getProject(id)?.description).toBeUndefined()
+  expect(cleared.getProject(id)?.sidebarTitle).toBe("Research")
+})

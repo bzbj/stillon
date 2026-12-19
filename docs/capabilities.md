@@ -31,6 +31,7 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | Operation | WebUI, local or Connect | Built-in tools | Agent HTTP v1, local or Connect |
 | --- | --- | --- | --- |
 | Discover workspaces | Local workspace list or Connect computer and share selection | list_workspaces, local by default or connected | GET /workspaces on the granted computer |
+| Publish or clear a workspace introduction | Owner via Workspace options on either entry | Draft WORKSPACE.md only | Read published text via GET /workspaces |
 | Start work | Send in a new chat, delegate via agent | submit_task, newConversation for independent work | POST /tasks starts fresh by default |
 | Continue work | Open the target chat or ask the source agent | Automatic, continueTaskId or conversationId | POST /tasks with continueTaskId or authorized conversationId |
 | Recover delegated threads | Source chat header with links and turn counts | list_delegations for this source chat | GET /tasks for the current grant and workspace |

@@ -1,3 +1,4 @@
+import { catalogEntry } from "./workspace-description"
 import { DelegationTools } from "./delegation-tools"
 import { localAgent } from "./local-agent"
 import { agentFiles } from "./agent-files"
@@ -632,15 +633,15 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             return await agentFiles(req,url,store,previewFiles,agentFile[1]!,JSON.stringify([ingress.ownerId,ingress.actorId,url.searchParams.get("grant")]),agentFile[2]==="download")
           }
           if (url.pathname === "/api/workspace-catalog" && req.method === "GET") {
-            return Response.json(store.listProjects().map(project => ({
-              id: project.id, title: project.sidebarTitle || project.title,
-            })), { headers: { "Cache-Control": "no-store" } })
+            return Response.json(store.listProjects().map(catalogEntry), { headers: { "Cache-Control": "no-store" } })
           }
-          const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets|events)$/.exec(url.pathname)
+          const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets|events|introduction)$/.exec(url.pathname)
           if (workspaceRead && req.method === "GET") {
             const projectId = decodeURIComponent(workspaceRead[1]!)
-            if (!store.getProject(projectId)) return new Response(null, { status: 404 })
+            const project = store.getProject(projectId)
+            if (!project) return new Response(null, { status: 404 })
             const response = (data: unknown) => Response.json(data, { headers: { "Cache-Control": "no-store" } })
+            if (workspaceRead[2] === "introduction") return response(catalogEntry(project))
             if (workspaceRead[2] === "events") {
               const taskRun = url.searchParams.get("taskRun")
               if (taskRun) {
