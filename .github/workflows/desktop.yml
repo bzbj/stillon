@@ -28,6 +28,14 @@ on:
       - 'src/shared/update-instructions.ts'
   workflow_dispatch:
     inputs:
+      preview-recipient:
+        description: Ephemeral public encryption recipient for this internal build
+        type: string
+        required: true
+      validate-only:
+        description: Test installers without uploading distributable packages
+        type: boolean
+        default: false
       require-signing:
         description: Build signed installers for acceptance without publishing a release
         type: boolean
@@ -95,6 +103,18 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
+      - name: Render setup dialogs with synthetic milestones
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/verify-windows-setup-ui.ps1
+      - name: Preserve synthetic screenshots before rebuilding dist
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: setup-dialogs-${{ matrix.architecture }}
+          path: dist/desktop/reports/*.png
+          if-no-files-found: error
+          retention-days: 1
       - run: bun install --frozen-lockfile
       - name: Verify native build architecture
         run: bun -e "if(process.arch !== process.env.EXPECTED_ARCH) throw new Error('Wrong Bun architecture')"
@@ -144,13 +164,19 @@ jobs:
       - name: Exercise macOS disk image and installed app
         if: runner.os == 'macOS'
         run: bun scripts/verify-macos-installer.ts
-      - name: Upload installers and runtime packages
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Seal the tested preview installer
+        if: github.event_name == 'workflow_dispatch' && !inputs.validate-only
+        env:
+          PREVIEW_RECIPIENT: ${{ inputs.preview-recipient }}
+        run: node scripts/seal-preview.mjs
+      - name: Transfer sealed preview
+        if: github.event_name == 'workflow_dispatch' && !inputs.validate-only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: desktop-${{ matrix.platform }}-${{ matrix.architecture }}
-          path: dist/desktop/release/*
+          name: preview-${{ matrix.platform }}-${{ matrix.architecture }}
+          path: dist/desktop/release/*.sealed
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
           compression-level: 0
       - name: Upload acceptance evidence
         if: always()

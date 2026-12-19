@@ -36,6 +36,7 @@ export interface UpdateState {
   idleWaitStartedAt?: string
   idleDeadline?: string
   idleWaitError?: string
+  reuseProfile?: boolean
   backupReady?: boolean
   dataExisted?: boolean
   newMayHaveStarted?: boolean
