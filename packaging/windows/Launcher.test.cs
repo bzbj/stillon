@@ -37,6 +37,10 @@ static partial class Launcher {
     progress.Text = "Backing up local data. Larger workspaces take longer.";
     await Task.Delay(200);
     if (list.AccessibleName != "Back up local data") throw new Exception("Missing backup milestone");
+    await Task.Delay(1200);
+    foreach (Control child in form.Controls)
+      if (child is LinkLabel) child.Visible = true;
+    form.AutoScrollPosition = new Point(0, 2000);
     Capture(form,"backup");
     list.Advance("rolling-back");
     list.Complete();
