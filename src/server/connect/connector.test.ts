@@ -161,3 +161,18 @@ test("a lost signed-operation response changes routes without replaying the muta
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test("custom service survives reload and damaged records never select the public default", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "service-choice-"))
+  try {
+    await mkdir(path.join(dataDir, "connect"))
+    const privateOrigin = "https://private.example.invalid"
+    for (const record of [JSON.stringify({ custom: true, origin: privateOrigin }), "{", "{}"]) {
+      await writeFile(path.join(dataDir, "connect/service.json"), record)
+      const app = await createConnector({ dataDir, origin: "https://public.example.invalid",
+        targetOrigin: "http://127.0.0.1:9", localSecret: randomToken(), name: () => "test" })
+      try { expect(app.status().origin).toBe(record.includes(privateOrigin) ? privateOrigin : null) }
+      finally { await app.stop() }
+    }
+  } finally { await rm(dataDir, { recursive: true, force: true }) }
+})

@@ -1,5 +1,5 @@
+import { profileHome } from "./windows-storage"
 import { rename, stat } from "node:fs/promises"
-import { homedir } from "node:os"
 import path from "node:path"
 import {
   getDataRootDir,
@@ -24,7 +24,7 @@ export interface BrandDataMigrationResult {
 }
 
 export async function migrateLegacyBrandDataRoot(
-  homeDir = homedir(),
+  homeDir = profileHome(),
   env: RuntimeEnv = process.env,
 ): Promise<BrandDataMigrationResult> {
   const canonicalRoot = getDataRootDir(homeDir, env)

@@ -11,7 +11,7 @@ import { useProviderCatalog } from "../hooks/useProviderCatalog"
 export function AgentSetupPanel({ initialProvider = "codex", machineName, onStatus, onUse, showProviderPicker = true, hideUseWhenReady = false, collapseWhenReady = false, cliActions, children }: {
   showProviderPicker?: boolean; hideUseWhenReady?: boolean; collapseWhenReady?: boolean; cliActions?: ReactNode; children?: ReactNode
   initialProvider?: AgentProvider; machineName?: string | null
-  onStatus: (provider: AgentProvider, ready: boolean) => void
+  onStatus: (provider: AgentProvider, ready: boolean, version?: string) => void
   onUse: (provider: AgentProvider) => Promise<void>
 }) {
   const [provider, setProvider] = useState<AgentProvider>(initialProvider)
@@ -37,7 +37,7 @@ export function AgentSetupPanel({ initialProvider = "codex", machineName, onStat
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || "Unable to check the Agent.")
       if (request.current !== id) return
-      setStatus(data); callbacks.current.onStatus(provider, data.state === "ready")
+      setStatus(data); callbacks.current.onStatus(provider, data.state === "ready", data.version)
       setWaiting(null)
     } catch (error) { if (request.current === id) setError(error instanceof Error ? error.message : "Check failed.") }
     finally { if (request.current === id) setBusy(false) }
@@ -78,7 +78,7 @@ export function AgentSetupPanel({ initialProvider = "codex", machineName, onStat
       const response = await fetch(`/api/provider-setup/${provider}/executable`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ executable: value }) })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || "Unable to use this executable.")
-      setStatus(data); callbacks.current.onStatus(provider, data.state === "ready"); setWaiting(null); setExisting(false)
+      setStatus(data); callbacks.current.onStatus(provider, data.state === "ready", data.version); setWaiting(null); setExisting(false)
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to use this executable.") }
     finally { setBusy(false) }
   }

@@ -42,3 +42,26 @@ test("upgrade failures are immediate, and a pending timeout explains that the wo
   await expect(waitForDesktopTransition("unused", { now: () => elapsed, sleep: async () => { elapsed += DESKTOP_WAIT_MS },
     read: async () => ({ phase: "switching" }), progress: () => {} })).rejects.toThrow("still updating in the background")
 })
+
+test("show only the current upgrade's backup and verification stages", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises")
+  const root = await mkdtemp((await import("node:path")).join((await import("node:os")).tmpdir(), "desktop-steps-"))
+  const milestones: string[] = []
+  const messages: string[] = []
+  let index = 0
+  try {
+    await waitForDesktopTransition(root, {
+      read: async () => {
+        const phase = ["rolling-back", "backing-up", "backing-up", "verifying"][index]
+        await writeFile(root + "/state.json", JSON.stringify({ id: index ? "current" : "old", phase }))
+        return { id: "current", phase: phase ? "switching" : "succeeded" }
+      },
+      step: step => milestones.push(step), progress: message => messages.push(message), sleep: async () => { index++ },
+    })
+    expect(milestones).toEqual(["backing-up","verifying"])
+    expect(messages).toHaveLength(4)
+    expect(messages[1]).toContain("Backing up")
+    expect(messages[2]).toContain("responds")
+    expect(messages.join(" ")).not.toContain("Restoring")
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

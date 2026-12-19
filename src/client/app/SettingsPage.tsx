@@ -11,11 +11,12 @@ import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { canOpenTranscriptFilesOnHost } from "../lib/transcriptLocalLinkPolicy"
 import { downloadText } from "../lib/download"
 import { AgentSetupPanel } from "./AgentSetupPanel"
+import { useCodexModelPolicyStore } from "../stores/codexModelPolicyStore"
 import { CodexModelPolicyPanel } from "./CodexModelPolicyPanel"
 import { ProviderCliUpdatesPanel } from "./ProviderCliUpdatesPanel"
 import { HarnessModelsPanel } from "./HarnessModelsPanel"
 import { ProviderAddonsPanel } from "./ProviderAddonsPanel"
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import {
   BookText,
   CheckCircle2,
@@ -102,12 +103,6 @@ const sidebarItems = [
     subtitle: "Name this machine, verify the local service, and connect Codex and Claude Code.",
   },
   {
-    id: "network",
-    label: "Network",
-    icon: ShieldCheck,
-    subtitle: "Configure and test outbound network settings used by Codex and Claude Code.",
-  },
-  {
     id: "providers",
     label: "Agent Engines",
     icon: MessageSquareQuote,
@@ -136,6 +131,12 @@ const sidebarItems = [
     label: "Sound",
     icon: Volume2,
     subtitle: "",
+  },
+  {
+    id: "network",
+    label: "Network",
+    icon: ShieldCheck,
+    subtitle: "Configure and test outbound network settings used by Codex and Claude Code.",
   },
   {
     id: "remote",
@@ -1589,6 +1590,18 @@ function NetworkSettingsSection({ state }: { state: StillOnState }) {
     setNotice(null)
   }
 
+  const address = /^http:\/\/([^:/]*):(\d*)$/.exec(draft.httpProxy)
+  const simple = !draft.allProxy && draft.httpProxy === draft.httpsProxy && (!draft.httpProxy || !!address)
+  const host = address?.[1] ?? "127.0.0.1"
+  const port = address?.[2] ?? ""
+  function changeAddress(name: string, number: string) {
+    if (!/^[a-zA-Z0-9.-]*$/.test(name) || !/^\d{0,5}$/.test(number)) return
+    const proxy = `http://${name}:${number}`
+    setDraft({ ...draft, httpProxy: proxy, httpsProxy: proxy })
+    setError(null)
+    setNotice(null)
+  }
+
   async function detectProxy() {
     setDetecting(true)
     setError(null)
@@ -1608,6 +1621,10 @@ function NetworkSettingsSection({ state }: { state: StillOnState }) {
   }
 
   async function saveNetworkSettings() {
+    if (draft.mode === "manual" && simple && (!host || !Number(port) || Number(port) > 65535)) {
+      setError("Enter a host and a port between 1 and 65535.")
+      return
+    }
     setSaving(true)
     setError(null)
     setNotice(null)
@@ -1684,6 +1701,55 @@ function NetworkSettingsSection({ state }: { state: StillOnState }) {
 
       <div className="border-b border-border">
         <SettingsRow
+          title="VPN &amp; Proxy"
+          description="Already using a VPN? Follow system needs no additional setup."
+          bordered={false}
+          alignStart
+        >
+          <div className="flex w-full max-w-[440px] flex-col items-stretch gap-3">
+            <Select
+              disabled={detecting || saving}
+              value={draft.mode}
+              onValueChange={(value) => {
+                setDetection(null)
+                if (value === "detected") { void detectProxy(); return }
+                setDraft((current) => ({ ...current, mode: value as AgentNetworkProxySettings["mode"] }))
+                setError(null)
+                setNotice(null)
+              }}
+            >
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="system">Follow system</SelectItem>
+                  <SelectItem value="detected">Auto-detect proxy</SelectItem>
+                  <SelectItem value="manual">Manual proxy</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            {draft.mode === "detected" && <Button type="button" variant="outline" disabled={detecting || saving} onClick={() => { void detectProxy() }}>
+              {detecting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+              Detect again
+            </Button>}
+            {detecting && <p role="status">Looking for a proxy…</p>}
+            {draft.mode === "detected" && <code className="break-all">{draft.httpsProxy || draft.httpProxy || draft.allProxy}</code>}
+            {draft.mode === "manual" && (simple ? (
+              <div className="flex gap-2">
+                <label>Host<Input value={host} onChange={e => changeAddress(e.target.value, port)} /></label>
+                <label>Port<Input inputMode="numeric" placeholder="7897" value={port} onChange={e => changeAddress(host, e.target.value)} /></label>
+              </div>
+            ) : <p>Custom proxy settings are active. Edit them under Advanced settings.</p>)}
+            {detection ? (
+              <p className={cn("text-xs leading-5", detection.status === "detected" ? "text-foreground" : "text-muted-foreground")}>
+                {detection.sourceLabel}: {detection.message}
+              </p>
+            ) : null}
+          </div>
+        </SettingsRow>
+
+        <details>
+          <summary className="cursor-pointer py-3 text-sm font-medium">Advanced settings</summary>
+        <SettingsRow
           title="Codex connection"
           description="Choose HTTPS only if Codex keeps reconnecting. This applies only to Codex started by StillOn."
           alignStart
@@ -1705,42 +1771,6 @@ function NetworkSettingsSection({ state }: { state: StillOnState }) {
             <p className="text-xs leading-5 text-muted-foreground">Changes apply to the next turn without interrupting current work.</p>
           </div>
         </SettingsRow>
-        <SettingsRow
-          title="Outbound network mode"
-          description="System mode preserves the service environment and OS routing. A connected system VPN needs no StillOn-specific port."
-          bordered={false}
-          alignStart
-        >
-          <div className="flex w-full max-w-[440px] flex-col items-stretch gap-3">
-            <Select
-              value={draft.mode}
-              onValueChange={(value) => {
-                setDraft((current) => ({ ...current, mode: value as AgentNetworkProxySettings["mode"] }))
-                setError(null)
-                setNotice(null)
-              }}
-            >
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="system">Use system network</SelectItem>
-                  {draft.mode === "detected" ? <SelectItem value="detected">Use saved detected proxy</SelectItem> : null}
-                  <SelectItem value="manual">Manual proxy</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Button type="button" variant="outline" disabled={detecting} onClick={() => { void detectProxy() }}>
-              {detecting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-              Detect / refresh system proxy
-            </Button>
-            {detection ? (
-              <p className={cn("text-xs leading-5", detection.status === "detected" ? "text-foreground" : "text-muted-foreground")}>
-                {detection.sourceLabel}: {detection.message}
-              </p>
-            ) : null}
-          </div>
-        </SettingsRow>
-
         {draft.mode !== "system" ? (
           <>
             {([
@@ -1771,17 +1801,7 @@ function NetworkSettingsSection({ state }: { state: StillOnState }) {
           </>
         ) : null}
 
-        <SettingsRow title="Save Agent network" description="Connection and proxy settings apply to agents started by StillOn." alignStart>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" disabled={!hasUnsavedChanges || saving} onClick={() => { setDraft(savedSettings); setApiTransport(savedApiTransport) }}>Discard</Button>
-            <Button type="button" disabled={!hasUnsavedChanges || saving} onClick={() => { void saveNetworkSettings() }}>
-              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save network settings
-            </Button>
-          </div>
-        </SettingsRow>
-      </div>
-
+        <details><summary className="cursor-pointer py-2 text-sm">Saved network details</summary>
       <div className="rounded-lg border border-border bg-card/30 p-4">
         <div className="text-sm font-medium">Effective environment</div>
         <div className="mt-1 text-xs text-muted-foreground">
@@ -1800,6 +1820,19 @@ function NetworkSettingsSection({ state }: { state: StillOnState }) {
         ) : (
           <p className="mt-3 text-xs text-muted-foreground">No explicit proxy variables are active. Agent traffic follows the operating system route or VPN.</p>
         )}
+      </div>
+
+        </details>
+        </details>
+        <SettingsRow title="Save Agent network" description="Connection and proxy settings apply to agents started by StillOn." alignStart>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" disabled={!hasUnsavedChanges || saving || detecting} onClick={() => { setDetection(null); setDraft(savedSettings); setApiTransport(savedApiTransport) }}>Discard</Button>
+            <Button type="button" disabled={!hasUnsavedChanges || saving || detecting} onClick={() => { void saveNetworkSettings() }}>
+              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save network settings
+            </Button>
+          </div>
+        </SettingsRow>
       </div>
 
       <div className="rounded-lg border border-border bg-card/30 p-4">
@@ -1868,6 +1901,28 @@ function OwnerSettingsPage() {
   const [changelogError, setChangelogError] = useState<string | null>(null)
   const setupComplete = useSetupComplete()
   const visibleSidebarItems = sidebarItems.filter(item => item.id !== "welcome" || !setupComplete)
+  const catalog = useCodexModelPolicyStore(store => store.snapshot)
+  const [modelSync, setModelSync] = useState<"idle" | "pending" | "failed">("idle")
+  const syncingModels = useRef(false)
+  const refreshModels = useCallback(async (force: boolean) => {
+    const checked = useCodexModelPolicyStore.getState().snapshot?.refreshedAt
+    if (syncingModels.current || (!force && checked && Date.now() - checked < 86_400_000)) return
+    syncingModels.current = true
+    setModelSync("pending")
+    try {
+      await state.socket.command({ type: "settings.syncCodexModels", force })
+      setModelSync("idle")
+    } catch {
+      setModelSync("failed")
+    } finally {
+      syncingModels.current = false
+    }
+  }, [state.socket])
+  function observeEngineStatus(provider: AgentProvider, ready: boolean, version?: string) {
+    if (provider !== "codex" || !ready || !version) return
+    const saved = useCodexModelPolicyStore.getState().snapshot?.catalogVersion
+    if (saved && saved !== "unknown" && version.replace(/^codex-cli /, "") !== saved) void refreshModels(true)
+  }
   const [providerTab, setProviderTab] = useState<AgentProvider>("codex")
   const [providerSearch] = useSearchParams()
   const requestedProvider = providerSearch.get("provider"), appliedProvider = useRef<string | null>(null)
@@ -2553,7 +2608,7 @@ function OwnerSettingsPage() {
                     {(providerTab === "codex" || providerTab === "claude") && <EngineUsageLink engine={providerTab} snapshot={subscriptionUsageError ? null : subscriptionUsage} />}
                     <AgentSetupPanel key={providerTab} initialProvider={providerTab} showProviderPicker={false} hideUseWhenReady collapseWhenReady
                       machineName={confirmedMachineName} cliActions={(providerTab === "claude" || providerTab === "codex") ? <ProviderCliUpdatesPanel provider={providerTab} compact /> : undefined}
-                      onStatus={() => {}} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }}>
+                      onStatus={observeEngineStatus} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }}>
                       {providerTab === "deepseek" && state.availableProviders.find(p => p.id === "deepseek")?.capabilities?.modelManagement && <HarnessModelsPanel onDefaultModel={model => { handleProviderDefaultModelChange("deepseek", model); handleProviderDefaultModelOptionsChange("deepseek", { reasoningEffort: "default" }) }} />}
                     </AgentSetupPanel>
                     {!setupComplete && <Link className="inline-block py-3 text-sm underline" to="/settings/welcome">Return to setup</Link>}
@@ -2616,6 +2671,8 @@ function OwnerSettingsPage() {
                           selectedProvider="codex"
                           showProviderPicker={false}
                           providerLocked
+                          modelRefresh={{ run: refreshModels, added: catalog?.newModelIds,
+                            pending: modelSync === "pending", failed: modelSync === "failed" }}
                           model={providerDefaults.codex.model}
                           modelOptions={providerDefaults.codex.modelOptions}
                           onModelChange={(_, model) => {
@@ -2635,9 +2692,10 @@ function OwnerSettingsPage() {
                       </div>
                     </SettingsRow>
 
-                    <SettingsRow title="Codex Model Configuration" description="Fetch available models, choose which to enable, and confirm changes." stacked>
+                    <details className="py-2">
+                      <summary className="cursor-pointer text-sm text-muted-foreground">Advanced model settings</summary>
                       <CodexModelPolicyPanel socket={state.socket} connected={state.connectionStatus === "connected"} />
-                    </SettingsRow>
+                    </details>
 
                     <SettingsRow
                       title="Codex Execution Mode"

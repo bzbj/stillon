@@ -1,3 +1,4 @@
+import { windowsStorageRoot } from "./windows-storage"
 import { createHash, randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -52,7 +53,7 @@ export function claudeComponentFromLock(lock: string, target: { platform: "darwi
 }
 
 export function claudeComponentRoot(platform = process.platform, home = os.homedir(), localAppData = process.env.LOCALAPPDATA) {
-  if (platform === "win32") return path.win32.join(localAppData || path.win32.join(home, "AppData", "Local"), "StillOn", "Components", "claude-code")
+  if (platform === "win32") return path.win32.join(windowsStorageRoot(home) ?? path.win32.join(localAppData || path.win32.join(home, "AppData", "Local"), "StillOn"), "Components", "claude-code")
   return path.posix.join(home, platform === "darwin" ? "Library/Application Support" : ".local/share", "StillOn", "Components", "claude-code")
 }
 

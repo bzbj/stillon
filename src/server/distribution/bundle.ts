@@ -139,11 +139,25 @@ export async function runtimeExecutable(runtime: string, fallback: string) {
 }
 
 /** Copy a previously verified vendor manifest; verify every copied byte before use. */
-export async function copyBundle(source: string, destination: string, verified: RuntimeBundle) {
+export function stagedWindowsRuntime(source: string, root: string) {
+  return process.platform === "win32" && path.dirname(source) === path.join(root, "releases")
+    && /^desktop-stage-[a-f0-9]{32}$/.test(path.basename(source))
+}
+
+export function installerSource(source: string) {
+  return process.platform === "win32" && process.env.STILLON_DESKTOP_SEED_PARENT
+    ? path.join(process.env.STILLON_DESKTOP_SEED_PARENT, "payload") : source
+}
+
+export async function copyBundle(source: string, destination: string, verified: RuntimeBundle, report?: (message: string) => void, step?: (name: string) => void) {
   validateBundle(verified)
   if (await exists(destination)) throw new Error("Refusing to overwrite an installed runtime")
   await mkdir(destination, { recursive: true, mode: 0o700 })
   const entries = Object.entries(verified.files)
+  const directories = new Map<string, Promise<unknown>>()
+  let completed = 0
+  let lastReport = Date.now()
+  report?.(`Copying 0 of ${entries.length} local files...`)
   let cursor = 0
   await Promise.all(Array.from({ length: Math.min(8, entries.length) }, async () => {
     for (;;) {
@@ -153,12 +167,21 @@ export async function copyBundle(source: string, destination: string, verified: 
       const from = inside(source, name); const to = inside(destination, name)
       const info = await lstat(from)
       if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Runtime file changed type: ${name}`)
-      await mkdir(path.dirname(to), { recursive: true, mode: 0o700 })
+      const parent = path.dirname(to)
+      if (!directories.has(parent)) directories.set(parent, mkdir(parent, { recursive: true, mode: 0o700 }))
+      await directories.get(parent)
       await copyFile(from, to, constants.COPYFILE_EXCL)
       if (process.platform !== "win32") await chmod(to, metadata.executable ? 0o755 : 0o644)
+      completed++
+      if (completed === entries.length || Date.now() - lastReport >= 1000) {
+        report?.(`Copying ${completed} of ${entries.length} local files...`)
+        lastReport = Date.now()
+      }
     }
   }))
   await writeFile(path.join(destination, BUNDLE_FILE), JSON.stringify(verified, null, 2) + "\n", { flag: "wx", mode: 0o644 })
+  step?.("files")
+  report?.("Checking the copied files against the installer manifest...")
   await verifyBundle(destination, { platform: verified.platform, architecture: verified.architecture, tag: verified.version })
 }
 

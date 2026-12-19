@@ -105,11 +105,13 @@ export function PopoverMenuItem({
 
 export function InputPopover({
   trigger,
+  onOpen,
   triggerClassName,
   disabled = false,
   children,
 }: {
   trigger: React.ReactNode
+  onOpen?: () => void
   triggerClassName?: string
   disabled?: boolean
   children: React.ReactNode | ((close: () => void) => React.ReactNode)
@@ -131,7 +133,7 @@ export function InputPopover({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={next => { setOpen(next); if (next) onOpen?.() }}>
       <PopoverTrigger asChild>
         <button
           className={cn(
@@ -175,6 +177,7 @@ interface ChatPreferenceControlsProps {
   model: string
   modelOptions: ClaudeModelOptions | CodexModelOptions | DeepSeekModelOptions
   onProviderChange?: (provider: AgentProvider) => void
+  modelRefresh?: { run: (force: boolean) => void; pending: boolean; failed: boolean; added?: string[] }
   onModelChange: (provider: AgentProvider, model: string) => void
   onModelOptionChange: (change: ModelOptionChange) => void
   permissionMode?: ClaudePermissionMode | CodexPermissionMode
@@ -191,6 +194,7 @@ export function ChatPreferenceControls({
   model,
   modelOptions,
   onProviderChange,
+  modelRefresh,
   onModelChange,
   onModelOptionChange,
   permissionMode,
@@ -267,6 +271,7 @@ export function ChatPreferenceControls({
       ) : null}
 
       <InputPopover
+        onOpen={() => modelRefresh?.run(false)}
         trigger={(
           <>
             <ModelIcon className="h-3.5 w-3.5" />
@@ -274,7 +279,7 @@ export function ChatPreferenceControls({
           </>
         )}
       >
-        {(close) => providerConfig.models.map((candidate) => {
+        {(close) => <>{providerConfig.models.map((candidate) => {
           const Icon = Box
           return (
             <PopoverMenuItem
@@ -286,11 +291,19 @@ export function ChatPreferenceControls({
               }}
               selected={model === candidate.id}
               icon={<Icon className="h-4 w-4 text-muted-foreground" />}
-              label={candidate.label}
+              label={modelRefresh?.added?.includes(candidate.id) ? <>{candidate.label} <span className="text-xs text-emerald-500">NEW</span></> : candidate.label}
               description={candidate.description}
             />
           )
         })}
+        {modelRefresh && <div className="border-t p-1">
+          <button type="button" className="w-full rounded px-2 py-1 text-left text-sm hover:bg-muted disabled:opacity-60"
+            disabled={modelRefresh.pending} onClick={() => modelRefresh.run(true)}>
+            {modelRefresh.pending ? "Refreshing…" : "Refresh models"}
+          </button>
+          {modelRefresh.failed && <p role="status" className="px-2 text-xs text-muted-foreground">Refresh failed. Showing saved models.</p>}
+        </div>}
+        </>}
       </InputPopover>
 
       {(!isAddonProvider(selectedProvider) || providerConfig.models.find(candidate => candidate.id === model)?.supportsEffort) && <InputPopover

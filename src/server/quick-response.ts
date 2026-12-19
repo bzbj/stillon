@@ -1,5 +1,5 @@
+import { profileHome } from "./windows-storage"
 import { query } from "@anthropic-ai/claude-agent-sdk"
-import { homedir } from "node:os"
 import OpenAI from "openai"
 import { getDataRootDir } from "../shared/branding"
 import { getCodexModelForRole, type CodexApiTransport, type LlmProviderSnapshot } from "../shared/types"
@@ -56,7 +56,7 @@ export interface StructuredQuickResponseResult<T> {
 }
 
 export function getQuickResponseWorkspace(env: Record<string, string | undefined> = process.env) {
-  return getDataRootDir(homedir(), env)
+  return getDataRootDir(profileHome(undefined, env), env)
 }
 
 function parseJsonText(value: string): unknown | null {

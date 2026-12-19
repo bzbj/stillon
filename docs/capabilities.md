@@ -213,3 +213,24 @@ the latest snapshot at turn completion, interruption or a context boundary.
 A process crash can lose pending activity and the latest uncommitted usage
 snapshot. Usage accounting, provider session storage and workspace files are
 independent. This policy does not erase tool content quoted in a reply.
+
+## Codex model refresh
+
+Local and authenticated Connect owners can issue `settings.syncCodexModels`
+on the host WebSocket. Workspace guests cannot refresh the catalog. The command
+returns the host policy snapshot. Set `force: true` to bypass the daily cache
+and retry delay. Concurrent calls share discovery. Failures preserve the saved
+catalog. Advanced preview, selection and local file reload remain separate.
+
+### Windows upgrade storage
+
+Only the interactive local Windows desktop launcher offers a C: to D: profile
+move during a managed desktop upgrade. No browser, Agent API, remote adapter,
+or Connect command can request it. The original stays available for rollback
+until the new service is verified. A changed original is retained. Missing
+selected storage blocks startup. Test cancellation, occupied destinations,
+copy failures, interrupted activation and rollback before distribution.
+
+Network settings reuse the existing authorized settings commands on both
+entries. Detection only updates a draft. Tests use the saved provider route.
+A damaged saved Connect origin must never select the package fallback.

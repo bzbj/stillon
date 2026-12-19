@@ -1,9 +1,9 @@
+import { profileHome } from "./windows-storage"
 import { workspaceDescription } from "../shared/workspace-description"
 import { createForkSessionStatistics, updateSessionStatistics, type StatisticsInput, type SessionStatistics } from "../shared/session-statistics"
 import { isAddonProvider } from "../shared/types"
 import { createReadStream } from "node:fs"
 import { appendFile, copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises"
-import { homedir } from "node:os"
 import path from "node:path"
 import { createInterface } from "node:readline"
 import { getDataDir, LOG_PREFIX } from "../shared/branding"
@@ -220,7 +220,7 @@ export class EventStore {
   private readonly transcriptRevisions = new Map<string, string>()
   private replayArchivedLogs = false
 
-  constructor(dataDir = getDataDir(homedir()), private readonly statisticsEpoch: () => string | null = () => null) {
+  constructor(dataDir = getDataDir(profileHome()), private readonly statisticsEpoch: () => string | null = () => null) {
     this.dataDir = dataDir
     this.snapshotPath = path.join(this.dataDir, "snapshot.json")
     this.snapshotBackupPath = `${this.snapshotPath}.bak`
