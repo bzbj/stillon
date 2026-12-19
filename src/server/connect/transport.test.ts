@@ -357,10 +357,18 @@ test("fresh installer seeds the cache offline and rejects a mismatched client", 
     await writeFile(path.join(directory, transportBinary(f.component)), valid ? f.binary : "wrong", { mode: 0o755 })
     await writeFile(path.join(directory, "LICENSE"), "license")
     const options = { ...f.options, installerSource: path.join(f.root, "payload") }
+    if (!valid) {
+      await expect(prepareTransport(f.component, options)).rejects.toThrow("CONNECTOR_INTEGRITY_FAILED")
+      await expect(prepareTransport(f.component, f.options)).rejects.toThrow("CONNECTOR_INTEGRITY_FAILED")
+      expect(f.counts().downloads).toBe(0)
+      await prepareTransport(f.component, { ...f.options, repair: true })
+      expect(f.counts().downloads).toBe(1)
+      continue
+    }
     const result = await prepareTransport(f.component, options)
     expect(await readFile(result.file)).toEqual(Buffer.from(f.binary))
     expect((await prepareTransport(f.component, options)).source).toBe("cache")
-    expect(f.counts()).toEqual({ downloads: valid ? 0 : 1, probes: 1 })
+    expect(f.counts()).toEqual({ downloads: 0, probes: 1 })
   }
 })
 

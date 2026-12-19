@@ -388,3 +388,30 @@ on that service. Only link servers you trust to authorize access to this
 computer. Saving the address does not verify server reachability. To switch
 back, unlink and choose Restore default. The same desktop installer and
 update channel serve both configurations.
+
+### Windows installer progress and offline behavior
+
+The per-user wizard keeps the Start menu entry and skips the desktop shortcut.
+Its estimate covers unpacking, staging and the controller. Existing data backups
+require additional space. The launcher reads UTF-8 progress records, shows file
+counts during copying, and follows the current transaction's backup and service
+checks. The log records step timestamps. Elapsed time is not a deadline.
+
+A full installer uses the verified cache, packaged helper or a matching legacy
+helper. A missing or damaged helper leaves local use available and requires
+explicit repair in Remote access before downloading a replacement. Source
+migration, model setup, account sign-in and remote access can require Internet.
+
+### Windows preview launcher
+
+Interactive extraction hands off to one confirmation. Later leaves the staged
+application available in the Start menu. Silent installs never start the UI.
+The launcher enables per-monitor scaling and asks Windows to defer automatic
+sleep during setup, releasing the request on completion. Explicit sleep,
+a lid close or a reboot can still interrupt setup.
+
+The checklist consumes structured desktop milestones. A running transaction
+uses only the matching updater journal. Elapsed time does not advance the list.
+A manual browser handoff or a rollback cannot produce a success animation.
+The Windows acceptance harness renders synthetic progress and rollback states
+in a separate executable without triggering real upgrades.

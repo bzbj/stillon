@@ -18,6 +18,7 @@
 AppId={{85A34765-6311-41BB-A86D-5AB8FB4FA0A1}
 AppName=StillOn
 AppVersion={#AppVersion}
+AppVerName=StillOn 0.8.8 Preview 5
 AppPublisher=StillOn
 AppPublisherURL=https://github.com/bzbj/stillon
 DefaultDirName={localappdata}\Programs\StillOn
@@ -38,6 +39,14 @@ OutputBaseFilename=StillOn-{#AppVersion}-windows-{#AppArch}{#UnsignedSuffix}-set
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+DisableWelcomePage=no
+DisableReadyPage=yes
+DisableFinishedPage=yes
+DisableDirPage=yes
+WizardImageFile=Side.png
+WizardSmallImageFile=Mark.png
+WizardImageStretch=yes
+ExtraDiskSpaceRequired={#RuntimeSpace}
 SetupIconFile=StillOn.ico
 UninstallDisplayIcon={app}\StillOn.exe
 CloseApplications=no
@@ -56,13 +65,14 @@ Type: filesandordirs; Name: "{app}\payload"
 
 [Icons]
 Name: "{group}\StillOn"; Filename: "{app}\StillOn.exe"
-Name: "{autodesktop}\StillOn"; Filename: "{app}\StillOn.exe"; Tasks: desktopicon
 
-[Tasks]
-Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
+[Messages]
+WelcomeLabel1=Install [name/ver]
+WelcomeLabel2=Use your computer from a browser. StillOn runs in the background and starts when you sign in.%n%nAllow about {#SetupMB} MB for local setup, plus space for a backup of existing data. The desktop package includes the local runtime.%n%nAfter launch, set up Codex or connect Claude Code in your browser. Hold Shift when launching to review permissions.
+ButtonNext=&Install
 
 [Run]
-Filename: "{app}\StillOn.exe"; Description: "Set up and open StillOn (hold Shift on launch to review permissions)"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\StillOn.exe"; Flags: nowait skipifsilent runasoriginaluser
 
 [Code]
 // Only reuse this exact per-user build. The launcher verifies the full runtime,
@@ -78,6 +88,8 @@ begin
   Launcher := Base + '\StillOn.exe';
   Manifest := Base + '\payload\stillon-bundle.json';
   if not FileExists(ExpandConstant('{localappdata}\StillOn\ManagedUpdates\desktop.json')) then Exit;
+  if not FileExists(Base + '\StillOn.exe.config') then Exit;
+  if CompareText(GetSHA256OfFile(Base + '\StillOn.exe.config'), '{#ConfigHash}') <> 0 then Exit;
   if not FileExists(Launcher) or not FileExists(Manifest) then Exit;
   if CompareText(GetSHA256OfFile(Launcher), '{#LauncherHash}') <> 0 then Exit;
   if CompareText(GetSHA256OfFile(Manifest), '{#BundleHash}') <> 0 then Exit;
