@@ -65,8 +65,8 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 Filename: "{app}\StillOn.exe"; Description: "Set up and open StillOn (runs in the background)"; Flags: nowait postinstall skipifsilent
 
 [Code]
-; Only reuse this exact per-user build. The launcher verifies the full runtime,
-; checks ownership and handles a stopped service. Never elevate a user copy.
+// Only reuse this exact per-user build. The launcher verifies the full runtime,
+// checks ownership and handles a stopped service. Never elevate a user copy.
 function InitializeSetup(): Boolean;
 var
   Base, Launcher, Manifest: String;
