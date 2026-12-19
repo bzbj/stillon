@@ -53,11 +53,22 @@ int main(int argc, const char *argv[]) {
       [NSApp activateIgnoringOtherApps:YES];
       if ([prompt runModal] != NSAlertFirstButtonReturn) return 0;
     }
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 360, 100)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 488, 158)
       styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
     window.title = @"StillOn";
-    NSTextField *label = [NSTextField labelWithString:uninstall ? @"Removing background services…" : @"Starting StillOn…"];
-    label.frame = NSMakeRect(24, 40, 312, 24);
+    NSTextField *label = [NSTextField labelWithString:uninstall ? @"Removing background services…" : @"Checking your installation…"];
+    label.frame = NSMakeRect(24, 65, 440, 68);
+    label.maximumNumberOfLines = 3;
+    label.lineBreakMode = NSLineBreakByWordWrapping;
+    NSTextField *elapsed = [NSTextField labelWithString:@"Elapsed: 0s"];
+    elapsed.frame = NSMakeRect(24, 25, 440, 24);
+    [window.contentView addSubview:elapsed];
+    NSDate *started = [NSDate date];
+    NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *t) {
+      int seconds = (int)-started.timeIntervalSinceNow;
+      elapsed.stringValue = [NSString stringWithFormat:@"Elapsed: %ds%@", seconds,
+        seconds >= 60 ? @"  ·  Waiting for the current step to finish" : @""];
+    }];
     [window.contentView addSubview:label];
     [window center]; [window makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -72,15 +83,39 @@ int main(int argc, const char *argv[]) {
       NSPipe *pipe = [NSPipe pipe]; task.standardOutput = pipe; task.standardError = pipe;
       NSError *error = nil;
       BOOL launched = [task launchAndReturnError:&error];
-      NSData *data = launched ? [pipe.fileHandleForReading readDataToEndOfFile] : nil;
+      NSMutableData *data = [NSMutableData data];
+      if (launched) {
+        FILE *stream = fdopen(dup(pipe.fileHandleForReading.fileDescriptor), "r");
+        if (stream) {
+          char *line = NULL;
+          size_t capacity = 0;
+          ssize_t count;
+          while ((count = getline(&line, &capacity, stream)) >= 0) {
+            NSString *text = [[NSString alloc] initWithBytes:line length:count encoding:NSUTF8StringEncoding];
+            NSString *prefix = @"STILLON_DESKTOP_PROGRESS: ";
+            if ([text hasPrefix:prefix]) {
+              NSString *step = [[text substringFromIndex:prefix.length] stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet];
+              dispatch_async(dispatch_get_main_queue(), ^{ label.stringValue = step; });
+            } else if (data.length < 65536) [data appendBytes:line length:count];
+          }
+          free(line);
+          fclose(stream);
+        } else [data appendData:[pipe.fileHandleForReading readDataToEndOfFile]];
+      }
       if (launched) [task waitUntilExit];
       NSString *message = launched ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : error.localizedDescription;
       BOOL failed = !launched || task.terminationStatus != 0;
       dispatch_async(dispatch_get_main_queue(), ^{
+        [timer invalidate];
         [window orderOut:nil];
         if (failed) {
           NSAlert *alert = [[NSAlert alloc] init]; alert.messageText = @"StillOn needs attention";
-          alert.informativeText = message ?: @"Could not start StillOn. Your data has been kept.";
+          alert.informativeText = [NSString stringWithFormat:@"%@\n%@", label.stringValue, message ?: @"Could not start StillOn."];
+          [alert runModal];
+        } else if ([label.stringValue hasPrefix:@"Setup complete."] || [label.stringValue hasPrefix:@"StillOn is ready. Open "]) {
+          NSAlert *alert = [[NSAlert alloc] init];
+          alert.messageText = @"StillOn";
+          alert.informativeText = label.stringValue;
           [alert runModal];
         }
         [NSApp terminate:nil];

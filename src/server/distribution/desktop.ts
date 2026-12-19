@@ -69,6 +69,7 @@ async function verifyOwnedDeployment(root: string) {
 
 /** First launch is explicitly confirmed by the native launcher/installer. */
 export async function launchDesktop(source: string, options: { open?: boolean; port?: number; migrate?: boolean; update?: boolean } = {}) {
+  desktopProgress("Checking the current installation and permissions…")
   const target = updateTarget()
   const home = os.homedir()
   let root = updateRoot()
@@ -83,6 +84,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   if (await desktopTransitionPending(root)) return transition()
   if (await exists(marker) && await exists(path.join(root, "deployment.json"))) {
     const { deployment, control } = await verifyOwnedDeployment(root)
+    desktopProgress("Verifying installed files and the incoming package…")
     const incoming = await verifyBundle(source, target)
     const active = await verifyBundle(control.runtime, deployment)
     if (newerRelease(active.version, incoming.version) && options.update) throw new Error("This installer is older than the running StillOn. Download a newer installer.")
@@ -109,6 +111,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       throw new Error("StillOn setup or recovery is still pending. Reopen StillOn after setup finishes.")
     }
   }
+  desktopProgress("Verifying installer files…")
   const sourceBundle = await verifyBundle(source, target)
   if (await exists(path.join(root, "deployment.json"))) {
     if (!options.migrate) throw new Error("A source installation was found. Reopen StillOn and choose Migrate to installer version. Chats and settings are kept; source edits remain in the previous runtime.")
@@ -133,6 +136,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     }
   } else {
     // Refuse both recorded and unrecorded legacy services before copying anything.
+    desktopProgress("Checking startup registration and the local port…")
     const launch = createServiceLaunchSpec({ homeDirectory: home, entrypoint: path.join(source, "bin", "stillon") })
     const serviceFile = target.platform === "darwin" ? getMacosServicePaths(home).plistPath : getWindowsServicePaths(launch).taskXml
     const query = target.platform === "darwin"
@@ -153,13 +157,24 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     await atomicJson(marker, install)
   }
   const port = options.port ?? 3210
-  await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: source })
+  desktopProgress("Checking the optional Connect component…")
+  let componentWarning = ""
+  await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: source, report(message) {
+    desktopProgress(message)
+    if (message.includes("not ready")) componentWarning = " Connect needs attention in Remote access settings."
+  } })
+  if (target.platform === "win32") {
+    desktopProgress("Checking Windows PowerShell for the current user…")
+    const check = await runServiceCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "exit 0"]).catch(() => null)
+    if (!check || check.code !== 0) throw new Error("Windows PowerShell could not start. Ask your administrator to check application restrictions, then retry setup.")
+  }
   desktopProgress("Starting the StillOn background service…")
   await manageService("install", {
     responsibleExecutable: target.platform === "darwin" ? await installAgentHelper(install.runtime, home) : undefined,
     executable: path.join(install.runtime, bunRelativePath(target.platform)),
     entrypoint: path.join(install.runtime, "bin", "stillon"), homeDirectory: home,
     port, host: "127.0.0.1", pathEnvironment: desktopPath(home), recordInstallation: true })
+  desktopProgress("Waiting for the local service to respond…")
   // The first native PowerShell launch on Windows ARM can still be warming up
   // before a watchdog log exists. Keep a bounded first-start wait, without
   // reinstalling, weakening identity checks, or retrying an unhealthy service.
@@ -169,16 +184,17 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       const data = await response.json() as { ok?: boolean; busy?: boolean; managedUpdateProtocol?: number; runtimeProfile?: string }
       return response.ok && data.ok === true && data.busy === false && data.managedUpdateProtocol === 1 && data.runtimeProfile === "prod"
     } catch { return false }
-  }, DESKTOP_WAIT_MS)
+  }, DESKTOP_WAIT_MS).catch(error => { throw new Error("Local service did not become ready. Check startup permissions and service logs. " + error.message) })
   desktopProgress("Enabling managed updates and verifying StillOn…")
   await setupManagedUpdates(root)
   await waitUntil(async () => {
     const setup = await json<SetupState>(path.join(root, "setup.json"))
     if (["failed", "restored", "recovery-required"].includes(setup.phase)) throw new Error(setup.error ?? "Desktop setup needs recovery")
     return setup.phase === "enabled"
-  }, DESKTOP_WAIT_MS)
+  }, DESKTOP_WAIT_MS).catch(error => { throw new Error("Managed update setup failed. " + error.message) })
   await saveDesktopReceipt(await json<UpdateDeployment>(path.join(root, "deployment.json")))
   await atomicJson(marker, { ...install, phase: "installed" })
+  desktopProgress(`Setup complete. Open http://127.0.0.1:${port} in your browser.${componentWarning}`)
   if (options.open !== false) await openBrowser(port)
 }
 

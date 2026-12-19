@@ -70,9 +70,17 @@ static class Launcher {
         WorkingDirectory = payload, UseShellExecute = false, CreateNoWindow = true,
         RedirectStandardError = true, RedirectStandardOutput = true
       };
-      using (var form = new Form { Text = "StillOn", Width = 500, Height = 160, StartPosition = FormStartPosition.CenterScreen, ControlBox = false }) {
-        var progress = new Label { Text = uninstall ? "Removing background services…" : "Starting StillOn…", Width = 440, Height = 80, Left = 24, Top = 28 };
+      using (var form = new Form { Text = "StillOn", Width = 530, Height = 190, StartPosition = FormStartPosition.CenterScreen, ControlBox = false }) {
+        var progress = new Label { Text = uninstall ? "Removing background services…" : "Checking your installation…", Width = 440, Height = 80, Left = 24, Top = 28 };
         form.Controls.Add(progress);
+        var elapsed = new Label { Width = 460, Height = 26, Left = 24, Top = 112 };
+        form.Controls.Add(elapsed);
+        var watch = Stopwatch.StartNew();
+        var timer = new System.Windows.Forms.Timer { Interval = 1000 };
+        timer.Tick += (s, tick) => {
+          elapsed.Text = watch.Elapsed.ToString(@"mm\:ss") + (watch.Elapsed.TotalSeconds >= 60 ? "  Still waiting. See " + LogFile : "  Elapsed");
+        };
+        timer.Start();
         form.Shown += async (sender, e) => {
           try {
             using (var process = Process.Start(start)) {
@@ -80,10 +88,12 @@ static class Launcher {
               await Task.Run(() => process.WaitForExit());
               string output = await stdout, errors = await stderr;
               Log("exit=" + process.ExitCode + "\nSTDOUT:\n" + output + "\nSTDERR:\n" + errors);
-              if (process.ExitCode != 0) Failure(output + "\n" + errors);
+              if (process.ExitCode != 0) Failure(progress.Text + "\n" + errors);
+              else if (progress.Text.StartsWith("Setup complete.") || progress.Text.StartsWith("StillOn is ready. Open "))
+                MessageBox.Show(progress.Text, "StillOn", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
           } catch (Exception error) { Log(error.ToString()); Failure(error.Message); }
-          finally { form.Close(); }
+          finally { timer.Dispose(); form.Close(); }
         };
         Application.Run(form);
       }
