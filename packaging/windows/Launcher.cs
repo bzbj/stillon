@@ -45,7 +45,7 @@ static class Launcher {
 
   static Form Window(string title, int height) {
     var form = new Form {
-      Text = "StillOn", StartPosition = FormStartPosition.CenterScreen,
+      Text = "StillOn 0.8.8 Preview 2", StartPosition = FormStartPosition.CenterScreen,
       FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
       Font = new Font("Segoe UI", 10f), BackColor = Color.White, ForeColor = Color.FromArgb(33,32,57),
       ClientSize = new Size(524, height)
