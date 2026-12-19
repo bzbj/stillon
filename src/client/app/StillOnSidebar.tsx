@@ -11,7 +11,7 @@ import { normalizeQuickCommands, type QuickCommand, type QuickCommandsPatch } fr
 import { useAppSettingsStore } from "../stores/appSettingsStore"
 import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
-import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, MessageCirclePlus, Settings, Gauge } from "lucide-react"
+import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, MessageCirclePlus, Settings, Monitor } from "lucide-react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useOptionalAppearance } from "../hooks/useAppearance"
 import { Button } from "../components/ui/button"
@@ -713,24 +713,30 @@ function StillOnSidebarImpl({
             onClick={() => { navigate("/settings/about"); onClose() }}>
             StillOn {availableTag} available →
           </button>}
-          <div className="flex items-center justify-between gap-1 [container-type:inline-size]">
+          <div className="flex items-center gap-1">
             <button type="button" aria-current={isSettingsActive && location.pathname !== "/settings/usage" ? "page" : undefined}
-              className="flex items-center gap-2 rounded-xl px-2 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
+              className="mr-auto flex items-center gap-2 rounded-xl px-2 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
               onClick={() => { navigate(guest ? "/settings/remote" : "/settings"); onClose() }}>
               <Settings className="h-4 w-4 text-muted-foreground" /> Settings
             </button>
             {!guest && <button type="button" aria-current={location.pathname === "/settings/usage" ? "page" : undefined}
               className="flex items-center gap-2 rounded-xl px-2 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
               onClick={() => { navigate("/settings/usage"); onClose() }}>
-              <Gauge className="h-4 w-4 text-muted-foreground" /> Usage
+              Usage
             </button>}
-            <div className="flex shrink-0 items-center gap-2 pr-2 text-xs text-muted-foreground" title={connectionPresentation.description}>
-              <span className={cn("font-logo font-semibold tracking-[0.01em]", !guest && "[@container(max-width:265px)]:sr-only")}>{connectionPresentation.label}</span>
-              <span role="img" aria-label={connectionPresentation.description} className={cn("h-2 w-2 rounded-full", connectionPresentation.dotClassName)} />
-            </div>
+            {(guest || isConnectBrowser()) ? (
+              <a href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"}
+                aria-label="Switch computer" title={`Switch computer · ${connectionPresentation.description}`}
+                className="relative flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground">
+                <Monitor className="size-4" />
+                <span className={cn("absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-background", connectionPresentation.dotClassName)} />
+              </a>
+            ) : (
+              <span title={connectionPresentation.description} className={cn("mx-2 size-2 shrink-0 rounded-full", connectionPresentation.dotClassName)} />
+            )}
+            <span role="img" aria-label={connectionPresentation.description} className="sr-only">{connectionPresentation.label}</span>
           </div>
         </div>
-        {(guest || isConnectBrowser()) && <div className="border-t border-border p-3"><a href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"} className="text-sm text-muted-foreground hover:text-foreground">Switch computer →</a></div>}
 
         <div
           role="separator"
