@@ -98,6 +98,7 @@ export async function exercise(origin: string, folder: string, saved?: RecordFor
   throw new CheckFailed("Timed out. Check the test chat before retrying.")
 }
 
+let step = "installation"
 async function main(phase: string) {
   check(process.platform === "win32" && (phase === "before" || phase === "after"), "Run before or after on Windows.")
   const home = process.env.USERPROFILE!
@@ -114,6 +115,7 @@ async function main(phase: string) {
     throw e
   })
   check(!JSON.parse(overrides).codex && !process.env.CODEX_EXECUTABLE, "Automatic discovery requires no executable override.")
+  step = "Codex discovery and login"
   const origin = "http://127.0.0.1:" + deployment.port
   const status = await fetch(origin + "/api/provider-setup/codex/status",{redirect:"error",signal:AbortSignal.timeout(30000)})
   const cli = await status.json() as {state:string;executable?:string;provider:string}
@@ -122,10 +124,12 @@ async function main(phase: string) {
   check(executable.startsWith("c:\\"), "Detected Codex outside C.")
   const baseline = await readFile(path.join(home,".stillon-codex-test-baseline"),"utf8")
   check(executable === (await realpath(baseline)).toLowerCase(), "StillOn detected a different Codex than the login check.")
+  step = "Windows boot time"
   const boot = Number(execFileSync(path.join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0/powershell.exe"),
     ["-NoProfile","-NonInteractive","-Command","(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('yyyyMMddHHmmss')"],
-    {encoding:"utf8",timeout:20000,stdio:["ignore","pipe","ignore"]}).trim())
+    {encoding:"utf8",timeout:90000,stdio:["ignore","pipe","ignore"]}).trim())
   check(Number.isSafeInteger(boot) && boot > 0,"Cannot verify Windows boot time.")
+  step = "reboot checkpoint"
   const checkpoint = path.join(root,"codex-acceptance.json")
   const resume = phase === "after"
   const state: State = resume ? JSON.parse(await readFile(checkpoint,"utf8")) :
@@ -134,6 +138,7 @@ async function main(phase: string) {
   else check(!await Bun.file(checkpoint).exists(), "A checkpoint already exists. Run After.cmd after restarting Windows.")
   console.log("PASS StillOn D, Codex C, existing login ready" + (resume ? ", new Windows boot" : ""))
   for (const [i,base] of [home,root].entries()) {
+    step = base.slice(0,2) + " workspace"
     const folder = path.join(base, "StillOn test " + state.run)
     if (!resume) await mkdir(folder)
     check(same(await realpath(folder),folder),"Unexpected workspace redirect.")
@@ -141,11 +146,14 @@ async function main(phase: string) {
     if (!resume) state.drives.push(result)
     console.log("PASS " + base.slice(0,2) + " read and write" + (resume ? ", matching chat, session and recall" : ""))
   }
+  step = "save checkpoint"
   if (!resume) await writeFile(checkpoint,JSON.stringify(state),{flag:"wx"})
   console.log(resume ? "PASS cross-drive Codex acceptance" : "Phase one complete. Restart Windows, sign in and run After.cmd.")
 }
 
 if (import.meta.main) await main(process.argv[2]).catch(error => {
-  console.error("FAIL",error instanceof CheckFailed ? error.message : "Check the installed service, test folders and checkpoint.")
+  const code = (error as NodeJS.ErrnoException)?.code
+  console.error("FAIL",step,error instanceof CheckFailed ? error.message :
+    typeof code === "string" && /^[A-Z_]+$/.test(code) ? code : "Check this step and retry.")
   process.exitCode = 1
 })

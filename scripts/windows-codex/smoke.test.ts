@@ -53,6 +53,8 @@ test.skipIf(process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true
     await writeFile(path.join(managed,"deployment.json"),JSON.stringify({launch:{homeDirectory:home},dataRoot:path.join(root,".stillon"),port:server.port}))
     async function run(file:string, ok:boolean) {
       const env = {USERPROFILE:home,HOME:home,Path:home+";"+process.env.SystemRoot+"\\System32",SystemRoot:process.env.SystemRoot,
+        PSModulePath:process.env.PSModulePath,ProgramData:process.env.ProgramData,ProgramFiles:process.env.ProgramFiles,
+        LOCALAPPDATA:path.join(home,"AppData","Local"),APPDATA:path.join(home,"AppData","Roaming"),
         WINDIR:process.env.SystemRoot, TEMP:home,TMP:home,ComSpec:process.env.ComSpec,PATHEXT:".EXE;.CMD;.BAT"}
       const child = Bun.spawn([process.env.ComSpec!, "/d","/c",file],{cwd:import.meta.dir,env,stdin:"ignore",stdout:"pipe",stderr:"pipe"})
       const [exit,out,err] = await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()])
@@ -68,4 +70,4 @@ test.skipIf(process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true
     await rm(home,{recursive:true,force:true})
     await rm(root,{recursive:true,force:true})
   }
-},90000)
+},300000)

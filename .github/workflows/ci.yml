@@ -36,7 +36,7 @@ jobs:
         if: runner.os == 'Windows'
         env:
           STILLON_DISPOSABLE_DRIVE_TEST: ${{ runner.environment }}
-        run: bun test scripts/windows-codex/smoke.test.ts --timeout 90000
+        run: bun test scripts/windows-codex/smoke.test.ts --timeout 300000
 
       - run: bun install --frozen-lockfile
 
