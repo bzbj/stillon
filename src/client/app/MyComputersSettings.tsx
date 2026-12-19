@@ -30,7 +30,7 @@ export function MyComputersSettings({ remote, currentHostId }: { remote: boolean
     <div className="flex items-center justify-between gap-3"><h3 className="font-medium">My Computers</h3><Button variant="ghost" size="icon" aria-label="Refresh computers" disabled={loading} onClick={() => void refresh()}><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></Button></div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {hosts ? hosts.length ? hosts.map(host => <div key={host.id} className="flex items-center gap-4 rounded-xl border p-4">
-      <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{host.name}</p><p className="mt-1 text-xs text-muted-foreground">{host.paused ? "Paused" : host.online ? "Online" : "Offline"} · {host.clientVersion ? `${host.online ? "StillOn" : "Last reported StillOn"} v${host.clientVersion}` : "Version unknown"}</p></div>
+      <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{host.name}</p><p className="mt-1 text-xs text-muted-foreground">{host.paused ? "Paused" : host.online ? "Online" : "Offline"}</p></div>
       {host.id === currentHostId ? <span className="shrink-0 text-xs text-muted-foreground">Current computer</span> : <a className="shrink-0 text-sm underline" href={`${host.url}/_connect/login`}>Switch</a>}
     </div>) : <p className="text-sm text-muted-foreground">No computers linked.</p> : !error && <p className="text-sm text-muted-foreground">Loading computers…</p>}
   </section>
