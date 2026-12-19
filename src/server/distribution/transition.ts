@@ -1,3 +1,4 @@
+import { retireSupersededPackages } from "../updater/retention"
 import { agentExecutable, installAgentHelper } from "../service/macos-agent"
 import { randomUUID } from "node:crypto"
 import { chmod, copyFile, mkdir, open, readFile, realpath, unlink, writeFile } from "node:fs/promises"
@@ -327,6 +328,7 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
     const state = await json<UpdateState>(stateFile)
     if (state.phase === "failed") await native.restoreUpdater()
     await save(state.phase === "succeeded" ? "succeeded" : state.phase === "rolled-back" ? "rolled-back" : "failed", state.error)
+    if (state.phase === "succeeded") await retireSupersededPackages(old.root, state)
   } catch (error) {
     await save("recovery-required", error instanceof Error ? error.message : String(error))
     throw error
