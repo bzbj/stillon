@@ -22,7 +22,15 @@ export interface CodexModelDiscoveryOptions {
   getContext?: () => Promise<string>
 }
 
+interface CatalogSync {
+  version: string
+  context: string
+  at: number
+  added: string[]
+}
+
 interface PolicyJournal {
+  sync?: CatalogSync
   schemaVersion: 1
   current: CodexModelPolicy
   previous: CodexModelPolicy | null
@@ -64,6 +72,9 @@ export class CodexModelPolicyManager {
   private discovery: Promise<CodexModelSelectionDraft> | null = null
   private drafts = new Map<string, { draft: CodexModelSelectionDraft; context: string }>()
   private closed = false
+  private sync?: CatalogSync
+  private syncing?: Promise<CodexModelPolicySnapshot>
+  private retryAfter = 0
 
   constructor(dataDir: string, private readonly discoveryOptions: CodexModelDiscoveryOptions = {}) {
     this.filePath = path.join(dataDir, "codex-model-policy.json")
@@ -77,6 +88,7 @@ export class CodexModelPolicyManager {
       if (saved.schemaVersion !== 1) throw new Error("Unsupported recovery schema version")
       this.current = parsePolicy(saved.current)
       this.previous = saved.previous === null ? null : parsePolicy(saved.previous)
+      if (saved.sync && Number.isFinite(saved.sync.at) && Array.isArray(saved.sync.added)) this.sync = saved.sync
       this.source = "last-good"
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -111,6 +123,8 @@ export class CodexModelPolicyManager {
       source: this.source,
       filePath: this.filePath,
       warning: this.warning,
+      ...(this.sync ? { catalogVersion: this.sync.version, refreshedAt: this.sync.at } : {}),
+      ...(this.sync && this.now() - this.sync.at < 86_400_000 ? { newModelIds: this.sync.added } : {}),
       canRestore: this.previous !== null,
     }
   }
@@ -120,12 +134,12 @@ export class CodexModelPolicyManager {
     return () => { this.listeners.delete(listener) }
   }
 
-  get busy() { return this.discovery !== null || this.operations > 0 }
+  get busy() { return !!this.syncing || this.discovery !== null || this.operations > 0 }
   private operations = 0
 
   async close() {
     this.closed = true
-    await Promise.allSettled([this.discovery, this.pending])
+    await Promise.allSettled([this.syncing, this.discovery, this.pending])
     this.drafts.clear()
   }
 
@@ -136,6 +150,49 @@ export class CodexModelPolicyManager {
   }
 
   private now() { return this.discoveryOptions.now?.() ?? Date.now() }
+
+  syncModels(force = false): Promise<CodexModelPolicySnapshot> {
+    if (this.syncing) return this.syncing
+    if (!force && this.now() < this.retryAfter) return Promise.resolve(this.getSnapshot())
+    this.syncing = this.syncCatalog(force).catch(error => {
+      this.retryAfter = this.now() + 60_000
+      throw error
+    }).finally(() => { this.syncing = undefined })
+    return this.syncing
+  }
+
+  private async syncCatalog(force: boolean) {
+    if (!force && this.sync && this.now() - this.sync.at < 86_400_000
+      && this.sync.context === await this.discoveryContext()) return this.getSnapshot()
+
+    const draft = await this.discover()
+    return this.serialize(async () => {
+      const saved = this.drafts.get(draft.id)
+      if (!saved || saved.context !== await this.discoveryContext() || draft.baseRevision !== revision(this.current)) {
+        throw new Error("Codex configuration changed during refresh.")
+      }
+      const file = codexModelPolicyFileSchema.parse(JSON.parse(await readFile(this.filePath, "utf8")))
+      if (revision(file.policy) !== draft.baseRevision) throw new Error("Reload local model edits before refreshing.")
+
+      // Keep existing order, labels, aliases and unavailable entries. Never repoint a saved alias.
+      const compatible = new Map(draft.candidates.filter(c => c.available && !c.disabledReason)
+        .map(c => [c.model.id, c.model]))
+      const reserved = new Set([...(this.current.hiddenModelIds ?? []),
+        ...this.current.models.flatMap(m => [m.id, ...(m.aliases ?? [])])])
+      const additions = [...compatible.values()].filter(m => !reserved.has(m.id))
+      const models = this.current.models.map(model => {
+        const update = compatible.get(model.id)
+        return update ? { ...model, supportsEffort: update.supportsEffort,
+          supportedReasoningEfforts: update.supportedReasoningEfforts, supportsFastMode: update.supportsFastMode } : model
+      })
+      const policy = parsePolicy({ ...this.current, models: [...models, ...additions] })
+      const sync = { version: draft.cliVersion, context: saved.context, at: this.now(), added: additions.map(m => m.id) }
+      if (revision(policy) === draft.baseRevision) await this.accept(policy, this.source, sync)
+      else await this.replaceLocal(policy, "local", sync)
+      this.retryAfter = 0
+      return this.getSnapshot()
+    })
+  }
 
   discover(): Promise<CodexModelSelectionDraft> {
     if (this.closed) return Promise.reject(new Error("Model configuration is shutting down"))
@@ -218,7 +275,9 @@ export class CodexModelPolicyManager {
           aliases: candidate.model.aliases.filter((alias) => !selection.modelIds.includes(alias)),
         } : {}) }
       })
-      const policy = parsePolicy({ models, roles: selection.roles })
+      const hiddenModelIds = [...new Set([...(this.current.hiddenModelIds ?? []),
+        ...saved.draft.candidates.filter(c => !c.disabledReason).map(c => c.model.id)])].filter(id => !selection.modelIds.includes(id))
+      const policy = parsePolicy({ models, roles: selection.roles, ...(hiddenModelIds.length ? { hiddenModelIds } : {}) })
       await this.replaceLocal(policy, "local")
       this.drafts.delete(selection.draftId)
       return this.getSnapshot()
@@ -245,14 +304,14 @@ export class CodexModelPolicyManager {
     })
   }
 
-  private async replaceLocal(policy: CodexModelPolicy, source: CodexModelPolicySnapshot["source"]) {
+  private async replaceLocal(policy: CodexModelPolicy, source: CodexModelPolicySnapshot["source"], sync?: CatalogSync) {
     // Persist the confirmed configuration; undo the editable file on journal failure.
     let priorFile: string | null = null
     try { priorFile = await readFile(this.filePath, "utf8") }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error }
     await atomicJson(this.filePath, { schemaVersion: 1, policy })
     try {
-      await this.accept(policy, source)
+      await this.accept(policy, source, sync)
     } catch (error) {
       // A failed journal write must not change what the next startup accepts.
       if (priorFile === null) await rm(this.filePath, { force: true })
@@ -261,11 +320,13 @@ export class CodexModelPolicyManager {
     }
   }
 
-  private async accept(value: CodexModelPolicy, source: CodexModelPolicySnapshot["source"]) {
+  private async accept(value: CodexModelPolicy, source: CodexModelPolicySnapshot["source"], sync?: CatalogSync) {
     const policy = parsePolicy(value)
     const changed = revision(policy) !== revision(this.current)
     const previous = changed ? this.current : this.previous
-    await atomicJson(this.journalPath, { schemaVersion: 1, current: policy, previous } satisfies PolicyJournal)
+    if (!changed) sync ??= this.sync
+    await atomicJson(this.journalPath, { schemaVersion: 1, current: policy, previous, sync } satisfies PolicyJournal)
+    this.sync = sync
     this.previous = structuredClone(previous)
     this.current = policy
     this.source = source

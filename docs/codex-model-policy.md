@@ -9,14 +9,24 @@ application release.
 
 The bundled catalog includes GPT-6.3-Astra (through Persistent), GPT-6.2-Sol
 (the conversation default, through Ultra), and GPT-6-Luna (the background
-default, through Max). Existing installations keep their saved catalog. To add
-Persistent to a saved Astra entry, fetch and confirm the updated capabilities.
+default, through Max).
 
-Open **Settings → Agent Engines → Codex Model Configuration → Fetch models from
-Codex** after updating Codex CLI. This starts an isolated `codex app-server`
-metadata connection and fetches all visible models through `model/list`. It
-never starts a thread or turn and does not modify the active configuration.
-There is no automatic startup or per-turn model discovery.
+Open **Settings → Agent Engines → Codex Defaults** to select a saved model
+immediately. Opening the menu uses the saved catalog. A missing or day-old
+catalog triggers a background refresh. A verified CLI upgrade or a version
+change detected by engine setup also triggers discovery. **Refresh models** in the menu
+forces a check. Concurrent requests share one lookup. A failed lookup leaves
+the saved list usable and pauses automatic retries for one minute.
+
+The host uses an isolated Codex App Server connection for `model/list`.
+Discovery starts no thread or inference turn. Automatic sync appends compatible
+models and updates reasoning and Fast capabilities. It preserves default roles,
+aliases, labels, missing models and explicit exclusions in `hiddenModelIds`.
+Unloaded edits to the local file block automatic writes. The catalog belongs
+to this host and reflects its Codex account and provider configuration.
+
+Open **Advanced model settings → Fetch models from Codex** to customize the list.
+This separate preview leaves the active configuration unchanged.
 
 Review the candidate list, check the models you want to enable, and select the
 conversation/background defaults from those models. Newly discovered models
@@ -39,8 +49,7 @@ warning, and models with no compatible options are disabled. Fast capability is
 read from the model's service tiers, with support for the older additional
 speed tiers field. If neither field is available, StillOn uses its bundled
 capability for known models, then any existing local capability. Fast remains
-unavailable for models with no reported or known support. Fetch and confirm
-again to refresh the capabilities of already imported models. Importing Fast
+unavailable for models with no reported or known support. Importing Fast
 support enables the selector and preserves existing Standard preferences.
 Existing aliases are preserved unless they
 conflict with a selected canonical ID. Official `isDefault`/`upgrade` hints do not

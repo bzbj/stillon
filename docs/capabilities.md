@@ -206,3 +206,11 @@ the latest snapshot at turn completion, interruption or a context boundary.
 A process crash can lose pending activity and the latest uncommitted usage
 snapshot. Usage accounting, provider session storage and workspace files are
 independent. This policy does not erase tool content quoted in a reply.
+
+## Codex model refresh
+
+Local and authenticated Connect owners can issue `settings.syncCodexModels`
+on the host WebSocket. Workspace guests cannot refresh the catalog. The command
+returns the host policy snapshot. Set `force: true` to bypass the daily cache
+and retry delay. Concurrent calls share discovery. Failures preserve the saved
+catalog. Advanced preview, selection and local file reload remain separate.

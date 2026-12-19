@@ -254,3 +254,51 @@ for (const [id, speedMetadata, previouslySelected] of [
     expect(restarted.getSnapshot().policy.models[0]?.supportsFastMode).toBe(true)
   })
 }
+
+test("picker refresh coalesces, persists across restart and respects TTL, context and manual refresh", async () => {
+  let now = Date.now(), calls = 0, context = "first"
+  const options = { now: () => now, getContext: async () => context,
+    discover: async () => { calls++; return discovered() } }
+  const manager = new CodexModelPolicyManager(directory, options)
+  await manager.initialize()
+  const before = manager.getSnapshot()
+  const [after] = await Promise.all([manager.syncModels(), manager.syncModels()])
+  expect(after.newModelIds).toEqual(["future"])
+  expect(after.policy.roles).toEqual(before.policy.roles)
+  expect(after.policy.models.map(m => m.id)).toEqual([...before.policy.models.map(m => m.id), "future"])
+  expect(after.policy.models.find(m => m.id === "gpt-6.2-sol")?.supportedReasoningEfforts).toEqual(["high"])
+  await manager.close()
+  const restarted = new CodexModelPolicyManager(directory, options)
+  await restarted.initialize()
+  await restarted.syncModels()
+  expect(calls).toBe(1)
+  now += 86_400_000
+  await restarted.syncModels()
+  context = "second"
+  await restarted.syncModels()
+  await restarted.syncModels(true)
+  expect(calls).toBe(4)
+})
+
+test("advanced exclusions, uncommitted edits and offline catalogs survive automatic refresh", async () => {
+  let offline = false, calls = 0
+  const manager = new CodexModelPolicyManager(directory, { getContext: async () => "account",
+    discover: async () => {
+      calls++
+      if (offline) throw new Error("offline")
+      return discovered()
+    } })
+  await manager.initialize()
+  const draft = await manager.discover()
+  await manager.applySelection({ draftId: draft.id, modelIds: draft.selectedModelIds, roles: draft.roles })
+  const saved = await manager.syncModels(true)
+  expect(saved.policy.models.some(m => m.id === "future")).toBe(false)
+  offline = true
+  await expect(manager.syncModels(true)).rejects.toThrow("offline")
+  expect((await manager.syncModels()).revision).toBe(saved.revision)
+  expect(calls).toBe(3)
+  offline = false
+  await configure(manager, replacementPolicy())
+  await expect(manager.syncModels(true)).rejects.toThrow("Reload local")
+  expect(JSON.parse(await readFile(manager.filePath, "utf8")).policy).toEqual(replacementPolicy())
+})

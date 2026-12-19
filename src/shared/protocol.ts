@@ -146,6 +146,7 @@ export type ClientCommand =
   | { type: "settings.applyClaudeModelSelection"; selection: ClaudeModelSelection }
   | { type: "settings.readAppSettings" }
   | { type: "settings.readCodexModelPolicy" }
+  | { type: "settings.syncCodexModels"; force?: boolean }
   | { type: "settings.refreshCodexModelPolicy" }
   | { type: "settings.discoverCodexModels" }
   | { type: "settings.applyCodexModelSelection"; selection: CodexModelSelection }

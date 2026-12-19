@@ -24,6 +24,7 @@ const modelSchema = z.object({
 }).strict()
 
 export const codexModelPolicySchema = z.object({
+  hiddenModelIds: z.array(z.string().min(1)).optional(),
   models: z.array(modelSchema).min(1),
   roles: z.object({
     conversation: z.string().min(1),
@@ -61,6 +62,9 @@ export interface CodexModelPolicySnapshot {
   source: "builtin" | "local" | "last-good"
   filePath: string
   warning: string | null
+  catalogVersion?: string
+  refreshedAt?: number
+  newModelIds?: string[]
   canRestore: boolean
 }
 

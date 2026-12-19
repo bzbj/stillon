@@ -11,11 +11,12 @@ import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { canOpenTranscriptFilesOnHost } from "../lib/transcriptLocalLinkPolicy"
 import { downloadText } from "../lib/download"
 import { AgentSetupPanel } from "./AgentSetupPanel"
+import { useCodexModelPolicyStore } from "../stores/codexModelPolicyStore"
 import { CodexModelPolicyPanel } from "./CodexModelPolicyPanel"
 import { ProviderCliUpdatesPanel } from "./ProviderCliUpdatesPanel"
 import { HarnessModelsPanel } from "./HarnessModelsPanel"
 import { ProviderAddonsPanel } from "./ProviderAddonsPanel"
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import {
   BookText,
   CheckCircle2,
@@ -1868,6 +1869,28 @@ function OwnerSettingsPage() {
   const [changelogError, setChangelogError] = useState<string | null>(null)
   const setupComplete = useSetupComplete()
   const visibleSidebarItems = sidebarItems.filter(item => item.id !== "welcome" || !setupComplete)
+  const catalog = useCodexModelPolicyStore(store => store.snapshot)
+  const [modelSync, setModelSync] = useState<"idle" | "pending" | "failed">("idle")
+  const syncingModels = useRef(false)
+  const refreshModels = useCallback(async (force: boolean) => {
+    const checked = useCodexModelPolicyStore.getState().snapshot?.refreshedAt
+    if (syncingModels.current || (!force && checked && Date.now() - checked < 86_400_000)) return
+    syncingModels.current = true
+    setModelSync("pending")
+    try {
+      await state.socket.command({ type: "settings.syncCodexModels", force })
+      setModelSync("idle")
+    } catch {
+      setModelSync("failed")
+    } finally {
+      syncingModels.current = false
+    }
+  }, [state.socket])
+  function observeEngineStatus(provider: AgentProvider, ready: boolean, version?: string) {
+    if (provider !== "codex" || !ready || !version) return
+    const saved = useCodexModelPolicyStore.getState().snapshot?.catalogVersion
+    if (saved && saved !== "unknown" && version.replace(/^codex-cli /, "") !== saved) void refreshModels(true)
+  }
   const [providerTab, setProviderTab] = useState<AgentProvider>("codex")
   const [providerSearch] = useSearchParams()
   const requestedProvider = providerSearch.get("provider"), appliedProvider = useRef<string | null>(null)
@@ -2553,7 +2576,7 @@ function OwnerSettingsPage() {
                     {(providerTab === "codex" || providerTab === "claude") && <EngineUsageLink engine={providerTab} snapshot={subscriptionUsageError ? null : subscriptionUsage} />}
                     <AgentSetupPanel key={providerTab} initialProvider={providerTab} showProviderPicker={false} hideUseWhenReady collapseWhenReady
                       machineName={confirmedMachineName} cliActions={(providerTab === "claude" || providerTab === "codex") ? <ProviderCliUpdatesPanel provider={providerTab} compact /> : undefined}
-                      onStatus={() => {}} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }}>
+                      onStatus={observeEngineStatus} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }}>
                       {providerTab === "deepseek" && state.availableProviders.find(p => p.id === "deepseek")?.capabilities?.modelManagement && <HarnessModelsPanel onDefaultModel={model => { handleProviderDefaultModelChange("deepseek", model); handleProviderDefaultModelOptionsChange("deepseek", { reasoningEffort: "default" }) }} />}
                     </AgentSetupPanel>
                     {!setupComplete && <Link className="inline-block py-3 text-sm underline" to="/settings/welcome">Return to setup</Link>}
@@ -2616,6 +2639,8 @@ function OwnerSettingsPage() {
                           selectedProvider="codex"
                           showProviderPicker={false}
                           providerLocked
+                          modelRefresh={{ run: refreshModels, added: catalog?.newModelIds,
+                            pending: modelSync === "pending", failed: modelSync === "failed" }}
                           model={providerDefaults.codex.model}
                           modelOptions={providerDefaults.codex.modelOptions}
                           onModelChange={(_, model) => {
@@ -2635,9 +2660,10 @@ function OwnerSettingsPage() {
                       </div>
                     </SettingsRow>
 
-                    <SettingsRow title="Codex Model Configuration" description="Fetch available models, choose which to enable, and confirm changes." stacked>
+                    <details className="py-2">
+                      <summary className="cursor-pointer text-sm text-muted-foreground">Advanced model settings</summary>
                       <CodexModelPolicyPanel socket={state.socket} connected={state.connectionStatus === "connected"} />
-                    </SettingsRow>
+                    </details>
 
                     <SettingsRow
                       title="Codex Execution Mode"

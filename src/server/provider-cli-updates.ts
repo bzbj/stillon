@@ -24,6 +24,7 @@ export async function readCliRelease(provider: AgentProvider): Promise<CliReleas
 }
 
 export interface ProviderCliUpdatesOptions {
+  onCodexUpdated?: () => void
   journalDirectory?: string
   getEnvironment: () => Promise<NodeJS.ProcessEnv>
   /** Must synchronously reserve the agent before awaiting process shutdown. */
@@ -131,6 +132,12 @@ export class ProviderCliUpdates {
       this.plans.set(provider, plan)
     }
     return plan.token
+  }
+
+  private afterUpdate(record: CliUpdateJournal) {
+    if (!this.closed && record.provider === "codex" && record.operation.state === "succeeded") {
+      this.options.onCodexUpdated?.()
+    }
   }
 
   async status(provider: AgentProvider, refresh = false): Promise<ProviderCliUpdateStatus> {
@@ -251,7 +258,12 @@ export class ProviderCliUpdates {
       const unlock = release
       void this.perform(record, environment, true).catch(() => {
         operation.state = "failed"; operation.message = "Could not save the CLI update result. Check the installation and local data directory before retrying."
-      }).finally(() => { unlock(); this.running = null; complete() })
+      }).finally(() => {
+        unlock()
+        this.running = null
+        complete()
+        this.afterUpdate(record)
+      })
       return { ...operation }
     } catch (error) { release?.(); this.running = null; complete(); throw error }
   }
@@ -286,6 +298,7 @@ export class ProviderCliUpdates {
         record.operation.message = "The interrupted CLI update could not resume. Finish active work, check the installation and choose Repair CLI if available."
         await this.journals.write(record).catch(() => {})
       } finally { release?.(); this.running = null; complete() }
+      this.afterUpdate(record)
     }
   }
 
