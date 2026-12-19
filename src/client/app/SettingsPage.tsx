@@ -102,12 +102,6 @@ const sidebarItems = [
     subtitle: "Name this machine, verify the local service, and connect Codex and Claude Code.",
   },
   {
-    id: "network",
-    label: "Network",
-    icon: ShieldCheck,
-    subtitle: "Configure and test outbound network settings used by Codex and Claude Code.",
-  },
-  {
     id: "providers",
     label: "Agent Engines",
     icon: MessageSquareQuote,
@@ -136,6 +130,12 @@ const sidebarItems = [
     label: "Sound",
     icon: Volume2,
     subtitle: "",
+  },
+  {
+    id: "network",
+    label: "Network",
+    icon: ShieldCheck,
+    subtitle: "Configure and test outbound network settings used by Codex and Claude Code.",
   },
   {
     id: "remote",
