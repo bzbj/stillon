@@ -62,7 +62,7 @@ Name: "{autodesktop}\StillOn"; Filename: "{app}\StillOn.exe"; Tasks: desktopicon
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Run]
-Filename: "{app}\StillOn.exe"; Description: "Set up and open StillOn (runs in the background)"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\StillOn.exe"; Description: "Set up and open StillOn (hold Shift on launch to review permissions)"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // Only reuse this exact per-user build. The launcher verifies the full runtime,

@@ -8,7 +8,7 @@ import type { UpdateDeployment } from "../updater/model"
 import type { ServiceRegistration } from "../updater/registration"
 import { getMacosServicePaths } from "../service/macos"
 import { getWindowsServicePaths } from "../service/windows"
-import { installKind, preserveUnregisteredProfile, checkSourceRegistration, ensureDesktopReady, requireFreePort, startRegisteredService } from "./desktop-state"
+import { checkTaskRetry, installKind, preserveUnregisteredProfile, checkSourceRegistration, ensureDesktopReady, requireFreePort, startRegisteredService } from "./desktop-state"
 
 const dirs:string[] = []
 afterEach(async () => { for(const root of dirs.splice(0)) await rm(root,{recursive:true,force:true}) })
@@ -111,4 +111,15 @@ test("repair issues start only, never stop or overwrite",async()=>{
   r.launch.args=[]
   await expect(startRegisteredService(d,r,run)).rejects.toThrow("registration")
   expect(commands).toHaveLength(0)
+})
+
+test("blocked task retry refuses a replaced registration before setup", () => {
+  const current = { schema: 1, platform: "win32", serviceFile: "service.xml", serviceHash: "hash",
+    nativeHash: "task", launch: { workingDirectory: "original" } } as ServiceRegistration
+  const original = { ...current, windowsCommand: "from XML" }
+  checkTaskRetry(original, current)
+  for (const change of [{ nativeHash: "changed" }, { serviceHash: "changed" }, { serviceFile: "other.xml" },
+    { launch: { ...current.launch, workingDirectory: "other" } }, { platform: "darwin" as const }]) {
+    expect(() => checkTaskRetry(original, { ...current, ...change })).toThrow("registration changed")
+  }
 })

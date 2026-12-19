@@ -1,4 +1,4 @@
-import { originalProfile, checkSourceRegistration, ensureDesktopReady, installKind, preserveUnregisteredProfile, requireFreePort } from "./desktop-state"
+import { checkTaskRetry, originalProfile, checkSourceRegistration, ensureDesktopReady, installKind, preserveUnregisteredProfile, requireFreePort } from "./desktop-state"
 import { installAgentHelper, agentDirectory } from "../service/macos-agent"
 import { cliFallbackPath, mergeSearchPaths } from "../cli-environment"
 import { randomUUID } from "node:crypto"
@@ -68,6 +68,15 @@ async function verifyOwnedDeployment(root: string) {
   return { deployment, control }
 }
 
+async function waitForDesktopSetup(root: string) {
+  await waitUntil(async () => {
+    const setup = await json<SetupState>(path.join(root, "setup.json"))
+    if (["failed", "restored", "recovery-required"].includes(setup.phase)) throw new Error(setup.error ?? "Desktop setup needs recovery")
+    return setup.phase === "enabled" && !await leaseAlive(root)
+  }, DESKTOP_WAIT_MS).catch(error => { throw new Error("Managed update setup failed. " + error.message) })
+  return json<SetupState>(path.join(root, "setup.json"))
+}
+
 /** First launch is explicitly confirmed by the native launcher/installer. */
 export async function launchDesktop(source: string, options: { open?: boolean; port?: number; migrate?: boolean; update?: boolean } = {}) {
   desktopProgress("Checking the current installation and permissions…")
@@ -109,13 +118,29 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     desktopProgress("Verifying installed files and the incoming package…")
     const incoming = await verifyBundle(source, target)
     const active = await verifyBundle(control.runtime, deployment)
+    let setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
+    if (setup?.phase === "recovery-required") {
+      throw new Error("Previous setup requires recovery. Inspect the service registration before upgrading. " + (setup.error ?? ""))
+    }
     if (newerRelease(active.version, incoming.version) && options.update) throw new Error("This installer is older than the running StillOn. Download a newer installer.")
     const upgrade = newerRelease(incoming.version, active.version)
     if (upgrade && !options.update) throw new Error("Open this installer and confirm the upgrade to install the newer version.")
-    const setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
+    if (deployment.platform !== target.platform || deployment.launch.homeDirectory !== home ||
+        deployment.dataRoot !== path.join(home, ".stillon")) throw new Error("This service belongs to a different installation.")
+    if (target.platform === "win32" && setup?.phase === "failed" && setup.taskAccessBlocked) {
+      // Resume the original handover without reinstalling the registered task.
+      desktopProgress("Checking the original StillOn background service…")
+      const original = setup.registration
+      checkTaskRetry(original, await json<ServiceRegistration>(path.join(root, "service-registration.json")))
+      if (await realpath(original.launch.workingDirectory) !== control.runtime)
+        throw new Error("Original service runtime changed. Review service settings before retrying.")
+      await verifyServiceRegistration(original)
+      await setupManagedUpdates(root)
+      setup = await waitForDesktopSetup(root)
+      await saveDesktopReceipt(await json<UpdateDeployment>(path.join(root, "deployment.json")))
+      await atomicJson(marker, { schema: 1, runtime: control.runtime, phase: "installed" } satisfies DesktopInstallation)
+    }
     if (!setup || setup.phase === "enabled") {
-      if (deployment.platform !== target.platform || deployment.launch.homeDirectory !== home ||
-          deployment.dataRoot !== path.join(home, ".stillon")) throw new Error("This service belongs to a different installation.")
       const runner = await ensureDesktopReady(deployment, control, {
         receipt: async () => (await verifyDesktopReceipt(root)).service, progress: desktopProgress,
       })
@@ -206,11 +231,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   }, DESKTOP_WAIT_MS).catch(error => { throw new Error("Local service did not become ready. Check startup permissions and service logs. " + error.message) })
   desktopProgress("Enabling managed updates and verifying StillOn…")
   await setupManagedUpdates(root)
-  await waitUntil(async () => {
-    const setup = await json<SetupState>(path.join(root, "setup.json"))
-    if (["failed", "restored", "recovery-required"].includes(setup.phase)) throw new Error(setup.error ?? "Desktop setup needs recovery")
-    return setup.phase === "enabled"
-  }, DESKTOP_WAIT_MS).catch(error => { throw new Error("Managed update setup failed. " + error.message) })
+  await waitForDesktopSetup(root)
   await saveDesktopReceipt(await json<UpdateDeployment>(path.join(root, "deployment.json")))
   await atomicJson(marker, { ...install, phase: "installed" })
   desktopProgress(`Setup complete. Open http://127.0.0.1:${port} in your browser.${componentWarning}`)

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { createServer } from "node:net"
 import path from "node:path"
 import { assertPlainDirectory, atomicJson, copyTree, exists, json } from "../updater/files"
@@ -138,4 +139,14 @@ export async function originalProfile(home: string) {
   }
   if (locations.length > 1) throw new Error("Both .stillon and .kanna exist. Select the original profile before setup. Neither directory was changed.")
   return locations[0] ?? null
+}
+
+// The setup journal adds windowsCommand from the native XML. Compare the
+// original registration fields that are also present in the on-disk record.
+export function checkTaskRetry(original: ServiceRegistration, current: ServiceRegistration) {
+  if (original.platform !== "win32" || current.platform !== original.platform ||
+      original.serviceFile !== current.serviceFile || original.serviceHash !== current.serviceHash ||
+      original.nativeHash !== current.nativeHash || !isDeepStrictEqual(original.launch, current.launch)) {
+    throw new Error("Original service registration changed. Review service settings before retrying.")
+  }
 }

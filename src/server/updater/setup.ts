@@ -1,3 +1,4 @@
+import { checkTaskAccess, TaskAccessError } from "./windows-task-access"
 import path from "node:path"
 import { resolveServiceBackend, runServiceCommand } from "../service"
 import type { ServiceCommandRunner } from "../service/types"
@@ -13,6 +14,7 @@ export interface SetupState {
   registration: ServiceRegistration
   updatedAt: string
   error?: string
+  taskAccessBlocked?: boolean
 }
 
 export interface SetupEffects {
@@ -59,7 +61,11 @@ export async function runSetupTransaction(deployment: UpdateDeployment, effects:
     return true
   } catch (error) {
     const reason = error instanceof Error ? error.message : "First-time setup failed."
-    if (state.phase === "queued") { await save("failed", reason); return false }
+    if (state.phase === "queued") {
+      if (error instanceof TaskAccessError) state.taskAccessBlocked = true
+      await save("failed", reason)
+      return false
+    }
     if (state.phase === "restoring") { await save("recovery-required", reason); throw error }
     try { await restore(reason) } catch (failure) {
       await save("recovery-required", failure instanceof Error ? failure.message : "Original service recovery failed.")
@@ -83,6 +89,7 @@ export function realSetupEffects(deployment: UpdateDeployment, registration: Ser
   return {
     async check() {
       await verifyServiceRegistration(registration, run)
+      if (deployment.platform === "win32") await checkTaskAccess(run)
       await checkSetupReadiness(deployment)
     },
     async install() {

@@ -17,6 +17,22 @@ static BOOL newerVersion(NSString *target, NSString *current) {
   return NO;
 }
 
+static void reviewPermissions(void) {
+  NSString *helper = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/StillOn/Agent/StillOn Agent.app"];
+  BOOL installed = [[NSFileManager defaultManager] fileExistsAtPath:helper];
+  NSAlert *review = [[NSAlert alloc] init];
+  review.messageText = @"Review StillOn Agent permissions";
+  review.informativeText = installed
+    ? @"Check StillOn Agent in Privacy & Security. Files & Folders covers selected folders. Full Disk Access includes sensitive files. Review Accessibility for control, Screen Recording for capture, and Automation for other apps only if needed.\n\nPrevious Bun permissions may not transfer. macOS shows the actual grants. Reopen this guide by holding Option when opening StillOn."
+    : @"The StillOn Agent helper was not found. Complete desktop setup before granting permissions. Existing installations may need an installer upgrade.";
+  [review addButtonWithTitle:@"Done"];
+  if (installed) [review addButtonWithTitle:@"Open Privacy & Security"];
+  if ([review runModal] == NSAlertSecondButtonReturn) {
+    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:helper]]];
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy"]];
+  }
+}
+
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     [NSApplication sharedApplication];
@@ -28,7 +44,9 @@ int main(int argc, const char *argv[]) {
       NSAlert *actions = [[NSAlert alloc] init]; actions.messageText = @"StillOn";
       actions.informativeText = @"Open your workspace, or remove the background services before uninstalling the app.";
       [actions addButtonWithTitle:@"Open workspace"]; [actions addButtonWithTitle:@"Remove background services"]; [actions addButtonWithTitle:@"Cancel"];
+      [actions addButtonWithTitle:@"Review permissions"];
       NSModalResponse choice = [actions runModal];
+      if (choice == NSAlertFirstButtonReturn + 3) { reviewPermissions(); return 0; }
       if (choice == NSAlertThirdButtonReturn) return 0;
       uninstall = choice == NSAlertSecondButtonReturn;
     }
@@ -119,6 +137,7 @@ int main(int argc, const char *argv[]) {
           alert.informativeText = label.stringValue;
           [alert runModal];
         }
+        if (!failed && !uninstall && !installed) reviewPermissions();
         [NSApp terminate:nil];
       });
     });

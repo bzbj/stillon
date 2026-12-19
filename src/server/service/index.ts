@@ -1,3 +1,4 @@
+import { schedulerError } from "./windows-output"
 import { spawn } from "node:child_process"
 import { constants } from "node:fs"
 import { access, stat } from "node:fs/promises"
@@ -66,17 +67,20 @@ export function runServiceCommand(
     }
 
     let stdout = ""
-    let stderr = ""
+    const stderr: Buffer[] = []
     child.stdout.setEncoding("utf8")
-    child.stderr.setEncoding("utf8")
     child.stdout.on("data", (chunk: string) => {
       stdout += chunk
     })
-    child.stderr.on("data", (chunk: string) => {
-      stderr += chunk
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr.push(chunk)
     })
     child.once("error", (error) => reject(formatSpawnError(command, error)))
-    child.once("close", (code, signal) => resolve({ code, signal, stdout, stderr }))
+    child.once("close", (code, signal) => {
+      const bytes = Buffer.concat(stderr)
+      const scheduler = process.platform === "win32" && path.basename(command).toLowerCase() === "schtasks.exe"
+      resolve({ code, signal, stdout, stderr: scheduler ? schedulerError(bytes) : bytes.toString("utf8") })
+    })
   })
 }
 
