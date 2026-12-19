@@ -150,9 +150,9 @@ begin
   end;
   if Locked then begin
     if Requested <> '' then RaiseException('Keep the current drive to preserve your conversations.');
-    WizardForm.WelcomeLabel2.Caption := 'StillOn will keep your existing storage location and conversations.' +
-      #13#10#13#10 + 'Allow about {#SetupMB} MB for setup, plus room for backups and future conversations.' +
-      #13#10#13#10 + 'Keep your computer on until the update finishes.';
+    WizardForm.WelcomeLabel2.Caption := 'StillOn will keep your existing storage location and conversations.' + #13#10#13#10 +
+      'Allow about {#SetupMB} MB for setup, plus room for backups and future conversations.' + #13#10#13#10 +
+      'Keep your computer on until the update finishes.';
     Exit;
   end;
   if Requested <> '' then begin
