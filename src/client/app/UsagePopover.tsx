@@ -66,7 +66,7 @@ function UsagePanel({ socket }: Props) {
     {!socket ? <p role="status">Disconnected</p>
       : status === "error" ? <p role="alert">Unable to load usage. Try refreshing.</p>
       : snapshot ? <UsageComparison snapshot={snapshot} />
-      : <p role="status">Loading usage…</p>}
+      : <p role="status" className="sr-only">Loading usage…</p>}
   </>
 }
 
