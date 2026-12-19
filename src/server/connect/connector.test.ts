@@ -1,3 +1,4 @@
+import { APP_VERSION } from "../../shared/branding"
 import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -33,15 +34,17 @@ test("API success with a stuck tunnel switches the complete route, then recovers
   const compileError = await new Response(compiler.stderr).text()
   expect(await compiler.exited, compileError).toBe(0)
   const keys = newDeviceKeys(), gateway = newDeviceKeys()
-  let clock = Date.now(), heartbeats = 0
+  let clock = Date.now(), heartbeats = 0, connections = 0
+  const versions: unknown[] = []
   const cloud = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request): Promise<Response> {
     if (new URL(request.url).pathname === "/health") return Response.json({ ok: true })
     const input = await request.json()
     if (new URL(request.url).pathname.endsWith("/challenge")) return Response.json({ challenge: "fixture-challenge" })
-    if (input.action === "connect") return Response.json({ token: "fixture-token", generation: 1, epoch: 1,
+    if (input.action === "connect") return Response.json({ clientVersionReporting: ++connections > 1 ? 1 : undefined, token: "fixture-token", generation: 1, epoch: 1,
       gatewayPublicKey: gateway.publicKey, hostOrigin: `http://localhost:${cloud.port}`, protocol: 1,
       tunnel: { hostname: "localhost", port: cloud.port, protocol: "websocket" } })
     if (input.action === "heartbeat") {
+      versions.push(input.payload.clientVersion)
       heartbeats++
       const snapshot = await Bun.file(output).json()
       return Response.json({ state: snapshot.config.transport.proxyURL ? "online" : "connecting", leases: [] })
@@ -73,6 +76,7 @@ test("API success with a stuck tunnel switches the complete route, then recovers
     clock += 31_000
     await until(async () => connector!.diagnostics(), value => value.routing?.route === "proxy" && value.error === "CONNECT_TUNNEL_TIMEOUT")
     expect(heartbeats).toBeGreaterThan(0)
+    expect(versions[0]).toBeUndefined()
     expect(connector.diagnostics().routing?.lastFailure).toMatchObject({ route: "direct", stage: "tunnel", code: "TUNNEL_TIMEOUT" })
     expect(connector.diagnostics().transportRunning).toBe(false)
     expect(connector.diagnostics().error).toBe("CONNECT_TUNNEL_TIMEOUT")
@@ -82,6 +86,7 @@ test("API success with a stuck tunnel switches the complete route, then recovers
     expect(proxy.seen.length).toBeGreaterThan(0)
     clock += 3_000
     await until(async () => connector!.diagnostics(), value => value.state === "online")
+    expect(versions.at(-1)).toBe(APP_VERSION)
     // A healthy direct probe during an idle interval moves the entire route
     // back to direct without changing the binding or provider environment.
     clock += 300_001

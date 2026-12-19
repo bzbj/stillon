@@ -1,3 +1,4 @@
+import { APP_VERSION } from "../../shared/branding"
 import { jitteredRetryMs } from "../../shared/retry-jitter"
 import { connectorLaunchError } from "./launch-error"
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
@@ -100,6 +101,7 @@ export async function createConnector(options: ConnectorOptions) {
   let origin: string | null = null
   try { origin = state?.origin ?? (typeof configuredOrigin === "string" ? validOrigin(configuredOrigin) : null) } catch { error = "INVALID_SERVICE_ORIGIN" }
   let supportsTasks=false
+  let reportsVersion = false
   let status: ConnectLocalStatus["state"] = state?.pendingUnbind ? "revocation-pending" : state?.paused ? "paused" : state?.binding ? "connecting" : state?.enrollment ? "pending" : "unbound"
   let adapter: ReturnType<typeof startRemoteAdapter> | null = null
   let frpc: ReturnType<typeof Bun.spawn> | null = null
@@ -230,9 +232,10 @@ export async function createConnector(options: ConnectorOptions) {
   async function startTransport(expectedRevision: number) {
     await transportStopping
     const binary = await executable()
-    const result = await prove<{ taskDelivery?:number; token: string; generation: number; epoch: number; gatewayPublicKey: string; hostOrigin: string;
+    const result = await prove<{ clientVersionReporting?: number; taskDelivery?:number; token: string; generation: number; epoch: number; gatewayPublicKey: string; hostOrigin: string;
       tunnel: { hostname: string; port: number; protocol: "wss" | "websocket" }; protocol: number }>("connect", { instanceId, protocol: CONNECT_PROTOCOL, workspaceSharing: 1 })
     if (expectedRevision !== revision || stopped || !state?.binding || state.paused || state.pendingUnbind) return
+    reportsVersion = result.clientVersionReporting === 1
     supportsTasks=result.taskDelivery===1
     options.followups?.connection(state.binding.hostId,false)
     if (result.protocol !== CONNECT_PROTOCOL) throw new ConnectorError("UPGRADE_REQUIRED")
@@ -348,6 +351,7 @@ export async function createConnector(options: ConnectorOptions) {
       let sent:TaskBeat|undefined
       try{if(supportsTasks)sent=options.followups?.beat(device)}catch{/* Do not interrupt leases. */}
       const result = await prove<{ taskDelivery?:TaskDelivery; state: "online" | "connecting"; leases: { id: string; token: string }[] }>("heartbeat", {
+        ...(reportsVersion ? { clientVersion: APP_VERSION } : {}),
         instanceId, generation, leases: requested, ...(sent?{taskDelivery:sent}:{}), name: displayName, ...(options.workspaces ? { workspaces: options.workspaces() } : {}),
       })
       if (currentRevision !== revision || stopped) return
