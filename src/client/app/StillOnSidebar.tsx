@@ -1,3 +1,4 @@
+import { UsagePopover } from "./UsagePopover"
 import { ComputerSwitcher } from "./ComputerSwitcher"
 import { SharedComputerSidebar } from "./SharedWorkspacesSettings"
 import { SIDEBAR_INITIAL_CHAT_LIMIT, SIDEBAR_MORE_CHAT_LIMIT, SIDEBAR_MAX_CHAT_LIMIT } from "../../shared/sidebar-view"
@@ -12,7 +13,7 @@ import { normalizeQuickCommands, type QuickCommand, type QuickCommandsPatch } fr
 import { useAppSettingsStore } from "../stores/appSettingsStore"
 import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
-import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, MessageCirclePlus, Settings, Gauge } from "lucide-react"
+import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, MessageCirclePlus, Settings } from "lucide-react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useOptionalAppearance } from "../hooks/useAppearance"
 import { Button } from "../components/ui/button"
@@ -715,18 +716,14 @@ function StillOnSidebarImpl({
             StillOn {availableTag} available →
           </button>}
           <div className="flex items-center gap-1">
-            <button type="button" aria-current={isSettingsActive && location.pathname !== "/settings/usage" ? "page" : undefined}
+            <button type="button" aria-current={isSettingsActive ? "page" : undefined}
               className="mr-auto flex items-center gap-2 rounded-xl px-2 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
               onClick={() => { navigate(guest ? "/settings/remote" : "/settings"); onClose() }}>
               <Settings className="h-4 w-4 text-muted-foreground" /> Settings
             </button>
-            {!guest && <button type="button" aria-label="Usage" title="Usage" aria-current={location.pathname === "/settings/usage" ? "page" : undefined}
-              className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted"
-              onClick={() => { navigate("/settings/usage"); onClose() }}>
-              <Gauge className="size-4" />
-            </button>}
+            {!guest && <UsagePopover socket={connectionStatus === "connected" ? socket : undefined} />}
             {(guest || isConnectBrowser()) ? (
-              <ComputerSwitcher guest={guest} href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"}
+              <ComputerSwitcher href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"}
                 description={connectionPresentation.description} dot={connectionPresentation.dotClassName} />
             ) : (
               <span title={connectionPresentation.description} className={cn("mx-2 size-2 shrink-0 rounded-full", connectionPresentation.dotClassName)} />
