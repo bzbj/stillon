@@ -22,15 +22,14 @@ Install-Preview after
 $id = [Guid]::ParseExact((Get-Content "$directory/runtime.id" -Raw),'N')
 $runtime = Join-Path $root ("releases/desktop-stage-" + $id.ToString("N"))
 $env:STILLON_DESKTOP_SEED_PARENT = $directory
-$savedHome = $env:USERPROFILE
-$savedLocal = $env:LOCALAPPDATA
-$env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'fresh'
-$env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData/Local'
-$p = Start-Process -FilePath "$directory/StillOn.exe" -ArgumentList @('--prepare-storage','D') -Wait -PassThru
-if ($p.ExitCode -ne 0) { throw "Cannot prepare D" }
-$env:USERPROFILE = $savedHome
-$env:LOCALAPPDATA = $savedLocal
-$target = Get-Content "$directory/storage-choice.txt" -Raw
+$env:TEST_LAUNCHER = Join-Path $directory "StillOn.exe"
+$target = powershell.exe -NoProfile -NonInteractive -Command {
+$ErrorActionPreference = "Stop"
+$assembly = [Reflection.Assembly]::LoadFile($env:TEST_LAUNCHER)
+$prepare = $assembly.EntryPoint.DeclaringType.GetMethod("PrepareStorage", [Reflection.BindingFlags]"Static,NonPublic")
+$prepare.Invoke($null, @("D", $true))
+}
+if ($LASTEXITCODE -or !$target) { throw "Drive preparation failed" }
 $env:STILLON_MOVE_PROFILE = $target
 & "$runtime/runtime/bun.exe" --no-env-file "$runtime/bin/desktop" --no-open --update
 if ($LASTEXITCODE) { throw "Preview 6 failed" }
