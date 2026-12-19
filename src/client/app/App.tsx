@@ -1,3 +1,5 @@
+import { CloudOff } from "lucide-react"
+import { ComputerSwitcher } from "./ComputerSwitcher"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
 import { canOpenTranscriptFilesOnHost } from "../lib/transcriptLocalLinkPolicy"
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
@@ -177,7 +179,7 @@ function StillOnLayout({ cacheScope, sidebarView, startupCheckId }: { cacheScope
   const chatSoundId = useChatSoundPreferencesStore((store) => store.chatSoundId)
   const showMobileOpenButton = location.pathname === "/"
   const machineName = state.machineName
-  const appPageTitle = getAppPageTitle(isSharedWorkspaceBrowser() ? state.sidebarData.projectGroups[0]?.title ?? machineName : machineName, getNotificationTitleCount(state.sidebarData))
+  const appPageTitle = getAppPageTitle(isSharedWorkspaceBrowser() ? state.sidebarData.projectGroups[0]?.title : machineName, getNotificationTitleCount(state.sidebarData))
   const previousSidebarDataRef = useRef<ReturnType<typeof useStillOnState>["sidebarData"] | null>(null)
   const previousSidebarSnapshotStatusRef = useRef(state.sidebarSnapshotStatus)
   const handleSidebarCreateChat = useCallback((projectId: string) => {
@@ -379,10 +381,24 @@ export function App({ auth }: { auth: ReturnType<typeof useAppAuthState> }) {
 
   if (auth.state.status === "connect-unavailable") {
     const state = auth.state
+    const guest = isSharedWorkspaceBrowser()
+    const href = state.portalUrl ? `${state.portalUrl}/computers` : "/_connect/computers"
+    const title = !state.host ? "远程登录已结束" : guest
+      ? `${state.workspaceName || "共享工作区"} 暂时离线`
+      : `${state.host.name} 暂时离线`
+    const hint = guest
+      ? (state.host ? "请稍后重试，或联系分享者。" : "请重新登录以访问共享工作区。")
+      : (state.host ? "请确认电脑保持开机、联网且 StillOn 正在运行。恢复连接后可以继续使用。" : "重新验证邮箱后，可以继续使用这台电脑。电脑上的任务不会因退出登录而停止。")
     fallback = <div className="flex min-h-[100dvh] items-center justify-center bg-background p-6"><div className="max-w-md space-y-5">
-      <h1 className="text-2xl font-semibold">{state.host ? `${state.host.name} 暂时离线` : "远程登录已结束"}</h1>
-      <p className="text-sm leading-6 text-muted-foreground">{state.host ? "请确认电脑保持开机、联网且 StillOn 正在运行。恢复连接后可以继续使用。" : "重新验证邮箱后，可以继续使用这台电脑。电脑上的任务不会因退出登录而停止。"}</p>
-      <div className="flex flex-wrap gap-5 text-sm"><a className="underline" href={state.loginUrl}>{state.host ? "重试连接" : "邮箱登录"}</a><a className="underline" href={state.portalUrl ? `${state.portalUrl}/computers` : "/_connect/computers"}>切换电脑</a></div>
+      {guest && state.host && <CloudOff aria-hidden className="text-muted-foreground" />}
+      <h1 className="break-words text-2xl font-semibold">{title}</h1>
+      <p className="text-sm leading-6 text-muted-foreground">{hint}</p>
+      <div className="flex flex-wrap items-center gap-5 text-sm">
+        <a className="underline" href={state.loginUrl}>{state.host ? "重试连接" : "邮箱登录"}</a>
+        {guest && state.host
+          ? <ComputerSwitcher guest href={href} dot="bg-slate-400" description="Workspace offline" />
+          : <a className="underline" href={href}>{guest ? "打开 StillOn Connect" : "切换电脑"}</a>}
+      </div>
       {state.host && <form method="post" action="/_connect/logout"><Button variant="outline" type="submit">Logout · 退出远程登录</Button></form>}
     </div></div>
   }

@@ -15,6 +15,7 @@ test("invited workspace capabilities follow actual resource ownership and never 
   expect(workspaceTopicAllowed({ type: "terminal", terminalId: "private" }, "shared", state, terminals)).toBe(false)
   for (const command of [
     null, { type: 1 }, { type: "settings.writeAppSettingsPatch", patch: null },
+    { type: "settings.readSubscriptionUsage" },
     { type: "settings.readManagedUpdateStatus" },
     { type: "settings.setUpdateAutoDownload", enabled: true },
     { type: "settings.requestManagedUpdate", targetTag: "v1.0.0", prepareOnly: true },

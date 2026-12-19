@@ -209,15 +209,27 @@ describe("sidebar loading layout", () => {
   }
 })
 
-test("shared workspace visitors keep Settings and the existing portal link", () => {
+test("Settings and Usage have separate buttons and exclude connection status", () => {
+  const html = renderSidebar({ connectionStatus: "connected", ready: true, snapshotStatus: "authoritative" })
+  expect(html).toContain('aria-label="Usage"')
+  expect(html).not.toContain(">Usage<")
+  const buttons = html.match(/<button\b[^>]*>.*?<\/button>/gs) ?? []
+  expect(buttons.filter(button => button.includes("Settings") || button.includes("Usage"))).toHaveLength(2)
+  expect(buttons.some(button => button.includes("Still On"))).toBe(false)
+})
+
+test("guests start with Settings and status only until other destinations are known", () => {
   const initial = useWorkspaceSharingStore.getInitialState()
   const previous = initial.view
   initial.view = { mode: "guest", workspaceId: "project-a", portalUrl: "https://connect.example.com", workspaces: [] }
   try {
     const html = renderSidebar({ connectionStatus: "connected", ready: true, snapshotStatus: "authoritative" })
     expect(html).toContain("Settings")
-    expect(html).toContain("Switch computer")
-    expect(html).toContain("https://connect.example.com/computers")
+    expect(html).not.toContain("Usage")
+    expect(html).not.toContain("Synthetic Mac")
+    expect(html).toContain("Connected to this workspace")
+    expect(html).not.toContain("Switch computer →")
+    expect(html).not.toContain("Switch workspace")
   } finally { initial.view = previous }
 })
 

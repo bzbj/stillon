@@ -4,6 +4,19 @@
 recovery require the corresponding endpoint updates.
 Availability depends on the caller's grant and the selected workspace.
 
+## Sidebar access
+
+Local and remote owners can read subscription quotas through
+`settings.readSubscriptionUsage`. The browser requests a snapshot when
+the popover opens or the owner refreshes it. A shared session cannot issue
+this command. Missing or expired limits appear as unavailable.
+
+Connect lists the signed-in user's computers and accepted shares as navigation
+targets. Selecting a destination enters its own login flow. Each shared
+workspace keeps a separate origin and conversation list. Guests with no
+other destination see only the connection indicator. A failed list request
+keeps the portal reachable. Local navigation requires no Connect requests.
+
 ## Choose an entry
 
 For a revision of a report, use the same source chat and destination with the

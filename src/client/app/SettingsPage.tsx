@@ -1,3 +1,4 @@
+import { formatUsagePercent, getRemainingUsagePercent } from "../lib/usagePercent"
 import type { ManagedUpdateStatus } from "../../shared/protocol"
 import { STILLON_UPDATE_PROMPT } from "../../shared/update-instructions"
 import { SessionStatisticsSetting } from "./SessionStatisticsSetting"
@@ -1462,16 +1463,6 @@ function formatPlanType(planType: string) {
   const normalized = planType.trim()
   if (!normalized) return "Unknown"
   return `${normalized[0]?.toUpperCase() ?? ""}${normalized.slice(1)}`
-}
-
-function formatUsagePercent(value: number) {
-  const rounded = Math.abs(value - Math.round(value)) < 0.05 ? String(Math.round(value)) : value.toFixed(1)
-  return `${rounded}%`
-}
-
-function getRemainingUsagePercent(usedPercent: number | null) {
-  if (usedPercent === null || !Number.isFinite(usedPercent)) return null
-  return 100 - Math.max(0, Math.min(100, usedPercent))
 }
 
 function getRemainingUsageProgressClassName(remainingPercent: number) {
