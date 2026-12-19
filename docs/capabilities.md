@@ -153,6 +153,13 @@ and caches successful checks for a day. No tray process, system notification
 or modal is involved. Opening the link only navigates to Settings → About.
 The service controller continues an approved update after the page closes.
 
+After a verified switch, only the host worker holding the update lease can
+retire superseded packages. There is no cleanup endpoint or path parameter.
+The worker follows successful journals, preserving the current and previous
+runtime, live references, edited bundles, recovery data and backups. It may
+remove verified obsolete controller copies and successful health probes.
+Uncertain state skips cleanup. Cleanup errors cannot roll back a good update.
+
 Settings uses the existing host-authorized update commands locally and over
 Connect. Workspace guests have no update access. The host owner can
 toggle automatic downloads in Settings → About. The choice is shared across

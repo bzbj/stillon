@@ -1,3 +1,4 @@
+import { retireSupersededPackages } from "../updater/retention"
 import { refreshCliEnvironment } from "../cli-environment"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -22,7 +23,11 @@ export async function worker(deployment: UpdateDeployment, effects: {
       if (!await runSetupTransaction(deployment, effects.setup?.(setup) ?? realSetupEffects(deployment, setup.registration))) return
     }
     await claimRequest(deployment)
-    if (await exists(path.join(root, "state.json"))) await new UpdateEngine(deployment, effects.update ?? realUpdateEffects(deployment)).execute()
+    if (await exists(path.join(root, "state.json"))) {
+      const engine = new UpdateEngine(deployment, effects.update ?? realUpdateEffects(deployment))
+      await engine.execute()
+      await retireSupersededPackages(root, engine.state)
+    }
   })
 }
 
