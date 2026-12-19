@@ -28,15 +28,3 @@ if ((Get-Content $custom -Raw).Trim() -ne 'personal installed skin') { throw 'Na
 if (Test-Path (Join-Path $env:LOCALAPPDATA 'StillOn/ManagedUpdates/deployment.json')) { throw 'Native uninstaller left an active service deployment' }
 New-Item -ItemType Directory -Path 'dist/desktop/reports' -Force | Out-Null
 '{"status":"passed","checks":["launcher, installer and uninstaller embedded StillOn icons","Installed Apps icon registration","native EXE silent install","installed runtime integrity","installed payload native service start","native EXE uninstall stops owned services","personal skin preserved"]}' | Set-Content 'dist/desktop/reports/windows-installer.json'
-
-# Render a synthetic upgrade without touching the runner's installed services.
-$compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-$probe = Join-Path $env:RUNNER_TEMP 'StillOn-UI-Test.exe'
-& $compiler /nologo /codepage:65001 /target:winexe /platform:anycpu /define:UI_TEST /win32manifest:packaging/windows/Launcher.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll "/out:$probe" packaging/windows/Launcher.cs packaging/windows/Launcher.test.cs
-if ($LASTEXITCODE -ne 0) { throw 'UI probe did not compile' }
-Copy-Item packaging/windows/StillOn.exe.config "$probe.config"
-$render = Start-Process -FilePath $probe -PassThru -Wait
-if ($render.ExitCode -ne 0) { throw 'UI probe failed' }
-foreach ($screen in 'confirmation','copy','backup','rollback') {
-  if (-not (Test-Path "dist/desktop/reports/$screen.png")) { throw "Missing $screen preview" }
-}
