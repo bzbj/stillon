@@ -12,7 +12,7 @@ First confirm you can open your workspace on the host. Keep the host awake, conn
 
 ## Open the same conversation on another device
 
-1. Open [StillOn Connect](https://connect.stillon.cc) in a browser on the device you want to use and sign in with the email you linked.
+1. Scan the QR code under **Remote login URL** on the online host, or open [StillOn Connect](https://connect.stillon.cc) in a browser on the device you want to use and sign in with the email you linked.
 2. If you have several linked computers, select the host that holds your project.
 3. Open the workspace and the conversation you used on the host. Look for your last message to confirm you reached the right project.
 

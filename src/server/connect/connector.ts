@@ -1,3 +1,5 @@
+import { APP_VERSION } from "../../shared/branding"
+import { jitteredRetryMs } from "../../shared/retry-jitter"
 import { connectorLaunchError } from "./launch-error"
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { rootCertificates } from "node:tls"
@@ -85,7 +87,12 @@ export async function createConnector(options: ConnectorOptions) {
   let error: string | undefined
   try { packageConfig = parseConnectRuntimeConfig(JSON.parse(await readFile(path.join(runtimeRoot, "runtime/connect.json"), "utf8"))) }
   catch (caught) { if (!(caught instanceof Error && "code" in caught && caught.code === "ENOENT")) error = "INVALID_SERVICE_ORIGIN" }
-  const configuredOrigin = options.origin ?? savedService?.origin ?? packageConfig?.origin
+  const configuredOrigin = savedService?.custom === true ? savedService.origin : options.origin ?? savedService?.origin ?? packageConfig?.origin
+  let defaultOrigin = packageConfig?.origin ?? null
+  if (options.origin) {
+    try { defaultOrigin = validOrigin(options.origin) } catch { defaultOrigin = null }
+  }
+  if (defaultOrigin && packageConfig?.migrateFromOrigins?.includes(defaultOrigin)) defaultOrigin = packageConfig.origin
   let state: DeviceState | null = null
   try {
     state = JSON.parse(await readFile(statePath, "utf8")) as DeviceState
@@ -99,6 +106,7 @@ export async function createConnector(options: ConnectorOptions) {
   let origin: string | null = null
   try { origin = state?.origin ?? (typeof configuredOrigin === "string" ? validOrigin(configuredOrigin) : null) } catch { error = "INVALID_SERVICE_ORIGIN" }
   let supportsTasks=false
+  let reportsVersion = false
   let status: ConnectLocalStatus["state"] = state?.pendingUnbind ? "revocation-pending" : state?.paused ? "paused" : state?.binding ? "connecting" : state?.enrollment ? "pending" : "unbound"
   let adapter: ReturnType<typeof startRemoteAdapter> | null = null
   let frpc: ReturnType<typeof Bun.spawn> | null = null
@@ -133,7 +141,7 @@ export async function createConnector(options: ConnectorOptions) {
   }
   const environment = { ...(options.environment ?? process.env) }
   const trustedCa = options.trustedCaFile ? await readFile(options.trustedCaFile, "utf8") : undefined
-  const routing = origin ? createConnectRouting(origin, environment, now) : null
+  let routing = origin ? createConnectRouting(origin, environment, now) : null
   async function routeFailure(stage: "api" | "tunnel", code: string, version: number) {
     if (routing && routing.version !== version) return false
     const changed = routing?.fail(stage, code, version)
@@ -172,12 +180,14 @@ export async function createConnector(options: ConnectorOptions) {
   function prove<T>(action: DeviceProof["action"], payload: Record<string, unknown>, provisional = false, priority = 1): Promise<T> {
     // Local settings requests and heartbeats share the same route and challenge
     // sequence, including while a failed route tears down its transport.
+    const source = state
     return proofQueue.run(async () => {
-      if (!state) throw new ConnectorError("NOT_BOUND", 409)
+      if (!state || state !== source) throw new ConnectorError("NOT_BOUND", 409)
       const subject = provisional ? `key:${state.keys.publicKey}` : state.binding?.hostId
       if (!subject) throw new ConnectorError("NOT_BOUND", 409)
       const keys = state.keys
       const { challenge } = await post<{ challenge: string }>("/api/connect/device/challenge", { subject, action })
+      if (state !== source) throw new ConnectorError("NOT_BOUND", 409)
       return post<T>("/api/connect/device/request", signProof({ subject, challenge, action, payload }, keys.privateKey))
     }, action === "heartbeat" ? 0 : priority)
   }
@@ -229,9 +239,10 @@ export async function createConnector(options: ConnectorOptions) {
   async function startTransport(expectedRevision: number) {
     await transportStopping
     const binary = await executable()
-    const result = await prove<{ taskDelivery?:number; token: string; generation: number; epoch: number; gatewayPublicKey: string; hostOrigin: string;
+    const result = await prove<{ clientVersionReporting?: number; taskDelivery?:number; token: string; generation: number; epoch: number; gatewayPublicKey: string; hostOrigin: string;
       tunnel: { hostname: string; port: number; protocol: "wss" | "websocket" }; protocol: number }>("connect", { instanceId, protocol: CONNECT_PROTOCOL, workspaceSharing: 1 })
     if (expectedRevision !== revision || stopped || !state?.binding || state.paused || state.pendingUnbind) return
+    reportsVersion = result.clientVersionReporting === 1
     supportsTasks=result.taskDelivery===1
     options.followups?.connection(state.binding.hostId,false)
     if (result.protocol !== CONNECT_PROTOCOL) throw new ConnectorError("UPGRADE_REQUIRED")
@@ -297,7 +308,7 @@ export async function createConnector(options: ConnectorOptions) {
         error = "CONNECTOR_BLOCKED"; componentStatus = { state: "error", version: component.version, error: "CONNECTOR_BLOCKED" }
         await stopTransport()
       }
-      nextBeat = now() + (routing?.retryDelay ?? 5_000)
+      nextBeat = now() + jitteredRetryMs(routing?.retryDelay ?? 5_000)
     } }).catch(() => {})
   }
   async function tick() {
@@ -347,6 +358,7 @@ export async function createConnector(options: ConnectorOptions) {
       let sent:TaskBeat|undefined
       try{if(supportsTasks)sent=options.followups?.beat(device)}catch{/* Do not interrupt leases. */}
       const result = await prove<{ taskDelivery?:TaskDelivery; state: "online" | "connecting"; leases: { id: string; token: string }[] }>("heartbeat", {
+        ...(reportsVersion ? { clientVersion: APP_VERSION } : {}),
         instanceId, generation, leases: requested, ...(sent?{taskDelivery:sent}:{}), name: displayName, ...(options.workspaces ? { workspaces: options.workspaces() } : {}),
       })
       if (currentRevision !== revision || stopped) return
@@ -368,7 +380,7 @@ export async function createConnector(options: ConnectorOptions) {
       error = caught instanceof ConnectorError ? caught.code : "SERVICE_UNAVAILABLE"
       if (error === "NOT_FOUND" && state?.binding) { status = "revoked"; state.paused = true; await save(); await stopTransport() }
       else if (error === "ACCESS_PAUSED") { status = "paused"; if (state) { state.paused = true; await save() }; await stopTransport() }
-      else { if (state?.binding) status = state.pendingUnbind ? "revocation-pending" : state.paused ? "paused" : "offline"; nextBeat = now() + (routing?.retryDelay ?? 5_000)
+      else { if (state?.binding) status = state.pendingUnbind ? "revocation-pending" : state.paused ? "paused" : "offline"; nextBeat = now() + jitteredRetryMs(routing?.retryDelay ?? 5_000)
         if (["CONNECTION_EXPIRED", "DEVICE_ALREADY_CONNECTED"].includes(error)) await stopTransport() }
     } finally { ticking = false }
   }
@@ -472,14 +484,38 @@ export async function createConnector(options: ConnectorOptions) {
         bound: Boolean(state?.binding), transportRunning: Boolean(frpc), activeStreams: adapter?.activeLeases().length ?? 0,
         lastCloudResponseAt, tunnelFailure, routing: routing?.diagnostics(), transport: componentStatus, error: error ? safeErrors.has(error) ? error : "UNCLASSIFIED_ERROR" : null }
     },
-    status(): ConnectLocalStatus { return { configured: Boolean(origin), origin, state: status, name: state?.name ?? options.name(),
+    status(): ConnectLocalStatus { return { defaultOrigin, configured: Boolean(origin), origin, state: status, name: state?.name ?? options.name(),
       ...(state?.binding ? { email: state.binding.email, hostId: state.binding.hostId, url: state.binding.url } : {}),
       ...(state?.enrollment ? { enrollment: state.enrollment } : {}), ...(error ? { error } : {}), ...(componentStatus ? { transport: { ...componentStatus } } : {}) } },
+    selectService: (value: unknown) => change(async () => {
+      if (state?.binding || state?.enrollment || state?.pendingUnbind || error === "DEVICE_STATE_INVALID") {
+        throw new ConnectorError("UNLINK_REQUIRED", 409)
+      }
+      let next = defaultOrigin
+      if (value !== null) {
+        if (typeof value !== "string" || !/^https:\/\/[^/?#@\\\s]+\/?$/i.test(value)) throw new ConnectorError("INVALID_SERVICE_ORIGIN", 400)
+        try { next = validOrigin(value) } catch { throw new ConnectorError("INVALID_SERVICE_ORIGIN", 400) }
+      }
+      if (!next || packageConfig?.migrateFromOrigins?.includes(next)) throw new ConnectorError("INVALID_SERVICE_ORIGIN", 400)
+      const nextRouting = createConnectRouting(next, environment, now)
+      // A failed enrollment can leave an unused key. Never move it to a different authority.
+      if (state) { await rm(statePath, { force: true }); state = null }
+      if (next === defaultOrigin) await rm(servicePath, { force: true })
+      else await saveJson(servicePath, { origin: next, custom: true })
+      origin = next
+      routing = nextRouting
+      status = "unbound"
+      supportsTasks = false
+      lastCloudResponseAt = null
+      tunnelFailure = null
+      error = undefined
+    }),
     repairTransport: () => change(async () => {
       if (componentStatus?.state !== "ready") await stopTransport()
       await prepareComponent(true)
     }),
-    enroll: () => change(async () => {
+    enroll: (expectedOrigin?: string | null) => change(async () => {
+      if (expectedOrigin && expectedOrigin !== origin) throw new ConnectorError("SERVICE_CHANGED", 409)
       if (!origin) throw new ConnectorError("SERVICE_NOT_CONFIGURED")
       if (error === "DEVICE_STATE_INVALID") throw new ConnectorError(error)
       if (state?.pendingUnbind) throw new ConnectorError("CLOUD_UPDATE_PENDING", 409)

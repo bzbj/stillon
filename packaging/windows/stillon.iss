@@ -65,6 +65,26 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 Filename: "{app}\StillOn.exe"; Description: "Set up and open StillOn (hold Shift on launch to review permissions)"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// Only reuse this exact per-user build. The launcher verifies the full runtime,
+// checks ownership and handles a stopped service. Never elevate a user copy.
+function InitializeSetup(): Boolean;
+var
+  Base, Launcher, Manifest: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  if WizardSilent or IsAdmin then Exit;
+  Base := ExpandConstant('{localappdata}\Programs\StillOn');
+  Launcher := Base + '\StillOn.exe';
+  Manifest := Base + '\payload\stillon-bundle.json';
+  if not FileExists(ExpandConstant('{localappdata}\StillOn\ManagedUpdates\desktop.json')) then Exit;
+  if not FileExists(Launcher) or not FileExists(Manifest) then Exit;
+  if CompareText(GetSHA256OfFile(Launcher), '{#LauncherHash}') <> 0 then Exit;
+  if CompareText(GetSHA256OfFile(Manifest), '{#BundleHash}') <> 0 then Exit;
+  if Exec(Launcher, '', Base, SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
+    if ResultCode = 0 then Result := False;
+end;
+
 function InitializeUninstall(): Boolean;
 var
   ResultCode: Integer;

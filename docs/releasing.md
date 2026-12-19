@@ -77,8 +77,8 @@ met. Patch and minor releases do not advance the edition automatically.
    The `Build release assets` workflow runs on publication, repeats validation,
    uploads export-viewer assets and builds all four unsigned installers/runtime
    archives. It publishes `stillon-release.json` last after all targets pass.
-   Once all four installers are uploaded the workflow prepends the download
-   table to the existing notes. Verify the four mirror digests and SHA256SUMS.txt
+   Once all four installers are uploaded the workflow appends the entire
+   **Desktop downloads** section at the end of the release notes. Verify the four mirror digests and SHA256SUMS.txt
    after the mirror timer syncs. For new frp versions stage the pinned archives
    as described in [desktop distribution](desktop-distribution.md#independent-connect-component).
    State explicitly in the notes that beta installers are unsigned.

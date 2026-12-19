@@ -23,7 +23,7 @@ export async function openDesktopBrowser(port: number, options: {
     // Explorer hands URLs to the existing shell and can return 1 on success.
     if (!result.signal && (result.code === 0 || (platform === "win32" && result.code === 1))) return
   } catch { /* The service remains usable when a desktop handler is unavailable. */ }
-  ;(options.warn ?? console.warn)(`StillOn is ready. Open ${url} in your browser.`)
+  ;(options.warn ?? desktopProgress)(`StillOn is ready. Open ${url} in your browser.`)
 }
 
 export async function waitForDesktopTransition(root: string, options: {

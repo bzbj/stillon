@@ -63,7 +63,7 @@ static class Launcher {
     bool uninstall = args.Length == 1 && args[0] == "--uninstall";
     string marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StillOn", "ManagedUpdates", "desktop.json");
     string root = Path.GetDirectoryName(marker);
-    bool migration = !File.Exists(marker) && File.Exists(Path.Combine(root, "deployment.json"));
+    bool migration = !File.Exists(marker) && (File.Exists(Path.Combine(root, "deployment.json")) || File.Exists(Path.Combine(root, "service-registration.json")));
     string active = Value(ReadJson(Path.Combine(root, "control.json")), "runtime");
     bool upgrade = File.Exists(marker) && active != null && Newer(Value(ReadJson(Path.Combine(payload, "package.json")), "version"), Value(ReadJson(Path.Combine(active, "package.json")), "version"));
     bool admin;
@@ -79,10 +79,10 @@ static class Launcher {
     }
     if (!uninstall && (migration || upgrade || !File.Exists(marker))) {
       string prompt = migration
-        ? "Migrate to the installer version? Chats, settings, themes and connection settings are kept. Source code changes remain in the previous runtime and are not applied to the installer version. Finish agent tasks and close embedded terminals first. Future updates download prebuilt programs."
+        ? "Migrate to the installer version? A registered source service may need a Git download and a local build rehearsal. Continue only for your own trusted source checkout. Chats, settings, themes and connection settings are kept. Source code changes remain in the previous runtime and are not applied to the installer version. Finish agent tasks and close embedded terminals first. Future updates download prebuilt programs."
         : upgrade
         ? "Install the newer StillOn version? Data is backed up before switching and the previous version is restored if the update fails. Finish agent tasks and close embedded terminals first."
-        : "StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. Codex or Claude Code must already be installed and signed in. Set up StillOn?";
+        : "StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. You can set up Codex in StillOn or use an existing Claude Code installation. Set up StillOn?";
       prompt += admin
         ? "\n\nThis launcher is elevated. The setup worker runs as the signed-in user and may be unable to update an administrator-owned task. Cancel to review the account before continuing."
         : "\n\nSetup checks the signed-in user's permission to update the StillOn task before switching services.";
@@ -96,9 +96,17 @@ static class Launcher {
         RedirectStandardError = true, RedirectStandardOutput = true,
         StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
       };
-      using (var form = new Form { Text = "StillOn", Width = 500, Height = 160, StartPosition = FormStartPosition.CenterScreen, ControlBox = false }) {
-        var progress = new Label { Text = uninstall ? "Removing background services…" : "Starting StillOn…", Width = 440, Height = 80, Left = 24, Top = 28 };
+      using (var form = new Form { Text = "StillOn", Width = 530, Height = 190, StartPosition = FormStartPosition.CenterScreen, ControlBox = false }) {
+        var progress = new Label { Text = uninstall ? "Removing background services…" : "Checking your installation…", Width = 440, Height = 80, Left = 24, Top = 28 };
         form.Controls.Add(progress);
+        var elapsed = new Label { Width = 460, Height = 26, Left = 24, Top = 112 };
+        form.Controls.Add(elapsed);
+        var watch = Stopwatch.StartNew();
+        var timer = new System.Windows.Forms.Timer { Interval = 1000 };
+        timer.Tick += (s, tick) => {
+          elapsed.Text = watch.Elapsed.ToString(@"mm\:ss") + (watch.Elapsed.TotalSeconds >= 60 ? "  Still waiting. See " + LogFile : "  Elapsed");
+        };
+        timer.Start();
         form.Shown += async (sender, e) => {
           try {
             using (var process = Process.Start(start)) {
@@ -106,10 +114,12 @@ static class Launcher {
               await Task.Run(() => process.WaitForExit());
               string output = await stdout, errors = await stderr;
               Log("exit=" + process.ExitCode + "\nSTDOUT:\n" + output + "\nSTDERR:\n" + errors);
-              if (process.ExitCode != 0) Failure(String.IsNullOrWhiteSpace(errors) ? output : errors);
+              if (process.ExitCode != 0) Failure(progress.Text + "\n" + (String.IsNullOrWhiteSpace(errors) ? output : errors));
+              else if (progress.Text.StartsWith("Setup complete.") || progress.Text.StartsWith("StillOn is ready. Open "))
+                MessageBox.Show(progress.Text, "StillOn", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
           } catch (Exception error) { Log(error.ToString()); Failure(error.Message); }
-          finally { form.Close(); }
+          finally { timer.Dispose(); form.Close(); }
         };
         Application.Run(form);
       }

@@ -10,13 +10,19 @@ Do these steps on the computer that holds your project files. You can start with
 
 ## Prerequisites
 
-On the StillOn host, install the command-line tool for each provider you plan to use. You can start with [Codex CLI](https://developers.openai.com/codex/cli/), [Claude Code](https://code.claude.com/docs/en/setup), or both.
+Open **Settings → Agent Engines** on the host. Pick Codex or [Claude Code](https://code.claude.com/docs/en/setup). One connected engine is enough.
+
+- **Already using Codex** — Check the detected installation. If it shows Ready, continue with your account. Choose Configure to inspect or change the executable.
+- **New Mac or Windows PC** — Select **Install Codex CLI → Install from npm**. StillOn downloads a pinned [Codex CLI](https://developers.openai.com/codex/cli/) package into its own data folder. You do not need Node.js, npm or the Codex desktop app. The optional third-party npmmirror download uses the same integrity check.
+- **Only visiting from a restricted device** — If another computer is already linked, use [StillOn Connect](https://connect.stillon.cc/) in your browser.
 
 For each provider, make sure your account has subscription usage remaining or API billing set up with available quota. StillOn uses that account when you send a message.
 
 ## Connect your provider
 
-Open a terminal on the host using the same operating-system account that runs StillOn.
+Choose **Sign in with ChatGPT** for Codex and complete the official browser flow. Return to StillOn to confirm Ready. The terminal remains available if the browser does not open or your version lacks the button.
+
+For manual setup, open a terminal on the host using the same operating-system account that runs StillOn.
 
 | Provider | Sign in | Check your connection |
 | --- | --- | --- |
