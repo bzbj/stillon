@@ -218,7 +218,7 @@ test("Settings and Usage have separate buttons and exclude connection status", (
   expect(buttons.some(button => button.includes("Still On"))).toBe(false)
 })
 
-test("shared workspace visitors keep Settings and the computer switcher", () => {
+test("guests start with Settings and status only until other destinations are known", () => {
   const initial = useWorkspaceSharingStore.getInitialState()
   const previous = initial.view
   initial.view = { mode: "guest", workspaceId: "project-a", portalUrl: "https://connect.example.com", workspaces: [] }
@@ -226,9 +226,10 @@ test("shared workspace visitors keep Settings and the computer switcher", () => 
     const html = renderSidebar({ connectionStatus: "connected", ready: true, snapshotStatus: "authoritative" })
     expect(html).toContain("Settings")
     expect(html).not.toContain("Usage")
-    expect(html).toContain('aria-label="Switch computer"')
+    expect(html).not.toContain("Synthetic Mac")
+    expect(html).toContain("Connected to this workspace")
     expect(html).not.toContain("Switch computer →")
-    expect(html).toContain('aria-haspopup="dialog"')
+    expect(html).not.toContain("Switch workspace")
   } finally { initial.view = previous }
 })
 

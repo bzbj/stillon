@@ -56,6 +56,16 @@ describe("connection status presentation", () => {
 })
 
 describe("auth boot helpers", () => {
+  test("offline shared sessions use the authenticated workspace name", () => {
+    const status = {
+      mode: "connect" as const, enabled: true, authenticated: true,
+      sharedWorkspace: { id: "design", name: "Brand Design" },
+      host: { id: "a", name: "Private Mac", online: false, paused: false, lastSeen: null, url: "https://example.com" },
+    }
+    expect(getAppAuthStateFromStatus(status)).toMatchObject({ status: "connect-unavailable", workspaceName: "Brand Design" })
+    expect(getAppAuthStateFromStatus({ ...status, authenticated: false })).toMatchObject({ workspaceName: undefined })
+  })
+
   test("maps disabled or authenticated auth status to ready", () => {
     expect(getAppAuthStateFromStatus({
       enabled: false,

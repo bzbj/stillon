@@ -1,6 +1,9 @@
+export function formatQuotaNumber(value: number) {
+  return Math.abs(value - Math.round(value)) < 0.05 ? String(Math.round(value)) : value.toFixed(1)
+}
+
 export function formatUsagePercent(value: number) {
-  const rounded = Math.abs(value - Math.round(value)) < 0.05 ? String(Math.round(value)) : value.toFixed(1)
-  return `${rounded}%`
+  return `${formatQuotaNumber(value)}%`
 }
 
 export function getRemainingUsagePercent(usedPercent: number | null) {

@@ -1,6 +1,5 @@
 import { UsagePopover } from "./UsagePopover"
 import { ComputerSwitcher } from "./ComputerSwitcher"
-import { SharedComputerSidebar } from "./SharedWorkspacesSettings"
 import { SIDEBAR_INITIAL_CHAT_LIMIT, SIDEBAR_MORE_CHAT_LIMIT, SIDEBAR_MAX_CHAT_LIMIT } from "../../shared/sidebar-view"
 import { isConnectBrowser } from "../lib/remoteSession"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
@@ -474,6 +473,10 @@ function StillOnSidebarImpl({
   const isConnecting = connectionStatus === "connecting" || !ready
   const showInitialLoading = snapshotStatus === "empty" && data.projectGroups.length === 0 && isConnecting
   const connectionPresentation = getConnectionStatusPresentation(connectionStatus, ready, snapshotStatus)
+  const connectionDescription = guest
+    ? connectionStatus === "connected" && ready ? "Connected to this workspace"
+      : connectionStatus === "disconnected" ? "Workspace offline" : "Reconnecting to this workspace"
+    : connectionPresentation.description
 
   return (
     <>
@@ -546,7 +549,7 @@ function StillOnSidebarImpl({
             className="flex min-w-0 items-center justify-self-center gap-2 rounded-lg px-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:justify-self-auto"
           >
             <BrandMark className="h-7 w-7 shrink-0 rounded-md object-contain sm:h-8 sm:w-8" />
-            <SidebarIdentity machineName={machineName} />
+            <SidebarIdentity machineName={guest ? "StillOn" : machineName} />
           </button>
           <div className="flex shrink-0 items-center justify-self-end md:justify-self-auto">
             <Button
@@ -640,7 +643,6 @@ function StillOnSidebarImpl({
               </div>
             ) : null}
 
-            {guest && isSharedWorkspaceBrowser() && <SharedComputerSidebar />}
             {!showInitialLoading && data.projectGroups.length === 0 ? (
               <p className="text-sm text-slate-400 p-2 mt-6 text-center">No conversations yet</p>
             ) : null}
@@ -723,12 +725,12 @@ function StillOnSidebarImpl({
             </button>
             {!guest && <UsagePopover socket={connectionStatus === "connected" ? socket : undefined} />}
             {(guest || isConnectBrowser()) ? (
-              <ComputerSwitcher href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"}
-                description={connectionPresentation.description} dot={connectionPresentation.dotClassName} />
+              <ComputerSwitcher guest={guest} href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"}
+                description={connectionDescription} dot={guest && connectionStatus === "disconnected" ? "bg-slate-400" : connectionPresentation.dotClassName} />
             ) : (
-              <span title={connectionPresentation.description} className={cn("mx-2 size-2 shrink-0 rounded-full", connectionPresentation.dotClassName)} />
+              <span title={connectionDescription} className={cn("mx-2 size-2 shrink-0 rounded-full", connectionPresentation.dotClassName)} />
             )}
-            <span role="img" aria-label={connectionPresentation.description} className="sr-only">{connectionPresentation.label}</span>
+            <span role="img" aria-label={connectionDescription} className="sr-only">{connectionPresentation.label}</span>
           </div>
         </div>
 

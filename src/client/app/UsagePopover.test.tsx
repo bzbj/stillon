@@ -19,8 +19,8 @@ test("matches remaining quotas by provider and window, excluding model-specific 
     ] },
     provider,
   ] }} />)
-  expect(html).toMatch(/Codex.*87\.5%.*25%.*Claude.*—.*80%/)
-  expect(html).not.toContain("99%")
+  expect(html.replace(/<[^>]+>/g, "")).toMatch(/Codex.*87\.5%.*25%.*Claude.*—.*80%/)
+  expect(html.replace(/<[^>]+>/g, "")).not.toContain("99%")
 })
 
 test("does not compare expired, stale or mismatched limits", () => {
