@@ -201,6 +201,9 @@ export function prepareTransport(component: TransportComponent, options: Transpo
         } catch { /* Only byte-identical helpers are eligible for migration. */ }
       }
       if (!data) {
+        // Full installers must never wait for a network fallback. Keep the
+        // durable receipt so startup cannot retry until the user chooses Repair.
+        if (options.installerSource && !options.repair) throw new TransportError("CONNECTOR_INTEGRITY_FAILED")
         options.progress?.("Downloading the Connect component…")
         data = await readTransportArchive(await (options.effects?.download ?? downloadTransport)(component), component)
       }

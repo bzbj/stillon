@@ -28,6 +28,10 @@ on:
       - 'src/shared/update-instructions.ts'
   workflow_dispatch:
     inputs:
+      validate-only:
+        description: Test installers without uploading distributable packages
+        type: boolean
+        default: false
       require-signing:
         description: Build signed installers for acceptance without publishing a release
         type: boolean
@@ -145,6 +149,7 @@ jobs:
         if: runner.os == 'macOS'
         run: bun scripts/verify-macos-installer.ts
       - name: Upload installers and runtime packages
+        if: github.event_name != 'workflow_dispatch' || !inputs.validate-only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.platform }}-${{ matrix.architecture }}

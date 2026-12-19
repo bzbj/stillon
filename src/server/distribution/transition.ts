@@ -14,7 +14,7 @@ import { FINISHED_PHASES, newerRelease, releaseTag, type UpdateControl, type Upd
 import { DEFAULT_WORKER, retireInstaller, installUpdateWorker, macosUpdaterPlist, wakeUpdateWorker, windowsUpdaterXml, type WorkerIdentity } from "../updater/native"
 import { stopWindowsEncodedProcesses } from "../updater/processes"
 import { captureServiceRegistration, verifyServiceRegistration, windowsServiceCommand, windowsServiceHash, type ServiceRegistration } from "../updater/registration"
-import { bunRelativePath, copyBundle, sha256, verifyBundle } from "./bundle"
+import { bunRelativePath, copyBundle, sha256, verifyBundle, validateBundle, type RuntimeBundle } from "./bundle"
 import { prepareRuntimeTransport } from "../connect/transport"
 import { saveDesktopReceipt } from "./desktop"
 
@@ -102,7 +102,7 @@ async function captureKnownServices(deployment: UpdateDeployment) {
 }
 
 /** Stage immutable bytes; no Git, install, build, data access or service replacement. */
-export async function requestDesktopTransition(source: string, root: string) {
+export async function requestDesktopTransition(source: string, root: string, report?: (message: string) => void, verified?: RuntimeBundle) {
   root = await realpath(root)
   const file = path.join(root, TRANSITION_FILE)
   if (await exists(file)) {
@@ -121,18 +121,22 @@ export async function requestDesktopTransition(source: string, root: string) {
   if (await leaseAlive(root)) throw new Error("Wait for the current update to finish before migrating.")
   await assertIdle(oldDeployment)
   const oldRuntime = (await json<UpdateControl>(path.join(root, "control.json"))).runtime
-  const bundle = await verifyBundle(source, oldDeployment)
+  // Reuse the manifest verified in this launch. copyBundle independently
+  // verifies all destination bytes before anything is activated.
+  const bundle = verified ? validateBundle(verified, oldDeployment) : await verifyBundle(source, oldDeployment)
   for (const name of [".stillon", ".stillon-dev", ".kanna", ".kanna-dev"]) {
     if (await exists(path.join(oldRuntime, name))) throw new Error("Runtime-local user data needs a separate migration. The original installation was kept.")
   }
   const version = (await json<{ version: string }>(path.join(oldRuntime, "package.json"))).version
   if (newerRelease(version, bundle.version)) throw new Error("This installer is older than the running StillOn. Download a newer installer.")
+  report?.("Checking registered services before the upgrade...")
   const snapshots = await captureKnownServices(oldDeployment)
   const id = randomUUID()
   const newRuntime = path.join(root, "releases", "desktop-" + bundle.buildId + "-" + id)
-  await copyBundle(source, newRuntime, bundle)
+  await copyBundle(source, newRuntime, bundle, report)
+  report?.("Checking the bundled Connect component...")
   await prepareRuntimeTransport(newRuntime, { homeDirectory: oldDeployment.launch.homeDirectory,
-    localAppDataDirectory: oldDeployment.launch.localAppDataDirectory, installerSource: source, legacyRuntime: oldRuntime })
+    localAppDataDirectory: oldDeployment.launch.localAppDataDirectory, installerSource: source, legacyRuntime: oldRuntime, report })
   const directory = path.join(root, "controllers", "desktop-" + id)
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const executable = path.join(directory, oldDeployment.platform === "win32" ? "bun.exe" : "bun")
@@ -155,6 +159,7 @@ export async function requestDesktopTransition(source: string, root: string) {
     if (origin.protocol !== "https:" || origin.origin !== configured.origin || origin.username || origin.password) throw new Error("Review the source installation's Connect service configuration before migrating.")
     connectOrigin = origin.origin
   }
+  report?.("Recording the current installation for recovery...")
   const transition: DesktopTransition = { schema: 1, id, phase: "queued", oldRuntime, newRuntime, oldDeployment, newDeployment,
     ...snapshots, metadata, connectOrigin, sourceManifest: await manifest(oldRuntime, true),
     ...(oldDeployment.launch.environmentFile ? { environmentHash: sha256(await Bun.file(oldDeployment.launch.environmentFile).bytes()) } : {}), updatedAt: new Date().toISOString() }
@@ -163,6 +168,7 @@ export async function requestDesktopTransition(source: string, root: string) {
   await atomicJson(path.join(root, "transactions", id, "desktop-transition.json"), transition)
   await atomicJson(file, transition)
   if (newDeployment.platform === "darwin") await installAgentHelper(newRuntime, newDeployment.launch.homeDirectory)
+  report?.("Starting the background update worker...")
   await installUpdateWorker(newDeployment, runServiceCommand, TRANSITION_WORKER)
   await wakeUpdateWorker(newDeployment, runServiceCommand, TRANSITION_WORKER)
   return transition

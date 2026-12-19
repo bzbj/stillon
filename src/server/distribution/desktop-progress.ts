@@ -26,8 +26,18 @@ export async function openDesktopBrowser(port: number, options: {
   ;(options.warn ?? desktopProgress)(`StillOn is ready. Open ${url} in your browser.`)
 }
 
+const steps: Record<string, string> = {
+  "waiting-for-idle": "Waiting for active tasks to finish...",
+  pausing: "Pausing the previous service...",
+  "backing-up": "Backing up local data. Larger workspaces take longer.",
+  starting: "Starting the updated StillOn service...",
+  verifying: "Checking that the updated service responds...",
+  "rolling-back": "Restoring the previous version and data...",
+  "recovery-required": "Checking recovery status...",
+}
+
 export async function waitForDesktopTransition(root: string, options: {
-  read?: () => Promise<Pick<DesktopTransition, "phase" | "error">>
+  read?: () => Promise<Pick<DesktopTransition, "phase" | "error"> & { id?: string }>
   progress?: (message: string) => void
   now?: () => number
   sleep?: () => Promise<unknown>
@@ -36,14 +46,19 @@ export async function waitForDesktopTransition(root: string, options: {
   const now = options.now ?? Date.now
   const deadline = now() + (options.timeoutMs ?? DESKTOP_WAIT_MS)
   const progress = options.progress ?? desktopProgress
-  let previous: DesktopTransition["phase"] | undefined
+  let previous = ""
   while (true) {
     const state = await (options.read ?? (() => json<DesktopTransition>(path.join(root, TRANSITION_FILE))))()
     if (["failed", "rolled-back", "recovery-required"].includes(state.phase)) throw new Error(state.error ?? "Desktop migration needs recovery; your original installation and data have been kept.")
     if (state.phase === "succeeded") { progress("StillOn is ready."); return }
-    if (state.phase !== previous) {
-      progress(state.phase === "queued" ? "Waiting for installation to start…" : "Updating StillOn and verifying the service… This may take several minutes.")
-      previous = state.phase
+    let message = state.phase === "queued" ? "Waiting for the update worker..." : "Checking the update and preparing to switch..."
+    if (state.phase === "switching" && state.id) {
+      const detail = await json<{ id: string; phase: string }>(path.join(root, "state.json")).catch(() => null)
+      if (detail?.id === state.id && Object.hasOwn(steps, detail.phase)) message = steps[detail.phase]
+    }
+    if (message !== previous) {
+      progress(message)
+      previous = message
     }
     if (now() >= deadline) throw new Error("StillOn is still updating in the background. Reopen StillOn to check its progress; do not reinstall while the update is running.")
     await (options.sleep ?? (() => Bun.sleep(250)))()

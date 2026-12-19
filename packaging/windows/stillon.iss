@@ -38,6 +38,13 @@ OutputBaseFilename=StillOn-{#AppVersion}-windows-{#AppArch}{#UnsignedSuffix}-set
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+DisableWelcomePage=no
+DisableReadyPage=yes
+DisableDirPage=yes
+WizardImageFile=Side.png
+WizardSmallImageFile=Mark.png
+WizardImageStretch=yes
+ExtraDiskSpaceRequired={#RuntimeSpace}
 SetupIconFile=StillOn.ico
 UninstallDisplayIcon={app}\StillOn.exe
 CloseApplications=no
@@ -56,13 +63,17 @@ Type: filesandordirs; Name: "{app}\payload"
 
 [Icons]
 Name: "{group}\StillOn"; Filename: "{app}\StillOn.exe"
-Name: "{autodesktop}\StillOn"; Filename: "{app}\StillOn.exe"; Tasks: desktopicon
 
-[Tasks]
-Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
+[Messages]
+WelcomeLabel1=Install [name/ver]
+WelcomeLabel2=Use your computer from a browser. StillOn runs in the background and starts when you sign in.%n%nAllow about {#SetupMB} MB for local setup, plus space for a backup of existing data. The desktop package includes the local runtime.%n%nAfter launch, set up Codex or connect Claude Code in your browser.
+ButtonNext=&Install
+FinishedHeadingLabel=StillOn files are ready
+FinishedLabelNoIcons=Launch StillOn to finish setup or confirm an upgrade. Your workspace will open in your browser.
+FinishedLabel=Launch StillOn to finish setup or confirm an upgrade. Your workspace will open in your browser.
 
 [Run]
-Filename: "{app}\StillOn.exe"; Description: "Set up and open StillOn (runs in the background)"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\StillOn.exe"; Description: "Set up and launch StillOn"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // Only reuse this exact per-user build. The launcher verifies the full runtime,

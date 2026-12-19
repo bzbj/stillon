@@ -18,7 +18,7 @@ import { stopWindowsEncodedProcesses } from "../updater/processes"
 import { captureServiceRegistration, hashServiceFile, verifyServiceRegistration, windowsServiceCommand, windowsServiceHash, type ServiceRegistration } from "../updater/registration"
 import type { SetupState } from "../updater/setup"
 import { requestDesktopTransition } from "./transition"
-import { BUNDLE_FILE, bunRelativePath, copyBundle, validateBundle, verifyBundle } from "./bundle"
+import { BUNDLE_FILE, bunRelativePath, copyBundle, validateBundle, verifyBundle, type RuntimeBundle } from "./bundle"
 import { DESKTOP_WAIT_MS, desktopProgress, openDesktopBrowser as openBrowser, waitForDesktopTransition } from "./desktop-progress"
 import { prepareRuntimeTransport } from "../connect/transport"
 
@@ -76,9 +76,9 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   let root = updateRoot()
   if (await exists(path.join(root, "deployment.json"))) root = await realpath(root)
   const marker = path.join(root, "desktop.json")
-  async function transition() {
+  async function transition(verified?: RuntimeBundle) {
     desktopProgress("Preparing the StillOn update… This may take several minutes.")
-    await requestDesktopTransition(source, root)
+    await requestDesktopTransition(source, root, desktopProgress, verified)
     await waitForDesktopTransition(root)
     if (options.open !== false) await openBrowser((await json<UpdateDeployment>(path.join(root, "deployment.json"))).port)
   }
@@ -102,7 +102,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       if (["failed", "restored", "recovery-required"].includes(setup.phase)) throw new Error(setup.error ?? "Source setup requires recovery.")
       return setup.phase === "enabled" && !await leaseAlive(root)
     }, DESKTOP_WAIT_MS)
-    return transition()
+    return transition(incoming)
   }
   if (kind === "desktop") {
     const { deployment, control } = await verifyOwnedDeployment(root)
@@ -119,7 +119,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       const runner = await ensureDesktopReady(deployment, control, {
         receipt: async () => (await verifyDesktopReceipt(root)).service, progress: desktopProgress,
       })
-      if (upgrade) return transition()
+      if (upgrade) return transition(incoming)
       if (!await exists(path.join(root, "desktop-receipt.json")) && (await json<DesktopInstallation>(marker)).phase === "staged") await saveDesktopReceipt(deployment)
       await atomicJson(marker, { schema: 1, runtime: runner.runtime, phase: "installed" } satisfies DesktopInstallation)
       if (options.open !== false) await openBrowser(deployment.port)
@@ -131,7 +131,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   const sourceBundle = await verifyBundle(source, target)
   if (await exists(path.join(root, "deployment.json"))) {
     if (!options.migrate) throw new Error("A source installation was found. Reopen StillOn and choose Migrate to installer version. Chats and settings are kept; source edits remain in the previous runtime.")
-    return transition()
+    return transition(sourceBundle)
   }
   let reuseRunningService = false
   let install: DesktopInstallation
@@ -170,7 +170,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     if (await preserveUnregisteredProfile(home, root, desktopProgress)) await requireFreePort(port)
     const runtime = path.join(root, "releases", `desktop-${sourceBundle.buildId}-${randomUUID()}`)
     desktopProgress("Preparing the StillOn runtime…")
-    await copyBundle(source, runtime, sourceBundle)
+    await copyBundle(source, runtime, sourceBundle, desktopProgress)
     install = { schema: 1, runtime, phase: "staged" }
     await atomicJson(marker, install)
   }

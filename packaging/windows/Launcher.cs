@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Collections.Generic;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -8,6 +10,75 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 static class Launcher {
+  // Draw the homepage mark at the current DPI, including the occasional blink.
+  sealed class Mark : Control {
+    readonly Stopwatch clock = Stopwatch.StartNew();
+    readonly Timer timer = new Timer { Interval = 80 };
+    public Mark() {
+      DoubleBuffered = true;
+      timer.Tick += (s, e) => Invalidate();
+      timer.Start();
+    }
+    protected override void Dispose(bool disposing) {
+      if (disposing) timer.Dispose();
+      base.Dispose(disposing);
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+      var g = e.Graphics;
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+      g.ScaleTransform(Width / 64f, Height / 64f);
+      using (var shape = new GraphicsPath())
+      using (var brush = new SolidBrush(Color.FromArgb(104,92,241)))
+      using (var pen = new Pen(Color.White, 5.5f)) {
+        shape.AddBezier(26,5,41,1,55,11,57,25);
+        shape.AddBezier(57,25,60,39,54,54,41,58);
+        shape.AddBezier(41,58,27,62,8,57,5,46);
+        shape.AddBezier(5,46,1,35,14,8,26,5);
+        g.FillPath(brush, shape);
+        bool blink = SystemInformation.IsMenuAnimationEnabled && clock.ElapsedMilliseconds % 4800 > 4630;
+        pen.StartCap = pen.EndCap = LineCap.Round;
+        g.DrawLine(pen,29,blink ? 24 : 20,34,blink ? 23 : 27);
+        g.DrawLine(pen,41,blink ? 19 : 15,46,blink ? 18 : 22);
+      }
+    }
+  }
+
+  static Form Window(string title, int height) {
+    var form = new Form {
+      Text = "StillOn", StartPosition = FormStartPosition.CenterScreen,
+      FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+      Font = new Font("Segoe UI", 10f), BackColor = Color.White, ForeColor = Color.FromArgb(33,32,57),
+      ClientSize = new Size(524, height)
+    };
+    form.Controls.Add(new Mark { Left = 22, Top = 18, Width = 56, Height = 56 });
+    form.Controls.Add(new Label { Left = 90, Top = 27, Width = 420, Height = 42,
+      Text = title, Font = new Font("Segoe UI", 15f, FontStyle.Bold) });
+    return form;
+  }
+
+  static void ScaleWindow(Form form) {
+    form.AutoScaleDimensions = new SizeF(96,96);
+    form.AutoScaleMode = AutoScaleMode.Dpi;
+  }
+
+  static bool Prompt(string title, string message, string action, bool cancel) {
+    using (var form = Window(title, 300)) {
+      var text = new TextBox { Left = 28, Top = 84, Width = 468, Height = 146,
+        BackColor = Color.White, ReadOnly = true, Multiline = true, BorderStyle = BorderStyle.None,
+        ScrollBars = ScrollBars.Vertical, TabStop = false, Text = message };
+      var yes = new Button { Text = action, Left = 355, Top = 242, Width = 140, Height = 36,
+        DialogResult = DialogResult.OK, BackColor = Color.FromArgb(87,71,214), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+      form.Controls.AddRange(new Control[] { text, yes });
+      if (cancel) {
+        var no = new Button { Text = "Cancel", Left = 240, Top = 242, Width = 104, Height = 36, DialogResult = DialogResult.Cancel };
+        form.Controls.Add(no);
+        form.CancelButton = no;
+      }
+      form.AcceptButton = yes;
+      ScaleWindow(form);
+      return form.ShowDialog() == DialogResult.OK;
+    }
+  }
   static readonly string LogFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StillOn", "launcher.log");
   static void Log(string message) {
     try {
@@ -34,7 +105,7 @@ static class Launcher {
   }
   static void Failure(string message) {
     Environment.ExitCode = 1;
-    MessageBox.Show(message + "\n\nDetails: " + LogFile, "StillOn needs attention", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    Prompt("StillOn needs attention", message + "\r\n\r\nDetails: " + LogFile, "Close", false);
   }
   static Dictionary<string, object> ReadJson(string file) {
     try { return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file)); }
@@ -61,24 +132,54 @@ static class Launcher {
         : upgrade
         ? "Install the newer StillOn version? Data is backed up before switching and the previous version is restored if the update fails. Finish agent tasks and close embedded terminals first."
         : "StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. You can set up Codex in StillOn or use an existing Claude Code installation. Set up StillOn?";
-      if (MessageBox.Show(prompt, "StillOn", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return 0;
+      if (!Prompt(migration ? "Migrate StillOn" : upgrade ? "Upgrade StillOn" : "Set up StillOn",
+          prompt, migration ? "Migrate" : upgrade ? "Upgrade" : "Launch", true)) return 0;
     }
     try {
       Log("Starting desktop command: " + (uninstall ? "uninstall" : migration ? "migrate" : upgrade ? "update" : "open"));
       var start = new ProcessStartInfo(Path.Combine(payload, "runtime", "bun.exe")) {
         Arguments = "--no-env-file \"" + Path.Combine(payload, "bin", "desktop") + "\"" + (uninstall ? " --uninstall" : migration ? " --migrate" : upgrade ? " --update" : ""),
         WorkingDirectory = payload, UseShellExecute = false, CreateNoWindow = true,
-        RedirectStandardError = true, RedirectStandardOutput = true
+        RedirectStandardError = true, RedirectStandardOutput = true,
+        StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false)
       };
-      using (var form = new Form { Text = "StillOn", Width = 530, Height = 190, StartPosition = FormStartPosition.CenterScreen, ControlBox = false }) {
-        var progress = new Label { Text = uninstall ? "Removing background services…" : "Checking your installation…", Width = 440, Height = 80, Left = 24, Top = 28 };
-        form.Controls.Add(progress);
-        var elapsed = new Label { Width = 460, Height = 26, Left = 24, Top = 112 };
-        form.Controls.Add(elapsed);
+      using (var form = Window(uninstall ? "Removing StillOn" : upgrade ? "Upgrading StillOn" : migration ? "Migrating StillOn" : "Starting StillOn", 332)) {
+        form.ControlBox = false;
+        var progress = new Label { Text = uninstall ? "Removing background services..." : "Checking your installation...",
+          Width = 468, Height = 64, Left = 28, Top = 88 };
+        var bar = new ProgressBar { Left = 28, Top = 156, Width = 468, Height = 10, Style = ProgressBarStyle.Marquee };
+        var elapsed = new Label { Width = 465, Height = 30, Left = 28, Top = 184 };
+        var help = new Label { Width = 468, Height = 56, Top = 218, Left = 28,
+          Text = "This can take several minutes. Keep this window open while StillOn checks your files." };
+        var log = new LinkLabel { Left = 28, Top = 282, Width = 260, Height = 28, Text = "Open setup log", Visible = false };
+        log.LinkClicked += (s, click) => {
+          try { Process.Start(Path.Combine(Environment.SystemDirectory, "notepad.exe"), "\"" + LogFile + "\""); }
+          catch { help.Text = LogFile; }
+        };
+        form.Controls.AddRange(new Control[] { progress, bar, elapsed, help, log });
+        ScaleWindow(form);
         var watch = Stopwatch.StartNew();
-        var timer = new System.Windows.Forms.Timer { Interval = 1000 };
+        var step = Stopwatch.StartNew();
+        progress.TextChanged += (s, change) => {
+          string value = progress.Text;
+          bool copying = value.StartsWith("Copying ", StringComparison.Ordinal);
+          if (!copying || bar.Style == ProgressBarStyle.Marquee) step.Restart();
+          int count, total;
+          var words = value.Split(' ');
+          if (copying && words.Length >= 4 && Int32.TryParse(words[1], out count) &&
+              Int32.TryParse(words[3], out total) && count >= 0 && total > 0 && count <= total) {
+            bar.Style = ProgressBarStyle.Continuous;
+            bar.Maximum = total;
+            bar.Value = count;
+          } else bar.Style = ProgressBarStyle.Marquee;
+        };
+        var timer = new Timer { Interval = 1000 };
         timer.Tick += (s, tick) => {
-          elapsed.Text = watch.Elapsed.ToString(@"mm\:ss") + (watch.Elapsed.TotalSeconds >= 60 ? "  Still waiting. See " + LogFile : "  Elapsed");
+          elapsed.Text = "Total " + watch.Elapsed.ToString(@"mm\:ss") + "     Current step " + step.Elapsed.ToString(@"mm\:ss");
+          log.Visible = watch.Elapsed.TotalSeconds >= 60;
+          if (log.Visible) help.Text = step.Elapsed.TotalMinutes >= 3
+            ? "This step is taking longer than expected. Check the setup log for the last completed action. Do not run setup again."
+            : "Still working. Keep this window open. Large backups and file checks can take several minutes.";
         };
         timer.Start();
         form.Shown += async (sender, e) => {
@@ -90,7 +191,7 @@ static class Launcher {
               Log("exit=" + process.ExitCode + "\nSTDOUT:\n" + output + "\nSTDERR:\n" + errors);
               if (process.ExitCode != 0) Failure(progress.Text + "\n" + errors);
               else if (progress.Text.StartsWith("Setup complete.") || progress.Text.StartsWith("StillOn is ready. Open "))
-                MessageBox.Show(progress.Text, "StillOn", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Prompt("StillOn is ready", progress.Text, "OK", false);
             }
           } catch (Exception error) { Log(error.ToString()); Failure(error.Message); }
           finally { timer.Dispose(); form.Close(); }
