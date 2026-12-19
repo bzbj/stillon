@@ -14,6 +14,8 @@ final class Review: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var child:Process?
     var input:Pipe?
     var start = Date()
+    let profile = NSTextField(labelWithString:"正在检查已有安装…")
+    var action = ""
     var ready = false
     var failed = false
     let address = "http://127.0.0.1:32789"
@@ -36,7 +38,7 @@ final class Review: NSObject, NSApplicationDelegate, NSWindowDelegate {
         place(stage,28,66,480,48)
         progress.isIndeterminate = true
         place(progress,28,117,480,14)
-        let hint = NSTextField(labelWithString:"当前用户运行   ·   数据独立   ·   不自动升级")
+        let hint = profile
         hint.textColor = .secondaryLabelColor
         place(hint,28,141,480,22)
         let heading = NSTextField(labelWithString:"常用目录访问检查（可选）")
@@ -98,7 +100,14 @@ final class Review: NSObject, NSApplicationDelegate, NSWindowDelegate {
             stage.stringValue = "服务已就绪，请复制下方地址到浏览器。"
         }
     }
+    func applicationShouldHandleReopen(_ sender:NSApplication, hasVisibleWindows flag:Bool) -> Bool {
+        window.makeKeyAndOrderFront(nil)
+        if ready { openBrowser() }
+        return true
+    }
     func show(_ line:String) {
+        if line.hasPrefix("PROFILE ") { profile.stringValue = String(line.dropFirst(8)); return }
+        if line.hasPrefix("ACTION ") { action = String(line.dropFirst(7)); return }
         if line == "READY" {
             ready = true
             launch.isEnabled = true
@@ -106,7 +115,9 @@ final class Review: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progress.stopAnimation(nil)
             progress.isHidden = true
             clock.stringValue = "本地服务已就绪"
-            stage.stringValue = "启动成功。可检查文件夹权限，或直接打开工作区。"
+            let result = ["upgrade":"已备份数据并升级测试版。","repair":"已备份数据并修复测试版记录。","open":"测试版已就绪。"]
+            stage.stringValue = (result[action] ?? "测试版安装成功。") + "可检查权限或打开工作区。"
+            if action == "open" { openBrowser() }
         } else if let i = names.firstIndex(where:{ line.hasPrefix($0+" ") }) {
             checks[i].isEnabled = true
             checks[i].title = titles[i] + (line.contains("可读取") ? " · 可读取" : " · 无法访问")

@@ -95,7 +95,27 @@ terminals first. Chats, appearance assets, provider/Connect data and service
 options including the environment file are retained. Source edits remain in the
 previous runtime; the confirmation explains they are not applied to package code.
 Runtime-local data, unknown/custom services and changed registrations still require
-review. No migration, installation or package update invokes Git or a build.
+review. Managed migration and package upgrades use prebuilt artifacts.
+
+A source service with a saved native registration but without a managed
+deployment needs a distinct first step. Only confirm a trusted checkout.
+The installer checks its service fingerprint, home, CLI layout, fixed port
+and version, then uses the existing managed setup rehearsal (requires Git,
+Bun, a matching tag and network access). A failed rehearsal or modified
+service blocks handover. Once adopted, it uses the managed migration above.
+If migration then stops, the old source may already be under managed control.
+
+On a fresh setup, the installer tests the actual loopback port and backs up
+one existing default profile under ManagedUpdates/profile-backups with a
+verified manifest. Ambiguous profiles and unsupported files block setup.
+Close manually launched servers and custom supervisors first. External
+workspace files are not part of this backup.
+
+An identical Windows setup in the default per-user location can hand off to
+the existing launcher. The launcher checks the runtime and service identity.
+A verified stopped service can be started again without replacing its registration.
+This never stops a port owner. Missing records, paused updates, changed service
+fingerprints and unknown listeners require review, not a forced reinstall.
 
 An independent native recovery task stages a new immutable controller with bundled
 Bun, journals the service/controller handover, backs up stopped data and switches.

@@ -24,3 +24,11 @@ Use the standard installers on clean machines for those checks.
 To remove, disable login in the Mac app, quit and remove the app or remove the
 Windows program directory and downloaded EXE. Keep ~/.stillon-install-review
 until all work in the test profile has been reviewed.
+
+Build 3 reads only production registration markers for a status label. It
+never takes over the production port. A populated review profile without a
+receipt is treated as an older review. Upgrades and receipt repairs take
+verified snapshots in ~/.stillon-install-review-state/backups before startup.
+The same build opens the browser after health checks. Keep both profile
+directories together; missing data with an existing receipt blocks startup.
+The Windows EXE can repair its own core files. No production data is copied.

@@ -110,7 +110,9 @@ async function buildWindowsInstaller() {
       path.join(app, "StillOn.exe")])
     signing.push("/DSignedRelease=1", `/Sstillon=pwsh -NoProfile -NonInteractive -File $q${script}$q $f`)
   }
-  await run([iscc, ...signing, `/DAppVersion=${pkg.version}`, `/DAppArch=${target.architecture}`, `/DUnsignedSuffix=${process.env.STILLON_REQUIRE_SIGNING === "1" ? "" : "-unsigned"}`, `/DPayloadDir=${app}`, `/DOutputDir=${release}`, path.join(repository, "packaging", "windows", "stillon.iss")])
+  const launcherHash = sha256(await readFile(path.join(app, "StillOn.exe")))
+  const bundleHash = sha256(await readFile(path.join(app, "payload", BUNDLE_FILE)))
+  await run([iscc, ...signing, `/DLauncherHash=${launcherHash}`, `/DBundleHash=${bundleHash}`, `/DAppVersion=${pkg.version}`, `/DAppArch=${target.architecture}`, `/DUnsignedSuffix=${process.env.STILLON_REQUIRE_SIGNING === "1" ? "" : "-unsigned"}`, `/DPayloadDir=${app}`, `/DOutputDir=${release}`, path.join(repository, "packaging", "windows", "stillon.iss")])
 }
 
 async function main() {

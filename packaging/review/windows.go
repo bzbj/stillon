@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"os/exec"
@@ -25,7 +26,8 @@ import (
 var payload []byte
 var ui = syscall.NewLazyDLL("user32.dll")
 var shell = syscall.NewLazyDLL("shell32.dll")
-var window, status, elapsed, openButton, retry uintptr
+var window, status, elapsed, openButton, retry, profile uintptr
+var action string
 var events = make(chan string, 128)
 var stop = make(chan struct{})
 var started = time.Now()
@@ -57,6 +59,28 @@ func control(class, title string, x, y, w, h, id uintptr) uintptr {
 	call("SendMessageW", c, 0x30, font, 1)
 	return c
 }
+func intact(dir string) bool {
+	z, e := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
+	if e != nil {
+		return false
+	}
+	for _, f := range z.File {
+		if f.Name != "runtime/bun.exe" && f.Name != "packaging/review/review.ts" && f.Name != "src/server/server.ts" && f.Name != "dist/client/index.html" {
+			continue
+		}
+		file, e := os.Open(filepath.Join(dir, f.Name))
+		if e != nil {
+			return false
+		}
+		hash := crc32.NewIEEE()
+		n, e := io.Copy(hash, file)
+		file.Close()
+		if e != nil || uint64(n) != f.UncompressedSize64 || hash.Sum32() != f.CRC32 {
+			return false
+		}
+	}
+	return true
+}
 func unpack() (string, error) {
 	base := os.Getenv("LOCALAPPDATA")
 	if !filepath.IsAbs(base) {
@@ -68,9 +92,18 @@ func unpack() (string, error) {
 	}
 	hash := sha256.Sum256(payload)
 	dest := filepath.Join(root, fmt.Sprintf("%x", hash[:10]))
-	if _, e := os.Stat(filepath.Join(dest, "runtime", "bun.exe")); e == nil {
-		return dest, nil
+	if _, e := os.Stat(dest); e == nil {
+		if intact(dest) {
+			return dest, nil
+		}
+		events <- "修复测试版运行文件，保留原目录…"
+		if e = os.Rename(dest, dest+fmt.Sprintf("-damaged-%d", time.Now().UnixNano())); e != nil {
+			return "", e
+		}
+	} else if !os.IsNotExist(e) {
+		return "", e
 	}
+
 	tmp, e := os.MkdirTemp(root, "install-")
 	if e != nil {
 		return "", e
@@ -214,9 +247,17 @@ func handler(h, m, w, l uintptr) uintptr {
 			select {
 			case s := <-events:
 				switch {
+				case strings.HasPrefix(s, "PROFILE "):
+					label(profile, s[8:])
+				case strings.HasPrefix(s, "ACTION "):
+					action = s[7:]
 				case s == "READY":
 					ready = true
-					label(status, "安装完成，本地服务已通过健康检查。")
+					message := map[string]string{"install": "安装完成。", "upgrade": "已备份数据并升级测试版。", "repair": "已备份并修复测试版记录。", "open": "当前版本已就绪。"}
+					label(status, message[action]+"本地服务已通过健康检查。")
+					if action == "open" {
+						call("PostMessageW", h, 0x111, 1, 0)
+					}
 					label(elapsed, "运行中")
 					call("EnableWindow", openButton, 1)
 				case strings.HasPrefix(s, "ERROR "):
@@ -262,7 +303,14 @@ func main() {
 		call("MessageBoxW", 0, str("请用普通用户权限打开测试版，无需管理员权限。"), str("StillOn"), 48)
 		return
 	}
-	if call("MessageBoxW", 0, str("安装到当前用户的 Programs\\StillOnReview 文件夹。\n不修改正式版，不注册后台任务。下次仍请双击此文件。"), str("StillOn · private review"), 0x41) != 1 {
+	if other := call("FindWindowW", str("StillOnReview"), 0); other != 0 {
+		call("ShowWindow", other, 9)
+		call("SetForegroundWindow", other)
+		call("PostMessageW", other, 0x111, 1, 0)
+		return
+	}
+	base := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "StillOnReview")
+	if _, e := os.Stat(base); os.IsNotExist(e) && call("MessageBoxW", 0, str("安装到当前用户的 Programs\\StillOnReview 文件夹。\n不修改正式版，不注册后台任务。下次仍请双击此文件。"), str("StillOn · private review"), 0x41) != 1 {
 		return
 	}
 	mod, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
@@ -280,7 +328,8 @@ func main() {
 	}
 	control("STATIC", "本机安装检查    /    当前用户", 24, 20, 310, 28, 0)
 	elapsed = control("STATIC", "", 360, 20, 116, 28, 0)
-	status = control("STATIC", "", 24, 60, 450, 64, 0)
+	status = control("STATIC", "", 24, 54, 450, 46, 0)
+	profile = control("STATIC", "正在检查已有安装…", 24, 103, 450, 26, 0)
 	edit := control("EDIT", address, 24, 132, 440, 26, 0)
 	call("SendMessageW", edit, 0xcf, 1, 0)
 	control("STATIC", "退出窗口会停止测试服务。", 24, 195, 217, 30, 0)

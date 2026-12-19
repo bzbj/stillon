@@ -35,7 +35,8 @@ int main(int argc, const char *argv[]) {
     NSString *marker = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/StillOn/ManagedUpdates/desktop.json"];
     NSString *root = [marker stringByDeletingLastPathComponent];
     BOOL installed = [[NSFileManager defaultManager] fileExistsAtPath:marker];
-    BOOL migration = !installed && [[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@"deployment.json"]];
+    BOOL migration = !installed && ([[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@"deployment.json"]] ||
+      [[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@"service-registration.json"]]);
     NSString *active = readJSON([root stringByAppendingPathComponent:@"control.json"])[@"runtime"];
     BOOL upgrade = installed && newerVersion(readJSON([runtime stringByAppendingPathComponent:@"package.json"])[@"version"], active ? readJSON([active stringByAppendingPathComponent:@"package.json"])[@"version"] : nil);
     if (uninstall || migration || upgrade || !installed) {
@@ -44,7 +45,7 @@ int main(int argc, const char *argv[]) {
       prompt.informativeText = uninstall
         ? @"Your chats, settings, themes and skins will be kept. You can then remove StillOn from Applications."
         : migration
-          ? @"Your chats, settings, themes and connection settings will be kept. Source code changes stay in the previous runtime and are not applied to the installer version. Finish active agent tasks and close embedded terminals first. Future updates download prebuilt programs."
+          ? @"A registered source service may need a Git download and a local build rehearsal. Continue only for your own trusted source checkout. Your chats, settings, themes and connection settings will be kept. Source code changes stay in the previous runtime and are not applied to the installer version. Finish active agent tasks and close embedded terminals first. Future updates download prebuilt programs."
           : upgrade
           ? @"Install the newer version from this app. Your data is backed up before switching; the previous version is restored if the update fails. Finish active agent tasks and close embedded terminals first."
           : @"StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. Codex or Claude Code must already be installed and signed in.";

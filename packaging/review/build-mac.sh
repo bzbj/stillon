@@ -4,7 +4,8 @@ out="$PWD/dist/review"
 app="$out/image/StillOn private review.app"
 mkdir -p "$app/Contents/"{Resources,MacOS}
 swiftc -target arm64-apple-macos13 packaging/review/Review.swift -o "$app/Contents/MacOS/Review"
-test -d "$app/Contents/Resources/payload" || cp -R "$out/mac" "$app/Contents/Resources/payload"
+# Never sign stale payload files from an earlier rehearsal.
+ditto "$out/mac" "$app/Contents/Resources/payload"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -13,7 +14,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>StillOn private review</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.8.7</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>CFBundleIconFile</key><string>Review.icns</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSDesktopFolderUsageDescription</key><string>检查桌面目录的读取权限，供你选择的工作区使用。</string>
