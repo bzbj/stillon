@@ -3,7 +3,7 @@ import process from "node:process"
 const terminalIntegrationTest = "src/server/terminal-manager.test.ts"
 
 async function findTestFiles() {
-  const files = new Set<string>()
+  const files = new Set<string>(["./scripts/verify-windows-codex-drives.test.ts"])
   for (const pattern of ["src/**/*.test.ts", "src/**/*.test.tsx"]) {
     for await (const file of new Bun.Glob(pattern).scan({ cwd: process.cwd() })) {
       if (file !== terminalIntegrationTest) files.add(`./${file}`)
