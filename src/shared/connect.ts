@@ -13,6 +13,7 @@ export interface ConnectHost {
   name: string
   online: boolean
   paused: boolean
+  clientVersion?: string | null
   lastSeen: number | null
   url: string
 }
