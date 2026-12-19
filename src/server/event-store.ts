@@ -8,6 +8,7 @@ import path from "node:path"
 import { createInterface } from "node:readline"
 import { getDataDir, LOG_PREFIX } from "../shared/branding"
 import { CHAT_HISTORY_RAW_ENTRY_SAFETY_LIMIT, INITIAL_CHAT_HISTORY_SERIALIZED_BYTE_LIMIT } from "../shared/transcript-history"
+import { TranscriptRetention } from "./transcript-retention"
 import type { AgentProvider, AsyncQuestionResponse, ChatHistoryPage, ChatHistorySnapshot, ChatToolDetails, ChatTurnPreferences, QueuedChatMessage, TranscriptEntry } from "../shared/types"
 import { STORE_VERSION } from "../shared/types"
 import {
@@ -195,6 +196,7 @@ export class EventStore {
   private statisticsWindow: string | null = null
   private statisticsListener: ((chatId: string) => void) | null = null
   private readonly statisticsLogPath: string
+  private readonly retention = new Map<string, TranscriptRetention>()
   private writeChain = Promise.resolve()
   private readonly snapshotPath: string
   private readonly snapshotBackupPath: string
@@ -619,6 +621,7 @@ export class EventStore {
         break
       }
       case "chat_deleted": {
+        this.retention.delete(event.chatId)
         const chat = this.state.chatsById.get(event.chatId)
         if (!chat) break
         chat.deletedAt = event.timestamp
@@ -835,6 +838,11 @@ export class EventStore {
   private append<TEvent extends StoreEvent>(filePath: string, event: TEvent) {
     const payload = `${JSON.stringify(event)}\n`
     this.writeChain = this.writeChain.then(async () => {
+      if (event.type === "turn_finished" || event.type === "turn_failed" || event.type === "turn_cancelled") {
+        const tail = this.retention.get(event.chatId)?.finish()
+        if (tail?.length) await this.writeTranscriptRows(event.chatId, tail)
+        this.retention.delete(event.chatId)
+      }
       await appendFile(filePath, payload, "utf8")
       this.applyEvent(event)
     })
@@ -858,10 +866,11 @@ export class EventStore {
     await pendingWrites
   }
 
-  private async captureTranscriptEnd(chatId: string) {
+  private async captureTranscriptEnd(chatId: string, live?: TranscriptEntry[]) {
     let snapshotEnd = 0
     const barrier = this.writeChain.then(async () => {
       snapshotEnd = await this.getTranscriptSize(chatId)
+      if (live) live.push(...(this.retention.get(chatId)?.live() ?? []))
     })
     this.writeChain = barrier
     await barrier
@@ -1414,17 +1423,24 @@ export class EventStore {
     void this.flushStatistics()
   }
 
+  private async writeTranscriptRows(chatId: string, rows: TranscriptEntry[]) {
+    if (!rows.length) return 0
+    const payload = rows.map(row => JSON.stringify(row) + "\n").join("")
+    await mkdir(this.transcriptsDir, { recursive: true })
+    await appendFile(this.transcriptPath(chatId), payload, "utf8")
+    return Buffer.byteLength(payload)
+  }
+
   async appendMessage(chatId: string, entry: TranscriptEntry, runId?: string) {
     this.requireChat(chatId)
-    const payload = `${JSON.stringify(entry)}\n`
-    const transcriptPath = this.transcriptPath(chatId)
     const queuedAt = performance.now()
     this.writeChain = this.writeChain.then(async () => {
       const startedAt = performance.now()
       const queueDelayMs = Number((startedAt - queuedAt).toFixed(1))
-      await mkdir(this.transcriptsDir, { recursive: true })
       const beforeAppendAt = performance.now()
-      await appendFile(transcriptPath, payload, "utf8")
+      const retention = this.retention.get(chatId) ?? new TranscriptRetention()
+      this.retention.set(chatId, retention)
+      const payloadBytes = await this.writeTranscriptRows(chatId, retention.accept(entry))
       const afterAppendAt = performance.now()
       this.applyMessageMetadata(chatId, entry)
       this.onTranscriptAppend?.(this.requireChat(chatId).projectId, chatId, entry, runId)
@@ -1436,7 +1452,7 @@ export class EventStore {
         chatId,
         entryId: entry._id,
         kind: entry.kind,
-        payloadBytes: payload.length,
+        payloadBytes,
         queueDelayMs,
         appendMs: Number((afterAppendAt - beforeAppendAt).toFixed(1)),
         totalMs: Number((afterAppendAt - queuedAt).toFixed(1)),
@@ -1753,7 +1769,8 @@ export class EventStore {
       return page
     }
 
-    const snapshotEnd = await this.captureTranscriptEnd(chatId)
+    const live: TranscriptEntry[] = []
+    const snapshotEnd = await this.captureTranscriptEnd(chatId, live)
     const startedAt = performance.now()
     const page = await this.transcriptPager.readRecent(
       this.transcriptPath(chatId),
@@ -1776,7 +1793,7 @@ export class EventStore {
       elapsedMs: Number((performance.now() - startedAt).toFixed(1)),
     })
     return {
-      messages: page.messages,
+      messages: [...page.messages, ...cloneTranscriptEntries(live)],
       hasOlder: page.hasOlder,
       olderCursor: page.olderCursor,
       revision: page.revision,

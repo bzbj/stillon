@@ -591,3 +591,12 @@ Please check the latest error first.`,
     expect(stableState.result[0]).toBe(previousRows[0])
   })
 })
+
+test("summary-only tools display failures without offering unavailable details", () => {
+  const html = renderTranscript([{ id: "one", timestamp: new Date().toISOString(), kind: "tool_summary",
+    toolId: "call", toolKind: "bash", toolName: "Bash", summaryOnly: true, isError: true }])
+  expect(html).toContain("1 command")
+  expect(html).toContain("1 failed")
+  expect(html).not.toContain("Loading tool details")
+  expect(html).not.toContain("<button")
+})

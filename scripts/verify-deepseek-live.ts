@@ -42,8 +42,8 @@ try {
   const result = [...entries].reverse().find(entry => entry.kind === "result")
   if (result?.kind === "result" && result.isError) throw new Error(result.result)
   assert(entries.some(entry => entry.kind === "assistant_text" && entry.text.includes(challenge)), "model must read the unseen challenge")
-  assert(entries.some(entry => entry.kind === "tool_call"), "tool call must be visible")
-  assert(entries.some(entry => entry.kind === "tool_result"), "tool result must be visible")
+  assert(entries.some(entry => entry.kind === "tool_summary" && entry.summaryOnly), "tool summary must be visible")
+  assert(!entries.some(entry => entry.kind === "tool_result"), "ordinary output must not persist")
   const token = store.requireChat(chat.id).sessionToken
   assert(token)
   console.log("PASS local coordinator: API inference, file read, transcript, durable token")
@@ -58,11 +58,11 @@ try {
   entries = (await messages()).slice(before)
   assert(entries.some(entry => entry.kind === "assistant_text" && entry.text.includes(challenge)), "resume must recall the challenge")
   assert.equal(store.requireChat(chat.id).sessionToken, token)
-  assert(!entries.some(entry => entry.kind === "tool_call"))
+  assert(!entries.some(entry => entry.kind === "tool_call" || entry.kind === "tool_summary"))
   console.log("PASS coordinator restart: persistent chat, resume, no tool re-read")
   await send("Use pwsh to run Start-Sleep -Seconds 45; then reply done. Do not read or change any files.")
   const deadline = Date.now() + 60_000
-  while (!(await messages()).some(entry => entry.kind === "tool_call" && entry.tool.toolName === "Bash" && JSON.stringify(entry.tool.input).includes("Start-Sleep"))) {
+  while (!(await store.getRecentMessagesPage(chat.id, 20)).messages.some(entry => entry.kind === "tool_summary" && entry.toolKind === "bash" && entry.pending)) {
     if (Date.now() > deadline || !agent.getActiveStatuses().has(chat.id)) throw new Error("Stop exercise did not reach the sleep tool")
     await Bun.sleep(100)
   }

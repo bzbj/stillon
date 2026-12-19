@@ -1178,3 +1178,65 @@ test("workspace introductions survive replay and compaction without overwriting 
   expect(cleared.getProject(id)?.description).toBeUndefined()
   expect(cleared.getProject(id)?.sidebarTitle).toBe("Research")
 })
+
+test("live tools and context snapshots become compact history without raw payloads", async () => {
+  const dir = await createTempDataDir()
+  const store = new EventStore(dir)
+  await store.initialize()
+  const project = await store.openProject("/tmp/project")
+  const { id } = await store.createChat(project.id)
+  await store.appendMessage(id, entry("user_prompt", 1, { content: "Make a report" }))
+  const call = toolCall(2, "a")
+  if (call.kind !== "tool_call") throw new Error("Expected tool")
+  call.tool.rawInput = { command: "private-command" }
+  await store.appendMessage(id, call)
+  await store.appendMessage(id, toolCall(3, "b"))
+  for (let i = 1; i <= 30; i++) {
+    await store.appendMessage(id, { kind: "context_window_updated", _id: "usage-" + i, createdAt: i + 3,
+      usage: { usedTokens: i, compactsAutomatically: true } })
+  }
+  const live = (await store.getRecentMessagesPage(id, 40)).messages
+  expect(live.filter(row => row.kind === "tool_summary" && row.pending)).toHaveLength(2)
+  expect(live.at(-1)).toMatchObject({ usage: { usedTokens: 30 } })
+  expect(JSON.stringify(live)).not.toContain("private-command")
+  await store.appendMessage(id, { _id: "failed", createdAt: 34, kind: "tool_result",
+    toolId: "b", content: "private-output", isError: true })
+  await store.appendMessage(id, toolResult(35, "a", "private-output".repeat(50000)))
+  await store.appendMessage(id, { ...entry("assistant_text", 36, { text: "report.pdf" }), debugRaw: "private-envelope" })
+  await store.appendMessage(id, { kind: "result", _id: "done", result: "Completed", createdAt: 37, durationMs: 10, subtype: "success", isError: false })
+  await store.recordTurnFinished(id)
+  const raw = await readFile(join(dir, "transcripts", id + ".jsonl"), "utf8")
+  expect(raw).not.toContain("private-")
+  expect(raw.length).toBeLessThan(2000)
+  const reopened = new EventStore(dir)
+  await reopened.initialize()
+  const rows = await reopened.readAllMessages(id)
+  expect(rows.map(row => row.kind)).toEqual(["user_prompt", "tool_summary", "tool_summary",
+    "assistant_text", "context_window_updated", "result"])
+  expect(rows[1]).toMatchObject({ toolId: "b", isError: true, summaryOnly: true })
+  expect(rows[2]).toMatchObject({ toolId: "a", summaryOnly: true })
+  expect(rows[3]).toMatchObject({ text: "report.pdf" })
+  expect(rows[4]).toMatchObject({ usage: { usedTokens: 30 } })
+})
+
+test("decisions survive cancellation and an unfinished tool never appears successful", async () => {
+  const dir = await createTempDataDir()
+  const store = new EventStore(dir)
+  await store.initialize()
+  const { id } = await store.createChat((await store.openProject("/tmp/project")).id)
+  await store.appendMessage(id, { kind: "tool_call", createdAt: 1, _id: "q", tool: {
+    kind: "tool", toolKind: "exit_plan_mode", toolName: "ExitPlanMode", toolId: "plan", input: { plan: "Write report" }
+  } })
+  await store.appendMessage(id, toolCall(2, "ordinary"))
+  await store.appendMessage(id, toolResult(3, "plan", { approved: true }))
+  await store.appendMessage(id, { kind: "context_window_updated", _id: "snapshot", createdAt: 4,
+    usage: { usedTokens: 5, compactsAutomatically: true } })
+  await store.recordTurnCancelled(id)
+  const reopened = new EventStore(dir)
+  await reopened.initialize()
+  const rows = await reopened.readAllMessages(id)
+  expect(rows[0]).toMatchObject({ tool: { input: { plan: "Write report" } } })
+  expect(rows[1]).toMatchObject({ content: { approved: true } })
+  expect(rows[2]).toMatchObject({ incomplete: true })
+  expect(rows[3]).toMatchObject({ usage: { usedTokens: 5 } })
+})

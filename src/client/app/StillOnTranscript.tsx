@@ -260,6 +260,9 @@ function sameMessage(left: HydratedTranscriptMessage, right: HydratedTranscriptM
         && JSON.stringify(left.rawResult) === JSON.stringify(right.rawResult)
     case "tool_summary":
       return right.kind === "tool_summary"
+        && left.summaryOnly === right.summaryOnly
+        && left.pending === right.pending
+        && left.incomplete === right.incomplete
         && left.toolId === right.toolId
         && left.toolKind === right.toolKind
         && left.toolName === right.toolName
