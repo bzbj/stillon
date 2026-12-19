@@ -139,7 +139,7 @@ export async function runtimeExecutable(runtime: string, fallback: string) {
 }
 
 /** Copy a previously verified vendor manifest; verify every copied byte before use. */
-export async function copyBundle(source: string, destination: string, verified: RuntimeBundle, report?: (message: string) => void) {
+export async function copyBundle(source: string, destination: string, verified: RuntimeBundle, report?: (message: string) => void, step?: (name: string) => void) {
   validateBundle(verified)
   if (await exists(destination)) throw new Error("Refusing to overwrite an installed runtime")
   await mkdir(destination, { recursive: true, mode: 0o700 })
@@ -170,6 +170,7 @@ export async function copyBundle(source: string, destination: string, verified: 
     }
   }))
   await writeFile(path.join(destination, BUNDLE_FILE), JSON.stringify(verified, null, 2) + "\n", { flag: "wx", mode: 0o644 })
+  step?.("files")
   report?.("Checking the copied files against the installer manifest...")
   await verifyBundle(destination, { platform: verified.platform, architecture: verified.architecture, tag: verified.version })
 }

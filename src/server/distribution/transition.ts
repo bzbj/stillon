@@ -102,7 +102,7 @@ async function captureKnownServices(deployment: UpdateDeployment) {
 }
 
 /** Stage immutable bytes; no Git, install, build, data access or service replacement. */
-export async function requestDesktopTransition(source: string, root: string, report?: (message: string) => void, verified?: RuntimeBundle) {
+export async function requestDesktopTransition(source: string, root: string, report?: (message: string) => void, verified?: RuntimeBundle, step?: (name: string) => void) {
   root = await realpath(root)
   const file = path.join(root, TRANSITION_FILE)
   if (await exists(file)) {
@@ -133,7 +133,9 @@ export async function requestDesktopTransition(source: string, root: string, rep
   const snapshots = await captureKnownServices(oldDeployment)
   const id = randomUUID()
   const newRuntime = path.join(root, "releases", "desktop-" + bundle.buildId + "-" + id)
-  await copyBundle(source, newRuntime, bundle, report)
+  step?.("copy")
+  await copyBundle(source, newRuntime, bundle, report, step)
+  step?.("prepare")
   report?.("Checking the bundled Connect component...")
   await prepareRuntimeTransport(newRuntime, { homeDirectory: oldDeployment.launch.homeDirectory,
     localAppDataDirectory: oldDeployment.launch.localAppDataDirectory, installerSource: source, legacyRuntime: oldRuntime, report })

@@ -19,7 +19,7 @@ import { captureServiceRegistration, hashServiceFile, verifyServiceRegistration,
 import type { SetupState } from "../updater/setup"
 import { requestDesktopTransition } from "./transition"
 import { BUNDLE_FILE, bunRelativePath, copyBundle, validateBundle, verifyBundle, type RuntimeBundle } from "./bundle"
-import { DESKTOP_WAIT_MS, desktopProgress, openDesktopBrowser as openBrowser, waitForDesktopTransition } from "./desktop-progress"
+import { DESKTOP_WAIT_MS, desktopStep, desktopProgress, openDesktopBrowser as openBrowser, waitForDesktopTransition } from "./desktop-progress"
 import { prepareRuntimeTransport } from "../connect/transport"
 
 export interface DesktopInstallation { schema: 1; runtime: string; phase: "staged" | "installed" }
@@ -78,12 +78,15 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   const marker = path.join(root, "desktop.json")
   async function transition(verified?: RuntimeBundle) {
     desktopProgress("Preparing the StillOn update… This may take several minutes.")
-    await requestDesktopTransition(source, root, desktopProgress, verified)
-    await waitForDesktopTransition(root)
+    desktopStep(verified ? "plan upgrade" : "plan resume")
+    await requestDesktopTransition(source, root, desktopProgress, verified, desktopStep)
+    await waitForDesktopTransition(root, { step: desktopStep })
     if (options.open !== false) await openBrowser((await json<UpdateDeployment>(path.join(root, "deployment.json"))).port)
   }
   if (await desktopTransitionPending(root)) return transition()
   const kind = await installKind(root)
+  if (kind === "fresh") desktopStep("plan install")
+  if (kind === "staged") desktopStep("plan staged")
   if (kind === "incomplete") throw new Error("Incomplete StillOn installation. Restore the missing installation records before retrying. No files were replaced.")
   if (kind === "registered-source") {
     if (!options.migrate) throw new Error("A registered source installation was found. Reopen the installer and confirm migration.")
@@ -167,14 +170,20 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     }
     const port = options.port ?? 3210
     await requireFreePort(port)
-    if (await preserveUnregisteredProfile(home, root, desktopProgress)) await requireFreePort(port)
+    if (await preserveUnregisteredProfile(home, root, message => {
+      desktopStep("plan restore")
+      desktopStep("profile")
+      desktopProgress(message)
+    })) await requireFreePort(port)
     const runtime = path.join(root, "releases", `desktop-${sourceBundle.buildId}-${randomUUID()}`)
     desktopProgress("Preparing the StillOn runtime…")
-    await copyBundle(source, runtime, sourceBundle, desktopProgress)
+    desktopStep("copy")
+    await copyBundle(source, runtime, sourceBundle, desktopProgress, desktopStep)
     install = { schema: 1, runtime, phase: "staged" }
     await atomicJson(marker, install)
   }
   const port = options.port ?? 3210
+  desktopStep("prepare")
   desktopProgress("Checking the optional Connect component…")
   let componentWarning = ""
   await prepareRuntimeTransport(install.runtime, { homeDirectory: home, installerSource: source, report(message) {
@@ -186,6 +195,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     const check = await runServiceCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "exit 0"]).catch(() => null)
     if (!check || check.code !== 0) throw new Error("Windows PowerShell could not start. Ask your administrator to check application restrictions, then retry setup.")
   }
+  desktopStep("starting")
   desktopProgress(reuseRunningService ? "Resuming setup with the registered service…" : "Starting the StillOn background service…")
   if (!reuseRunningService) await requireFreePort(port)
   if (!reuseRunningService) await manageService("install", {
@@ -193,6 +203,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     executable: path.join(install.runtime, bunRelativePath(target.platform)),
     entrypoint: path.join(install.runtime, "bin", "stillon"), homeDirectory: home,
     port, host: "127.0.0.1", pathEnvironment: desktopPath(home), recordInstallation: true })
+  desktopStep("verifying")
   desktopProgress("Waiting for the local service to respond…")
   // The first native PowerShell launch on Windows ARM can still be warming up
   // before a watchdog log exists. Keep a bounded first-start wait, without

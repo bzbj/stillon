@@ -46,6 +46,7 @@ test("upgrade failures are immediate, and a pending timeout explains that the wo
 test("show only the current upgrade's backup and verification stages", async () => {
   const { mkdtemp, writeFile, rm } = await import("node:fs/promises")
   const root = await mkdtemp((await import("node:path")).join((await import("node:os")).tmpdir(), "desktop-steps-"))
+  const milestones: string[] = []
   const messages: string[] = []
   let index = 0
   try {
@@ -55,8 +56,9 @@ test("show only the current upgrade's backup and verification stages", async () 
         await writeFile(root + "/state.json", JSON.stringify({ id: index ? "current" : "old", phase }))
         return { id: "current", phase: phase ? "switching" : "succeeded" }
       },
-      progress: message => messages.push(message), sleep: async () => { index++ },
+      step: step => milestones.push(step), progress: message => messages.push(message), sleep: async () => { index++ },
     })
+    expect(milestones).toEqual(["backing-up","verifying"])
     expect(messages).toHaveLength(4)
     expect(messages[1]).toContain("Backing up")
     expect(messages[2]).toContain("responds")

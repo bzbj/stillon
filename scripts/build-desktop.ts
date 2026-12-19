@@ -100,7 +100,10 @@ async function buildWindowsInstaller() {
   await cp(runtime, path.join(app, "payload"), { recursive: true })
   await cp(path.join(output, "connect-seed"), path.join(app, "connect-seed"), { recursive: true })
   const compiler = path.join(process.env.WINDIR ?? "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
-  await run([compiler, "/nologo", "/codepage:65001", "/target:winexe", "/platform:anycpu", `/win32icon:${path.join(repository, "packaging", "windows", "StillOn.ico")}`, "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", "/reference:System.Web.Extensions.dll", `/out:${path.join(app, "StillOn.exe")}`, path.join(repository, "packaging", "windows", "Launcher.cs")])
+  const config = path.join(app, "StillOn.exe.config")
+  await copyFile(path.join(repository, "packaging/windows/StillOn.exe.config"), config)
+  const configHash = sha256(await readFile(config))
+  await run([compiler, "/nologo", "/win32manifest:packaging/windows/Launcher.manifest", "/codepage:65001", "/target:winexe", "/platform:anycpu", `/win32icon:${path.join(repository, "packaging", "windows", "StillOn.ico")}`, "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", "/reference:System.Web.Extensions.dll", `/out:${path.join(app, "StillOn.exe")}`, path.join(repository, "packaging", "windows", "Launcher.cs")])
   const iscc = process.env.ISCC_PATH ?? "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"
   const signing: string[] = []
   if (process.env.STILLON_REQUIRE_SIGNING === "1") {
@@ -119,7 +122,7 @@ async function buildWindowsInstaller() {
   const launcherBytes = (await Bun.file(path.join(app, "StillOn.exe")).stat()).size
     + (await Bun.file(path.join(app, "connect-seed", "frpc.exe")).stat()).size * 2
   const setupMB = Math.ceil((bytes + reserve + launcherBytes) / 1048576)
-  await run([iscc, ...signing, `/DRuntimeSpace=${reserve}`, `/DSetupMB=${setupMB}`, `/DLauncherHash=${launcherHash}`, `/DBundleHash=${bundleHash}`, `/DAppVersion=${pkg.version}`, `/DAppArch=${target.architecture}`, `/DUnsignedSuffix=${process.env.STILLON_REQUIRE_SIGNING === "1" ? "" : "-unsigned"}`, `/DPayloadDir=${app}`, `/DOutputDir=${release}`, path.join(repository, "packaging", "windows", "stillon.iss")])
+  await run([iscc, ...signing, `/DConfigHash=${configHash}`, `/DRuntimeSpace=${reserve}`, `/DSetupMB=${setupMB}`, `/DLauncherHash=${launcherHash}`, `/DBundleHash=${bundleHash}`, `/DAppVersion=${pkg.version}`, `/DAppArch=${target.architecture}`, `/DUnsignedSuffix=${process.env.STILLON_REQUIRE_SIGNING === "1" ? "" : "-unsigned"}`, `/DPayloadDir=${app}`, `/DOutputDir=${release}`, path.join(repository, "packaging", "windows", "stillon.iss")])
 }
 
 async function main() {
