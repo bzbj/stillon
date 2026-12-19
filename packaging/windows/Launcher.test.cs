@@ -29,7 +29,11 @@ static partial class Launcher {
     list.Advance("rolling-back");
     list.Complete();
     if (list.AccessibleName != "Restoring the previous version") throw new Exception("Rollback was hidden");
-    list.Advance("rolled-back");
+    using (var input = new StreamReader(new MemoryStream(Encoding.UTF8.GetBytes("STILLON_DESKTOP_STEP: rolled-back\n")), Encoding.UTF8)) {
+      await ReadOutput(input, progress, list);
+    }
+    if (list.AccessibleName != "Previous version restored" || !progress.Text.Contains("was restored"))
+      throw new Exception("Stale rollback status");
     Capture(form,"rollback");
   }
 }

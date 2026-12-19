@@ -107,6 +107,14 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/verify-windows-setup-ui.ps1
+      - name: Preserve synthetic screenshots before rebuilding dist
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: setup-dialogs-${{ matrix.architecture }}
+          path: dist/desktop/reports/*.png
+          if-no-files-found: error
+          retention-days: 1
       - run: bun install --frozen-lockfile
       - name: Verify native build architecture
         run: bun -e "if(process.arch !== process.env.EXPECTED_ARCH) throw new Error('Wrong Bun architecture')"

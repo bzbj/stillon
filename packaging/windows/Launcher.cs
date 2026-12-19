@@ -254,7 +254,10 @@ static partial class Launcher {
       if (output.Length < 64 * 1024) output.AppendLine(line.Substring(0, Math.Min(line.Length, 64 * 1024 - output.Length)));
       const string milestone = "STILLON_DESKTOP_STEP: ";
       if (list != null && line.StartsWith(milestone, StringComparison.Ordinal)) {
-        list.Advance(line.Substring(milestone.Length));
+        string step = line.Substring(milestone.Length);
+        list.Advance(step);
+        if (step == "rolled-back" && progress != null)
+          progress.Text = "Upgrade stopped. The previous version was restored.";
         continue;
       }
       const string prefix = "STILLON_DESKTOP_PROGRESS: ";
