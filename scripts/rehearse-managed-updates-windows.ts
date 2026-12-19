@@ -1,4 +1,5 @@
 /** Explicit, local OS lifecycle rehearsal. Registers only two uniquely named temporary tasks. */
+import { checkTaskAccess } from "../src/server/updater/windows-task-access"
 import { randomUUID } from "node:crypto"
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import os from "node:os"
@@ -28,6 +29,22 @@ function scopedRunner(scope: Scope): ServiceCommandRunner {
       const mapped = args[index + 1] === "StillOn" ? scope.app : args[index + 1] === "StillOn Updater" ? scope.updater : args[index + 1]
       if (index < 0 || ![scope.app, scope.updater].includes(mapped)) throw new Error("Refusing a task outside the rehearsal scope")
       args = args.map((value, i) => i === index + 1 ? mapped : value)
+    } else if (command.toLowerCase() === "powershell.exe") {
+      // Only accept the exact read-only production probe. Redirect it to
+      // the same isolated application task as the schtasks calls above.
+      let scoped: string[] | undefined
+      await checkTaskAccess(async (probe, expected) => {
+        if (command !== probe || JSON.stringify(args) !== JSON.stringify(expected))
+          throw new Error("Unexpected PowerShell command")
+        const script = Buffer.from(expected[expected.length - 1], "base64").toString("utf16le")
+        const target = "GetTask('StillOn')"
+        if (script.split(target).length !== 2) throw new Error("Missing isolated task lookup")
+        const mapped = script.replace(target, "GetTask('" + scope.app + "')")
+        scoped = [...expected.slice(0, -1), Buffer.from(mapped, "utf16le").toString("base64")]
+        return { code: 0, stdout: "allowed", stderr: "", signal: null }
+      })
+      if (!scoped) throw new Error("Unrecognized permission probe")
+      args = scoped
     } else if (command.toLowerCase() !== "whoami.exe") throw new Error("Unexpected native service command")
     return runServiceCommand(command, args, options)
   }
@@ -122,7 +139,12 @@ async function rehearse() {
     await atomicJson(path.join(root, "setup.json"), queued)
     await installUpdateWorker(deployment, run)
     await wakeUpdateWorker(deployment, run)
-    await waitUntil(() => exists(path.join(root, "setup-ready.json")), 120_000)
+    await waitUntil(async () => {
+      const state = await json<SetupState>(path.join(root, "setup.json"))
+      if (["failed", "restored", "recovery-required"].includes(state.phase))
+        throw new Error(state.error ?? "Fixture setup failed before interruption")
+      return exists(path.join(root, "setup-ready.json"))
+    }, 120_000)
     await atomicJson(path.join(root, "setup-killed.json"), { killed: true })
     assertCommandSucceeded("Stop isolated setup worker", await run("schtasks.exe", ["/End", "/TN", scope.updater]))
     await stopWorkerProcesses()
