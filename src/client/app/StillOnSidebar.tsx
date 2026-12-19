@@ -713,35 +713,22 @@ function StillOnSidebarImpl({
             onClick={() => { navigate("/settings/about"); onClose() }}>
             StillOn {availableTag} available →
           </button>}
-          {!guest && <button type="button" aria-current={location.pathname === "/settings/usage" ? "page" : undefined}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-muted aria-[current=page]:bg-muted"
-            onClick={() => { navigate("/settings/usage"); onClose() }}>
-            <Gauge className="h-4 w-4 text-muted-foreground" /> Usage
-          </button>}
-          <button
-            type="button"
-            onClick={() => {
-              navigate(guest ? "/settings/remote" : "/settings")
-              onClose()
-            }}
-            className={cn(
-              "w-full rounded-xl rounded-t-md border px-3 py-2 text-left transition-colors",
-              isSettingsActive && location.pathname !== "/settings/usage"
-                ? "bg-muted border-border"
-                : "border-border/0 hover:bg-muted hover:border-border active:bg-muted/80"
-            )}
-          >
-            <div className="flex items- justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Settings className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm">Settings</span>
-              </div>
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground" title={connectionPresentation.description}>
-                <span className="font-logo font-semibold tracking-[0.01em]">{connectionPresentation.label}</span>
-                <span role="img" aria-label={connectionPresentation.description} className={cn("h-2 w-2 rounded-full", connectionPresentation.dotClassName)} />
-              </div>
+          <div className="flex items-center justify-between gap-1 [container-type:inline-size]">
+            <button type="button" aria-current={isSettingsActive && location.pathname !== "/settings/usage" ? "page" : undefined}
+              className="flex items-center gap-2 rounded-xl px-2 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
+              onClick={() => { navigate(guest ? "/settings/remote" : "/settings"); onClose() }}>
+              <Settings className="h-4 w-4 text-muted-foreground" /> Settings
+            </button>
+            {!guest && <button type="button" aria-current={location.pathname === "/settings/usage" ? "page" : undefined}
+              className="flex items-center gap-2 rounded-xl px-2 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
+              onClick={() => { navigate("/settings/usage"); onClose() }}>
+              <Gauge className="h-4 w-4 text-muted-foreground" /> Usage
+            </button>}
+            <div className="flex shrink-0 items-center gap-2 pr-2 text-xs text-muted-foreground" title={connectionPresentation.description}>
+              <span className={cn("font-logo font-semibold tracking-[0.01em]", !guest && "[@container(max-width:265px)]:sr-only")}>{connectionPresentation.label}</span>
+              <span role="img" aria-label={connectionPresentation.description} className={cn("h-2 w-2 rounded-full", connectionPresentation.dotClassName)} />
             </div>
-          </button>
+          </div>
         </div>
         {(guest || isConnectBrowser()) && <div className="border-t border-border p-3"><a href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"} className="text-sm text-muted-foreground hover:text-foreground">Switch computer →</a></div>}
 

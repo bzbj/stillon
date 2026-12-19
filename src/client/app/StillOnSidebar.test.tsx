@@ -209,6 +209,13 @@ describe("sidebar loading layout", () => {
   }
 })
 
+test("Settings and Usage have separate buttons and exclude connection status", () => {
+  const html = renderSidebar({ connectionStatus: "connected", ready: true, snapshotStatus: "authoritative" })
+  const buttons = html.match(/<button\b[^>]*>.*?<\/button>/gs) ?? []
+  expect(buttons.filter(button => button.includes("Settings") || button.includes("Usage"))).toHaveLength(2)
+  expect(buttons.some(button => button.includes("Still On"))).toBe(false)
+})
+
 test("shared workspace visitors keep Settings and the existing portal link", () => {
   const initial = useWorkspaceSharingStore.getInitialState()
   const previous = initial.view
@@ -216,6 +223,7 @@ test("shared workspace visitors keep Settings and the existing portal link", () 
   try {
     const html = renderSidebar({ connectionStatus: "connected", ready: true, snapshotStatus: "authoritative" })
     expect(html).toContain("Settings")
+    expect(html).not.toContain("Usage")
     expect(html).toContain("Switch computer")
     expect(html).toContain("https://connect.example.com/computers")
   } finally { initial.view = previous }
