@@ -1,3 +1,4 @@
+import { profileHome } from "../windows-storage"
 import { refreshCliEnvironment } from "../cli-environment"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -82,6 +83,9 @@ export async function controllerMain(args = process.argv.slice(2)) {
   const target = updateTarget()
   if (deployment.platform !== target.platform || deployment.architecture !== target.architecture) {
     throw new Error("Use the same platform and Bun architecture as this managed installation.")
+  }
+  if (target.platform === "win32" && deployment.dataRoot !== path.join(profileHome(deployment.launch.homeDirectory), ".stillon")) {
+    throw new Error("StillOn data location changed. Restore the original drive before restarting.")
   }
   if (mode === "worker") return worker(deployment)
   if (mode === "setup-worker") return finishInstallation(deployment)

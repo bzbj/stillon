@@ -1,3 +1,4 @@
+import { profileHome } from "../windows-storage"
 import { checkTaskRetry, originalProfile, checkSourceRegistration, ensureDesktopReady, installKind, preserveUnregisteredProfile, requireFreePort } from "./desktop-state"
 import { installAgentHelper, agentDirectory } from "../service/macos-agent"
 import { cliFallbackPath, mergeSearchPaths } from "../cli-environment"
@@ -102,7 +103,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     const registration = await json<ServiceRegistration>(path.join(root, "service-registration.json"))
     await verifyServiceRegistration(registration)
     const old = registration.launch.workingDirectory
-    if (await originalProfile(home) !== ".stillon") throw new Error("Source data folder missing. Check the original profile before migrating.")
+    if (await originalProfile(profileHome(home)) !== ".stillon") throw new Error("Source data folder missing. Check the original profile before migrating.")
     const pkg = await json<{name:string;version:string}>(path.join(old, "package.json"))
     if (pkg.name !== "@bzbj/stillon" || await exists(path.join(old,BUNDLE_FILE))) throw new Error("Unrecognized source tree. The original installation was preserved.")
     const incoming = await verifyBundle(source, target)
@@ -129,7 +130,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     const upgrade = newerRelease(incoming.version, active.version)
     if (upgrade && !options.update) throw new Error("Open this installer and confirm the upgrade to install the newer version.")
     if (deployment.platform !== target.platform || deployment.launch.homeDirectory !== home ||
-        deployment.dataRoot !== path.join(home, ".stillon")) throw new Error("This service belongs to a different installation.")
+        deployment.dataRoot !== path.join(profileHome(home), ".stillon")) throw new Error("This service belongs to a different installation.")
     if (target.platform === "win32" && setup?.phase === "failed" && setup.taskAccessBlocked) {
       // Resume the original handover without reinstalling the registered task.
       desktopProgress("Checking the original StillOn background service…")
@@ -195,7 +196,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     }
     const port = options.port ?? 3210
     await requireFreePort(port)
-    if (await preserveUnregisteredProfile(home, root, message => {
+    if (await preserveUnregisteredProfile(profileHome(home), root, message => {
       desktopStep("plan restore")
       desktopStep("profile")
       desktopProgress(message)

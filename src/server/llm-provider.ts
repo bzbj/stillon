@@ -1,3 +1,4 @@
+import { profileHome } from "./windows-storage"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import path from "node:path"
@@ -51,7 +52,7 @@ export function resolveLlmProviderDefaultModel(provider: LlmProviderKind) {
 
 export function normalizeLlmProviderSnapshot(
   value: unknown,
-  filePath = getLlmProviderFilePath(homedir())
+  filePath = getLlmProviderFilePath(profileHome())
 ): LlmProviderSnapshot {
   const source = value && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -116,7 +117,7 @@ function createDefaultSnapshot(filePath: string, warning: string | null = null):
   }
 }
 
-export async function readLlmProviderSnapshot(filePath = getLlmProviderFilePath(homedir())) {
+export async function readLlmProviderSnapshot(filePath = getLlmProviderFilePath(profileHome())) {
   try {
     const text = await readFile(filePath, "utf8")
     if (!text.trim()) {
@@ -136,7 +137,7 @@ export async function readLlmProviderSnapshot(filePath = getLlmProviderFilePath(
 
 export async function writeLlmProviderSnapshot(
   value: Pick<LlmProviderFile, "provider" | "apiKey" | "model"> & { baseUrl: string },
-  filePath = getLlmProviderFilePath(homedir())
+  filePath = getLlmProviderFilePath(profileHome())
 ) {
   const snapshot = normalizeLlmProviderSnapshot(value, filePath)
   const payload: LlmProviderFile = {

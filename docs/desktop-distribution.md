@@ -421,3 +421,20 @@ in a separate executable without triggering real upgrades.
 Windows setup attempts a same-volume directory rename to an unused release directory before startup. The launcher resolves a generated GUID under the release root, preferring the original payload if the handoff could not complete. Other locations use the verified copy path. Uninstall runs from outside the managed tree to allow retirement of the stopped runtime.
 
 Only a verified Preview 5 desktop build with matching application data writers, dependency lock and service defaults can take the in-place profile path to Preview 6. The transaction records this policy before the new server starts. Failure switches the service and deployment metadata back without replacing compatible user data. A new pair requires a fresh compatibility review. Source migrations, other releases and ordinary managed update requests retain full snapshot recovery.
+
+### Windows storage choice (Preview 7)
+
+On a fresh install the welcome screen offers the standard per-user location
+and other local fixed drives. Choose a writable NTFS drive with space for the
+displayed setup estimate, future chats, updates and backups. Windows still
+needs temporary space on the system drive. Standard installs keep the existing
+Windows paths. An alternate drive gets a private, generated StillOn folder.
+Its App, .stillon and ManagedUpdates directories are siblings. The per-user
+.stillon-location record and the profile survive uninstall. Reinstall with the
+same account and drive to reuse them. If a drive is offline, reconnect it using
+its original letter. Do not delete the record or manually move these folders.
+
+Existing profiles stay where they are. There is no automatic cross-drive
+migration. Workspace files, attachments and external provider histories keep
+their own locations. Windows task records and diagnostic logs can remain on
+the system drive. No changes to the Windows account home are required.

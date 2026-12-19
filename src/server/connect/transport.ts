@@ -1,3 +1,4 @@
+import { windowsStorageRoot } from "../windows-storage"
 import { connectorLaunchError } from "./launch-error"
 import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -21,7 +22,7 @@ const execute = promisify(execFile)
 const active = new Map<string, { work: Promise<PreparedTransport>; repair: boolean }>()
 
 export function transportRoot(platform = process.platform, home = os.homedir(), localAppData = process.env.LOCALAPPDATA) {
-  if (platform === "win32") return path.win32.join(localAppData || path.win32.join(home, "AppData", "Local"), "StillOn", "Transport", "frp")
+  if (platform === "win32") return path.win32.join(windowsStorageRoot(home) ?? path.win32.join(localAppData || path.win32.join(home, "AppData", "Local"), "StillOn"), "Transport", "frp")
   return path.posix.join(home, platform === "darwin" ? "Library/Application Support" : ".local/share", "StillOn", "Transport", "frp")
 }
 function locations(component: TransportComponent, location: TransportLocation) {

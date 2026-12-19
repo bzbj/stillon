@@ -1,3 +1,4 @@
+using System.Security.AccessControl;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -227,7 +228,7 @@ static partial class Launcher {
 
   static Form Window(string title, int height) {
     var form = new Form {
-      Text = "StillOn 0.8.8 Preview 6", StartPosition = FormStartPosition.CenterScreen,
+      Text = "StillOn 0.8.8 Preview 7", StartPosition = FormStartPosition.CenterScreen,
       FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
       Font = new Font("Segoe UI", 10f), BackColor = Color.White, ForeColor = Color.FromArgb(33,32,57),
       ClientSize = new Size(524, height)
@@ -387,6 +388,78 @@ static partial class Launcher {
   static string BaseFolder = AppDomain.CurrentDomain.BaseDirectory;
   static string LocalRoot = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StillOn", "ManagedUpdates");
+  static string UserHome = Environment.GetEnvironmentVariable("USERPROFILE") ??
+    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+  static string Location = Path.Combine(UserHome, ".stillon-location");
+  static string ReadStorage() {
+    string root;
+    try { root = File.ReadAllText(Location); }
+    catch (FileNotFoundException) { return null; }
+    ValidateStorage(root);
+    return root;
+  }
+  static void ValidateStorage(string root) {
+    if (!System.Text.RegularExpressions.Regex.IsMatch(root, @"\A[A-Z]:\\StillOn-[a-f0-9]{32}\z") ||
+        (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0 ||
+        File.ReadAllText(Path.Combine(root, ".storage-id")) != Path.GetFileName(root) ||
+        !Directory.GetAccessControl(root).GetOwner(typeof(SecurityIdentifier)).Equals(WindowsIdentity.GetCurrent().User))
+      throw new IOException("Invalid StillOn storage. Check your original drive and Windows account.");
+    var app = Path.Combine(root, "App");
+    if (Directory.Exists(app) && (File.GetAttributes(app) & FileAttributes.ReparsePoint) != 0)
+      throw new IOException("Invalid StillOn program folder.");
+  }
+  static void RequireFreshProfile() {
+    if (File.Exists(Location) || Directory.Exists(Path.Combine(UserHome, ".stillon")) ||
+        Directory.Exists(Path.Combine(UserHome, ".kanna")) || Directory.Exists(LocalRoot))
+      throw new IOException("Keep the existing StillOn location to protect your conversations.");
+  }
+  // Invoked by the installer in its private temporary directory. A selected
+  // drive never grants the installer permission to replace an arbitrary folder.
+  static void PrepareStorage(string drive) {
+    var root = ReadStorage();
+    if (drive == "existing") {
+      if (root == null) throw new IOException("Missing StillOn location.");
+    } else {
+      RequireFreshProfile();
+      if (!System.Text.RegularExpressions.Regex.IsMatch(drive, @"\A[A-Z]\z")) throw new IOException("Invalid drive.");
+      var volume = new DriveInfo(drive);
+      if (!volume.IsReady || volume.DriveType != DriveType.Fixed || volume.DriveFormat != "NTFS")
+        throw new IOException("Choose a local NTFS drive.");
+      root = Path.Combine(volume.RootDirectory.FullName, "StillOn-" + Guid.NewGuid().ToString("N"));
+      var security = new System.Security.AccessControl.DirectorySecurity();
+      var user = WindowsIdentity.GetCurrent().User;
+      security.SetOwner(user);
+      security.SetAccessRuleProtection(true, false);
+      foreach (var sid in new [] {user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null)}) {
+        security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
+          InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+      }
+      Directory.CreateDirectory(root, security);
+      File.WriteAllText(Path.Combine(root, ".storage-id"), Path.GetFileName(root), Encoding.ASCII);
+      ValidateStorage(root);
+    }
+    File.WriteAllText(Path.Combine(BaseFolder, "storage-choice.txt"), root, Encoding.ASCII);
+  }
+  static void SelectStorage(bool staging) {
+    var root = ReadStorage();
+    var parent = Directory.GetParent(BaseFolder.TrimEnd(Path.DirectorySeparatorChar));
+    if (root == null && parent != null && File.Exists(Path.Combine(parent.FullName, ".storage-id"))) {
+      if (!staging) throw new IOException("Missing StillOn storage record. Run setup again.");
+      RequireFreshProfile();
+      root = parent.FullName;
+      ValidateStorage(root);
+      if (!String.Equals(BaseFolder, Path.Combine(root, "App") + "\\", StringComparison.OrdinalIgnoreCase))
+        throw new IOException("Unexpected StillOn program folder.");
+      string temp = Location + "." + Guid.NewGuid().ToString("N");
+      File.WriteAllText(temp, root, Encoding.ASCII);
+      File.Move(temp, Location);
+    }
+    if (root != null) {
+      if (!String.Equals(BaseFolder, Path.Combine(root, "App") + "\\", StringComparison.OrdinalIgnoreCase))
+        throw new IOException("Launch StillOn from its selected drive.");
+      LocalRoot = Path.Combine(root, "ManagedUpdates");
+    }
+  }
   static string Pointer = Path.Combine(BaseFolder, "runtime.id");
   static string StagePath(Guid id) {
     return Path.Combine(LocalRoot, "releases", "desktop-stage-" + id.ToString("N"));
@@ -439,7 +512,16 @@ static partial class Launcher {
   static int Main(string[] args) {
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
-    if (args.Length == 1 && args[0] == "--stage") { Stage(); return 0; }
+    try {
+      if (args.Length == 2 && args[0] == "--prepare-storage") { PrepareStorage(args[1]); return 0; }
+      bool staging = args.Length == 1 && args[0] == "--stage";
+      SelectStorage(staging);
+      if (staging) { Stage(); return 0; }
+    } catch (Exception error) {
+      Log(error.Message);
+      if (args.Length == 0) MessageBox.Show("StillOn could not open your storage. Check the selected drive and retry.\n" + error.Message, "StillOn");
+      return 1;
+    }
     string payload;
     try {
       payload = Payload();

@@ -1,3 +1,4 @@
+import { profileHome } from "../windows-storage"
 import { agentExecutable, installAgentHelper } from "../service/macos-agent"
 import { randomUUID } from "node:crypto"
 import { chmod, copyFile, mkdir, open, readFile, realpath, unlink, writeFile } from "node:fs/promises"
@@ -131,7 +132,7 @@ export async function requestDesktopTransition(source: string, root: string, rep
     }
   }
   const oldDeployment = await json<UpdateDeployment>(path.join(root, "deployment.json"))
-  if (oldDeployment.schema !== 1 || await realpath(oldDeployment.root) !== root || oldDeployment.dataRoot !== path.join(oldDeployment.launch.homeDirectory, ".stillon")) throw new Error("Unsupported managed installation layout.")
+  if (oldDeployment.schema !== 1 || await realpath(oldDeployment.root) !== root || oldDeployment.dataRoot !== path.join(profileHome(oldDeployment.launch.homeDirectory), ".stillon")) throw new Error("Unsupported managed installation layout.")
   if (await leaseAlive(root)) throw new Error("Wait for the current update to finish before migrating.")
   await assertIdle(oldDeployment)
   const oldRuntime = (await json<UpdateControl>(path.join(root, "control.json"))).runtime
