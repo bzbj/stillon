@@ -1,4 +1,5 @@
-import { SharedComputerSidebar } from "./SharedWorkspacesSettings"
+import { UsagePopover } from "./UsagePopover"
+import { ComputerSwitcher } from "./ComputerSwitcher"
 import { SIDEBAR_INITIAL_CHAT_LIMIT, SIDEBAR_MORE_CHAT_LIMIT, SIDEBAR_MAX_CHAT_LIMIT } from "../../shared/sidebar-view"
 import { isConnectBrowser } from "../lib/remoteSession"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
@@ -11,7 +12,7 @@ import { normalizeQuickCommands, type QuickCommand, type QuickCommandsPatch } fr
 import { useAppSettingsStore } from "../stores/appSettingsStore"
 import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
-import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, MessageCirclePlus, Settings, Gauge } from "lucide-react"
+import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, MessageCirclePlus, Settings } from "lucide-react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useOptionalAppearance } from "../hooks/useAppearance"
 import { Button } from "../components/ui/button"
@@ -475,6 +476,10 @@ function StillOnSidebarImpl({
   const isConnecting = connectionStatus === "connecting" || !ready
   const showInitialLoading = snapshotStatus === "empty" && data.projectGroups.length === 0 && isConnecting
   const connectionPresentation = getConnectionStatusPresentation(connectionStatus, ready, snapshotStatus)
+  const connectionDescription = guest
+    ? connectionStatus === "connected" && ready ? "Connected to this workspace"
+      : connectionStatus === "disconnected" ? "Workspace offline" : "Reconnecting to this workspace"
+    : connectionPresentation.description
 
   return (
     <>
@@ -547,7 +552,7 @@ function StillOnSidebarImpl({
             className="flex min-w-0 items-center justify-self-center gap-2 rounded-lg px-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:justify-self-auto"
           >
             <BrandMark className="h-7 w-7 shrink-0 rounded-md object-contain sm:h-8 sm:w-8" />
-            <SidebarIdentity machineName={machineName} />
+            <SidebarIdentity machineName={guest ? "StillOn" : machineName} />
           </button>
           <div className="flex shrink-0 items-center justify-self-end md:justify-self-auto">
             <Button
@@ -641,7 +646,6 @@ function StillOnSidebarImpl({
               </div>
             ) : null}
 
-            {guest && isSharedWorkspaceBrowser() && <SharedComputerSidebar />}
             {!showInitialLoading && data.projectGroups.length === 0 ? (
               <p className="text-sm text-slate-400 p-2 mt-6 text-center">No conversations yet</p>
             ) : null}
@@ -717,37 +721,22 @@ function StillOnSidebarImpl({
             onClick={() => { navigate("/settings/about"); onClose() }}>
             StillOn {availableTag} available →
           </button>}
-          {!guest && <button type="button" aria-current={location.pathname === "/settings/usage" ? "page" : undefined}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-muted aria-[current=page]:bg-muted"
-            onClick={() => { navigate("/settings/usage"); onClose() }}>
-            <Gauge className="h-4 w-4 text-muted-foreground" /> Usage
-          </button>}
-          <button
-            type="button"
-            onClick={() => {
-              navigate(guest ? "/settings/remote" : "/settings")
-              onClose()
-            }}
-            className={cn(
-              "w-full rounded-xl rounded-t-md border px-3 py-2 text-left transition-colors",
-              isSettingsActive && location.pathname !== "/settings/usage"
-                ? "bg-muted border-border"
-                : "border-border/0 hover:bg-muted hover:border-border active:bg-muted/80"
+          <div className="flex items-center gap-1">
+            <button type="button" aria-current={isSettingsActive ? "page" : undefined}
+              className="mr-auto flex items-center gap-2 rounded-xl px-2 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
+              onClick={() => { navigate(guest ? "/settings/remote" : "/settings"); onClose() }}>
+              <Settings className="h-4 w-4 text-muted-foreground" /> Settings
+            </button>
+            {!guest && <UsagePopover socket={connectionStatus === "connected" ? socket : undefined} />}
+            {(guest || isConnectBrowser()) ? (
+              <ComputerSwitcher guest={guest} href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"}
+                description={connectionDescription} dot={guest && connectionStatus === "disconnected" ? "bg-slate-400" : connectionPresentation.dotClassName} />
+            ) : (
+              <span title={connectionDescription} className={cn("mx-2 size-2 shrink-0 rounded-full", connectionPresentation.dotClassName)} />
             )}
-          >
-            <div className="flex items- justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Settings className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm">Settings</span>
-              </div>
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground" title={connectionPresentation.description}>
-                <span className="font-logo font-semibold tracking-[0.01em]">{connectionPresentation.label}</span>
-                <span role="img" aria-label={connectionPresentation.description} className={cn("h-2 w-2 rounded-full", connectionPresentation.dotClassName)} />
-              </div>
-            </div>
-          </button>
+            <span role="img" aria-label={connectionDescription} className="sr-only">{connectionPresentation.label}</span>
+          </div>
         </div>
-        {(guest || isConnectBrowser()) && <div className="border-t border-border p-3"><a href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"} className="text-sm text-muted-foreground hover:text-foreground">Switch computer →</a></div>}
 
         <div
           role="separator"

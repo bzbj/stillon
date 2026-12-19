@@ -14,13 +14,14 @@ interface AuthStatusResponse {
   loginUrl?: string
   portalUrl?: string
   host?: ConnectHost
+  sharedWorkspace?: { id: string; name: string }
 }
 
 type AppAuthState =
   | { status: "checking" }
   | { status: "ready"; cacheScope: string | null; sidebarView?: SidebarViewSnapshot; checkId?: number }
   | { status: "locked"; error: string | null }
-  | { status: "connect-unavailable"; loginUrl: string; portalUrl: string; host?: ConnectHost }
+  | { status: "connect-unavailable"; loginUrl: string; portalUrl: string; host?: ConnectHost; workspaceName?: string }
 
 function authCacheScope(payload: Partial<AuthStatusResponse>) {
   return typeof payload.cacheScope === "string" ? payload.cacheScope.trim() || null : null
@@ -29,6 +30,7 @@ function authCacheScope(payload: Partial<AuthStatusResponse>) {
 export function getAppAuthStateFromStatus(payload: Partial<AuthStatusResponse>): AppAuthState {
   if (payload.mode === "connect" && (!payload.authenticated || !payload.host?.online)) return {
     status: "connect-unavailable", loginUrl: payload.loginUrl ?? "/_connect/login", portalUrl: payload.portalUrl ?? "", host: payload.host,
+    workspaceName: payload.authenticated ? payload.sharedWorkspace?.name : undefined,
   }
   if (!payload.enabled || payload.authenticated) {
     return { status: "ready", cacheScope: authCacheScope(payload) }
