@@ -16,7 +16,7 @@ async function run(args: string[]) {
   // Tests may be launched from an installed StillOn process. Its updater and
   // Connect credentials/configuration must never control the test instances.
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !key.startsWith("STILLON_UPDATE_") && !key.startsWith("STILLON_CONNECT_") && key !== "STILLON_RUNTIME_PROFILE"))
+    !key.startsWith("STILLON_SCHEDULE_") && !key.startsWith("STILLON_UPDATE_") && !key.startsWith("STILLON_CONNECT_") && key !== "STILLON_RUNTIME_PROFILE"))
   const child = Bun.spawn({
     cmd: [process.execPath, "test", ...args],
     cwd: process.cwd(),

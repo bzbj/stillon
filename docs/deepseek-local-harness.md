@@ -13,7 +13,7 @@ the Harness account; custom providers can use BYOK. These routes remain distinct
 2. In a StillOn build containing the optional integrations, open **Settings →
    Integrations → DeepSeek Harness → Enable**. The adapter ships with StillOn;
    no separate package import is needed. See the [adapter README](../addons/deepseek/README.md).
-3. In StillOn, open Settings → Providers → DeepSeek Harness and recheck installation.
+3. In StillOn, open Settings → Agent Engines → DeepSeek Harness and recheck installation.
    Detection checks an explicit `DSH_EXECUTABLE`, PATH, Windows install metadata,
    and standard Desktop locations. The local settings page can select a public
    launcher manually. A missing explicit launcher is an error, not a fallback.

@@ -162,3 +162,21 @@ Confirmations for the same package and intent join the active request.
 A different version cannot replace work in progress. Requests for an already
 installed or older package return the current status. Recovery is reported
 as complete only after the previous runtime passes verification.
+
+### Native installer lifecycle
+
+Only the local launcher can confirm source adoption, upgrade or start an
+owned stopped service. No browser, Connect guest or agent endpoint can request
+these operations. Preserve the existing workspace and its service environment;
+refuse ambiguous profiles, unverified listeners and active transitions. See
+desktop-state.test.ts for the checks and desktop-distribution.md for recovery.
+
+### Connect service selection
+
+Settings → Remote access → Advanced settings is restricted to the local browser.
+POST /api/connect-local/service takes a JSON origin (HTTPS authority only) or
+null to restore the installation default. It changes this computer's service
+preference without contacting the server. No remote, shared or agent entry
+may change it. Unlink first and wait for revocation. A new link creates a new
+device identity. Invalid requests and failed writes preserve the active address.
+Read back via local status. See service-selection.test.ts and verify-settings-browser.ts.

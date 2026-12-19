@@ -56,7 +56,7 @@ const managedUpdate = {
   },
 }
 const managed = localOnly ? null : await createConnectFixture(1, async () => ({ managedUpdate }))
-const server = managed?.hosts[0] ?? await startStillOnServer({ managedUpdate, port: 0, strictPort: true, dataDir: path.join(root, "data"), discoveryHome: root })
+const server = managed?.hosts[0] ?? await startStillOnServer({ managedUpdate, connect: { origin: "https://default.example.invalid" }, port: 0, strictPort: true, dataDir: path.join(root, "data"), discoveryHome: root })
 const origin = `http://127.0.0.1:${server.port}`
 const entries: { name: string; origin: string; cookie?: string }[] = [{ name: "local", origin }]
 const cookies = (r: Response) => r.headers.getSetCookie().map(c => c.split(";")[0]).join("; ")
@@ -135,7 +135,7 @@ try {
     stage = entries[entry]!.name + ": " + section
     await p.goto(entries[entry]!.origin + "/settings/" + section)
     await p.waitForURL("**/settings/" + section)
-    await p.locator("button:visible").filter({ hasText: /^Providers$/ }).first().waitFor()
+    await p.locator("button:visible").filter({ hasText: /^Agent Engines$/ }).first().waitFor()
     if (section === "sound") await p.getByRole("region", { name: "Sound settings", exact: true }).waitFor()
   }
   async function editName(p: Page, value: string) {
@@ -150,11 +150,13 @@ try {
     const p = pages[i]!
     stage = entries[i]!.name + ": settings entry"
     await p.goto(entries[i]!.origin + "/settings")
-    await p.getByRole("link", { name: "Open Providers", exact: true }).waitFor()
+    await p.getByRole("link", { name: "Open Agent Engines", exact: true }).waitFor()
     await p.getByLabel("Step 3 complete", { exact: true }).waitFor()
     assert.equal(await p.locator("#onboarding-machine-name").count(), 0)
-    await p.getByRole("link", { name: "Open Providers", exact: true }).click()
+    await p.getByRole("link", { name: "Open Agent Engines", exact: true }).click()
     await p.getByText("Ready", { exact: true }).waitFor()
+    const usageLink = p.getByRole("link", { name: /^View usage/ })
+    assert.equal(await usageLink.getAttribute("href"), "/settings/usage?provider=codex")
     const configure = p.getByRole("button", { name: "Configure", exact: true })
     assert.equal(await configure.getAttribute("aria-expanded"), "false")
     assert.equal(await p.getByRole("button", { name: "Recheck installation", exact: true }).count(), 0)
@@ -174,6 +176,7 @@ try {
     await configure.click()
     await p.getByText("Claude Code CLI is signed in.", { exact: true }).waitFor()
     assert.equal(await p.getByRole("button", { name: "Use Claude Code", exact: true }).count(), 0)
+    assert.equal(await usageLink.getAttribute("href"), "/settings/usage?provider=claude")
     const modelId = p.getByPlaceholder("Model ID supported by your CLI and account", { exact: true })
     await modelId.pressSequentially("draft-model-id")
     await p.getByRole("button", { name: "Codex", exact: true }).click()
@@ -270,7 +273,21 @@ try {
     stage = entries[i]!.name + ": settings entry"
     await p.goto(entries[i]!.origin + "/settings")
     await p.locator("#machine-name").waitFor()
-    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Network", "Providers", "Usage", "Skills & Prompts", "Appearance", "Sound", "Remote access", "Integrations", "About"])
+    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Network", "Agent Engines", "Usage", "Skills & Prompts", "Appearance", "Sound", "Remote access", "Integrations", "About"])
+    await settings(p, i, "remote")
+    if (localOnly) {
+      await p.getByText("Advanced settings", { exact: true }).click()
+      const service = p.getByLabel("Custom Connect service", { exact: true })
+      await service.fill("https://custom.example.invalid")
+      await p.getByRole("button", { name: "Save service" }).click()
+      await p.getByText("Custom Connect service · https://custom.example.invalid").waitFor()
+      await p.reload()
+      await p.getByText("Custom Connect service · https://custom.example.invalid").waitFor()
+      await p.getByText("Advanced settings", { exact: true }).click()
+      await p.getByRole("button", { name: "Restore default" }).click()
+      await p.getByText("Current Connect service · https://default.example.invalid").waitFor()
+      checks.push("Custom Connect service selection, reload and reset")
+    }
     await settings(p, i, "keybindings")
     assert.equal(await p.getByRole("button", { name: "Keyboard Shortcuts", exact: true }).getAttribute("aria-pressed"), "true")
     await settings(p, i, "quick-commands")
@@ -401,12 +418,23 @@ try {
         await settings(p, 0, "providers")
         if (provider === "claude") await p.getByRole("button", { name: "Claude Code", exact: true }).click()
         if (state === "signed-out") {
-          if (["darwin", "win32"].includes(process.platform)) await p.getByRole("button", { name: "Open terminal to sign in", exact: true }).waitFor()
+          if (["darwin", "win32"].includes(process.platform)) {
+            await p.getByRole("button", { name: "Open terminal to sign in", exact: true }).waitFor()
+            if (provider === "codex") await p.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).waitFor()
+          }
           else await p.getByText("Open StillOn locally on", { exact: false }).waitFor()
         }
         if (state === "error") await p.getByText("The CLI could not be checked.", { exact: false }).waitFor()
         if (state === "missing") {
-          if (["darwin", "win32"].includes(process.platform)) await p.getByRole("button", { name: `Install ${label} CLI`, exact: true }).waitFor()
+          if (["darwin", "win32"].includes(process.platform)) {
+            await p.getByRole("button", { name: `Install ${label} CLI`, exact: true }).click()
+            await p.getByRole("button", { name: "Open terminal and install", exact: true }).waitFor()
+            if (provider === "codex") {
+              await p.getByRole("button", { name: "Install from npm", exact: true }).waitFor()
+              await p.getByRole("button", { name: "Use npmmirror instead", exact: true }).waitFor()
+            }
+            await p.getByRole("button", { name: "Cancel", exact: true }).click()
+          }
           else await p.getByText(`Could not find ${label} CLI`, { exact: false }).waitFor()
         }
       } finally { if (state === "missing") await rename(clis[provider]! + ".disabled", clis[provider]!) }

@@ -1,3 +1,5 @@
+import { newerCliVersion } from "./provider-cli-installation"
+import { installCodex, managedVersion } from "./managed-codex"
 import { isAddonProvider } from "../shared/types"
 import type { ProviderAddons } from "./provider-addons"
 import { execFile } from "node:child_process"
@@ -48,12 +50,19 @@ export function providerTerminalScript(options: { platform: NodeJS.Platform; env
 export function createProviderSetup(options: {
   dataDir: string; getEnvironment: () => Promise<NodeJS.ProcessEnv>; platform?: NodeJS.Platform
   addons?: ProviderAddons
+  reserve?: () => Promise<() => void>
+  install?: typeof installCodex
   run?: Runner; launch?: (command: string, args: string[]) => Promise<void>
 }) {
   const platform = options.platform ?? process.platform
   const runner = options.run ?? run
   const launch = options.launch ?? (async (command, args) => { await exec(command, args, { windowsHide: true, timeout: 10_000 }) })
   const executable = async (provider: AgentProvider, environment: NodeJS.ProcessEnv) => findCliExecutable(provider === "codex" ? await getCodexCliCommand(platform, environment) : getClaudeCliCommand({ platform, environment }), environment, platform)
+  function source(file: string) {
+    if (file.startsWith(path.join(options.dataDir, "engines", "codex") + path.sep)) return "StillOn" as const
+    if (/Codex\.app\/Contents\/Resources\/codex$|WindowsApps[\\/]OpenAI\.Codex_/i.test(file)) return "Codex App" as const
+    return "External" as const
+  }
   async function status(provider: AgentProvider, canOpenTerminal: boolean): Promise<ProviderSetupStatus> {
     const environment = await options.getEnvironment()
     if (isAddonProvider(provider)) {
@@ -67,7 +76,10 @@ export function createProviderSetup(options: {
       const version = await runner(cli, ["--version"], environment)
       if (version.code !== 0) throw new Error("The existing CLI cannot start. Repair its installation or select another executable.")
       const auth = await runner(cli, provider === "codex" ? ["login", "status"] : ["auth", "status"], environment)
-      return { ...base, installed: true, executable: cli, version: version.stdout.trim().slice(0, 120), state: auth.code === 0 ? "ready" : "signed-out" }
+      const origin = provider === "codex" ? source(cli) : undefined
+      const installedVersion = version.stdout.trim().replace(/^codex-cli /, "")
+      const managedUpdate = origin === "StillOn" && newerCliVersion(managedVersion, installedVersion) ? managedVersion : undefined
+      return { ...base, source: origin, managedUpdate, installed: true, executable: cli, version: version.stdout.trim().slice(0, 120), state: auth.code === 0 ? "ready" : "signed-out" }
     } catch (error) { return { ...base, installed: true, executable: cli, state: "error", message: error instanceof Error ? error.message : "Could not check this CLI." } }
   }
   async function openTerminal(provider: AgentProvider, action: "login" | "install") {
@@ -91,5 +103,40 @@ export function createProviderSetup(options: {
     } catch (error) { await unlink(file).catch(() => {}); throw error }
     return { opened: true }
   }
-  return { status, openTerminal }
+  let pending = false
+  async function desktopAction(action: "managed" | "mirror" | "browser", save: (file: string) => Promise<void>) {
+    if (pending) throw new Error("Codex setup is already running.")
+    if (!["darwin", "win32"].includes(platform)) throw new Error("Desktop setup is unavailable.")
+    pending = true
+    try {
+      const environment = await options.getEnvironment()
+      const cli = await executable("codex", environment)
+      if (action === "browser") {
+        if (!cli || (await status("codex", true)).state !== "signed-out") throw new Error("Recheck Codex sign-in first.")
+        // Codex opens the system browser. Do not return OAuth output to the page.
+        await exec(cli, ["login"], { env: environment, cwd: environment.HOME ?? environment.USERPROFILE ?? homedir(), timeout: 180_000, windowsHide: true })
+          .catch(() => { throw new Error("Browser sign-in did not finish. Recheck or use terminal sign-in.") })
+      } else {
+        if (cli && (source(cli) !== "StillOn" || !(await status("codex", true)).managedUpdate || !options.reserve)) {
+          throw new Error("Codex is already installed. Recheck the existing installation.")
+        }
+        const install = options.install ?? installCodex
+        await install(options.dataDir, action === "mirror", async file => {
+          const version = await runner(file, ["--version"], environment)
+          if (version.code || version.stdout.trim() !== "codex-cli " + managedVersion ||
+              (await runner(file, ["app-server", "--help"], environment)).code) {
+            throw new Error("Codex verification failed. Your settings are unchanged.")
+          }
+          const current = await options.getEnvironment()
+          if (current.CODEX_EXECUTABLE !== environment.CODEX_EXECUTABLE || (await executable("codex", current)) !== cli) {
+            throw new Error("The Codex installation changed. Recheck before continuing.")
+          }
+          const release = cli ? await options.reserve!() : undefined
+          try { await save(file) } finally { release?.() }
+        })
+      }
+      return { completed: true }
+    } finally { pending = false }
+  }
+  return { status, openTerminal, desktopAction, get busy() { return pending } }
 }

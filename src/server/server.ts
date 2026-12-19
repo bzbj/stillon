@@ -193,7 +193,6 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const getCodexApiTransport = () => appSettings.getSnapshot().codexApiTransport ?? "auto"
   const addons = new ProviderAddons(store.dataDir, getAgentEnvironment)
   await addons.initialize(path.resolve(import.meta.dir, "../../dist/integrations"))
-  const providerSetup = createProviderSetup({ dataDir: store.dataDir, addons, getEnvironment: async () => { await cliEnvironment.refresh(); return getAgentEnvironment() } })
   await appSettings.initialize()
   await store.initialize()
   await store.migrateLegacyTranscripts(options.onMigrationProgress)
@@ -380,10 +379,15 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     ...options.providerCliUpdates,
     journalDirectory: path.join(store.dataDir, "cli-updates"),
     getEnvironment: async () => { await cliEnvironment.refresh(); return getUpdateEnvironment() },
-    reserve: async () => {
-      if (terminals.hasRunningSessions() || codexModelPolicy.busy || claudeModelPolicy.busy) throw new Error("Close running terminals and wait for model discovery before updating the CLI.")
-      return agent.reserveCliUpdate()
-    },
+    reserve: reserveEngine,
+  })
+  async function reserveEngine() {
+    if (terminals.hasRunningSessions() || codexModelPolicy.busy || claudeModelPolicy.busy) throw new Error("Close running terminals and wait for model discovery before updating the CLI.")
+    return agent.reserveCliUpdate()
+  }
+  const providerSetup = createProviderSetup({
+    dataDir: store.dataDir, addons, reserve: reserveEngine,
+    getEnvironment: async () => { await cliEnvironment.refresh(); return getAgentEnvironment() },
   })
   await providerCliUpdates.initialize()
   void providerCliUpdates.recoverInterrupted()
@@ -737,6 +741,9 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           if (providerCliUpdates.busy && req.method === "POST" && url.pathname.startsWith("/api/provider-setup/")) {
             await req.arrayBuffer().catch(() => undefined)
             return Response.json({ error: "Wait for the CLI update to finish before changing provider setup." }, { status: 409 })
+          }
+          if (ingress.kind === "local" && req.method === "POST" && /^\/api\/provider-setup\/codex\/(managed|mirror|browser)$/.test(url.pathname)) {
+            serverInstance.timeout(req, 300)
           }
           const providerSetupResponse = await handleProviderSetupRequest(req, url, {
             local: ingress.kind === "local", setup: providerSetup, settings: providerCliSettings,

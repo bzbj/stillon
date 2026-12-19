@@ -12,7 +12,7 @@ The bundled catalog includes GPT-6.3-Astra (through Persistent), GPT-6.2-Sol
 default, through Max). Existing installations keep their saved catalog. To add
 Persistent to a saved Astra entry, fetch and confirm the updated capabilities.
 
-Open **Settings → Providers → Codex Model Configuration → Fetch models from
+Open **Settings → Agent Engines → Codex Model Configuration → Fetch models from
 Codex** after updating Codex CLI. This starts an isolated `codex app-server`
 metadata connection and fetches all visible models through `model/list`. It
 never starts a thread or turn and does not modify the active configuration.

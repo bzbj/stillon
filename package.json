@@ -1,7 +1,7 @@
 {
   "name": "@bzbj/stillon",
   "type": "module",
-  "version": "0.8.7",
+  "version": "0.8.8",
   "private": true,
   "description": "Still On \u2014 leave your Mac, keep your coding agents",
   "license": "SEE LICENSE IN LICENSE",
@@ -79,6 +79,7 @@
     "file-type": "^22.0.0",
     "ignore": "^7.0.17",
     "openai": "^6.34.0",
+    "qrcode.react": "4.2.0",
     "undici": "^7.30.1",
     "zod": "^4.6.6",
     "playwright": "1.62.1"

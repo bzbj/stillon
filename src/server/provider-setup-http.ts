@@ -4,10 +4,13 @@ import type { ProviderCliSettings } from "./provider-cli-settings"
 
 export async function handleProviderSetupRequest(req: Request, url: URL, options: {
   local: boolean; validateOrigin: (req: Request) => boolean; settings: Pick<ProviderCliSettings, "set">
-  setup: { status: (provider: AgentProvider, local: boolean) => Promise<ProviderSetupStatus>; openTerminal: (provider: AgentProvider, action: "login" | "install") => Promise<unknown> }
+  setup: {
+    readonly busy?: boolean
+    desktopAction?: (action: "managed" | "mirror" | "browser", save: (file: string) => Promise<void>) => Promise<unknown>
+    status: (provider: AgentProvider, local: boolean) => Promise<ProviderSetupStatus>; openTerminal: (provider: AgentProvider, action: "login" | "install") => Promise<unknown> }
 }) {
   if (!url.pathname.startsWith("/api/provider-setup/")) return null
-  const match = /^\/api\/provider-setup\/(codex|claude|deepseek)\/(status|login|install|executable)$/u.exec(url.pathname)
+  const match = /^\/api\/provider-setup\/(codex|claude|deepseek)\/(status|login|install|managed|mirror|browser|executable)$/u.exec(url.pathname)
   if (!match) return Response.json({ error: "Unknown Agent setup action." }, { status: 404 })
   const provider = match[1] as AgentProvider, action = match[2]!
   const method = action === "status" ? "GET" : "POST"
@@ -16,6 +19,13 @@ export async function handleProviderSetupRequest(req: Request, url: URL, options
     return Response.json({ error: "Open StillOn locally on the Agent computer to install or sign in." }, { status: 403 })
   }
   try {
+    if (provider === "codex" && method === "POST" && options.setup.busy) {
+      return Response.json({ error: "Wait for Codex setup to finish." }, { status: 409 })
+    }
+    if (action === "managed" || action === "mirror" || action === "browser") {
+      if (provider !== "codex" || !options.setup.desktopAction) return new Response(null, { status: 404 })
+      return Response.json(await options.setup.desktopAction(action, file => options.settings.set("codex", file)), { headers: { "Cache-Control": "no-store" } })
+    }
     if (action === "executable") {
       const body = await req.json()
       if (!(body.executable === null || typeof body.executable === "string" && body.executable.length <= 32768)) throw new Error("Choose a valid CLI executable path.")
