@@ -115,16 +115,26 @@ jobs:
           path: dist/desktop/reports/*.png
           if-no-files-found: error
           retention-days: 1
+      - name: Install pinned Inno Setup compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/install-inno-setup.ps1
+      - name: Compile Windows welcome and storage pages with a small fixture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'storage-ui-fixture'
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'StillOn-UI-Test.exe') (Join-Path $fixture 'StillOn.exe')
+          & $env:ISCC_PATH '/Q' '/DAppVersion=0.0.0' '/DAppArch=${{ matrix.architecture }}' "/DPayloadDir=$fixture" "/DOutputDir=$env:RUNNER_TEMP" '/DConfigHash=fixture' '/DLauncherHash=fixture' '/DBundleHash=fixture' '/DRuntimeSpace=0' '/DSetupMB=1' 'packaging/windows/stillon.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer script did not compile' }
       - run: bun install --frozen-lockfile
       - name: Verify native build architecture
         run: bun -e "if(process.arch !== process.env.EXPECTED_ARCH) throw new Error('Wrong Bun architecture')"
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
       - run: bun run check
-      - name: Install pinned Inno Setup compiler
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/install-inno-setup.ps1
+      - run: bun test scripts/desktop-downloads.test.ts src/server/distribution src/server/updater src/server/connect --timeout 30000
       - name: Prepare macOS signing
         if: runner.os == 'macOS' && inputs.require-signing
         run: bash scripts/prepare-macos-signing.sh
@@ -163,7 +173,6 @@ jobs:
       - name: Exercise macOS disk image and installed app
         if: runner.os == 'macOS'
         run: bun scripts/verify-macos-installer.ts
-      - run: bun test scripts/desktop-downloads.test.ts src/server/distribution src/server/updater src/server/connect --timeout 30000
       - name: Seal the tested preview installer
         if: github.event_name == 'workflow_dispatch' && !inputs.validate-only
         env:
