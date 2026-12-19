@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 if ($env:CI -ne 'true') { throw 'Disposable Windows runner required' }
-$directory = Join-Path $env:RUNNER_TEMP 'p6-upgrade-app'
+$directory = Join-Path "C:\" ("StillOn-app-" + [Guid]::NewGuid().ToString("N"))
 $env:HOME = Join-Path "C:\" ("StillOn-user-" + [Guid]::NewGuid().ToString("N"))
 $env:USERPROFILE = $env:HOME
 $env:LOCALAPPDATA = Join-Path $env:HOME 'AppData/Local'
