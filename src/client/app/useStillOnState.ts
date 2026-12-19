@@ -173,7 +173,7 @@ export function hydrateTranscriptToolSummaries(entries: TranscriptEntry[], detai
     byToolId.set(toolId, current)
   }
   return entries.flatMap((entry) => (
-    entry.kind === "tool_summary" && byToolId.has(entry.toolId)
+    entry.kind === "tool_summary" && !entry.summaryOnly && byToolId.has(entry.toolId)
       ? byToolId.get(entry.toolId)!
       : [entry]
   ))

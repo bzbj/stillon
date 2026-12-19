@@ -189,6 +189,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
       if (row?.kind === "tool-group") {
         const toolIds = row.messages
           .filter((message) => message.kind === "tool_summary")
+          .filter((message) => !message.summaryOnly)
           .map((message) => message.toolId)
         if (toolIds.length > 0) void loadToolDetails(toolIds)
       }

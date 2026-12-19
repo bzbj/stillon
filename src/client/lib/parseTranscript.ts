@@ -121,6 +121,9 @@ export function processTranscriptMessages(entries: TranscriptEntry[], cache?: Tr
           kind: "tool_summary",
           toolId: entry.toolId,
           toolKind: entry.toolKind,
+          summaryOnly: entry.summaryOnly,
+          pending: entry.pending,
+          incomplete: entry.incomplete,
           toolName: entry.toolName,
           isError: entry.isError,
         })

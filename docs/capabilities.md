@@ -193,3 +193,16 @@ preference without contacting the server. No remote, shared or agent entry
 may change it. Unlink first and wait for revocation. A new link creates a new
 device identity. Invalid requests and failed writes preserve the active address.
 Read back via local status. See service-selection.test.ts and verify-settings-browser.ts.
+
+### Conversation storage
+
+Both the local and authenticated Connect entries use the host's transcript.
+New ordinary tool calls show activity and retain a summary of the tool and
+outcome. Their arguments and outputs cannot be expanded after completion.
+Older records with details remain readable. Questions, approvals, decisions,
+plans, answers and attachment references remain available within the original
+workspace permissions. Active context usage is a live snapshot. The host saves
+the latest snapshot at turn completion, interruption or a context boundary.
+A process crash can lose pending activity and the latest uncommitted usage
+snapshot. Usage accounting, provider session storage and workspace files are
+independent. This policy does not erase tool content quoted in a reply.

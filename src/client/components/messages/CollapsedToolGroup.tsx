@@ -65,16 +65,32 @@ interface Props {
 }
 
 export function CollapsedToolGroup({ messages, isLoading, localPath, expanded, onExpandedChange }: Props) {
-  const label = useMemo(() => getToolGroupLabel(messages), [messages])
+  const details = messages.filter(msg => msg.kind !== "tool_summary" || !msg.summaryOnly)
+  const label = useMemo(() => {
+    const failed = messages.filter(msg => msg.kind === "tool_summary" && msg.isError).length
+    const incomplete = messages.filter(msg => msg.kind === "tool_summary" && msg.incomplete).length
+    return [getToolGroupLabel(messages), failed && `${failed} failed`, incomplete && `${incomplete} unfinished`]
+      .filter(Boolean).join(" · ")
+  }, [messages])
 
   // Check if any tool in the group is still in progress
   const anyInProgress = messages.some(msg => {
-    if (msg.kind === "tool_summary") return false
+    if (msg.kind === "tool_summary") return msg.pending
     const processed = msg as ProcessedToolCall
     return processed.result === undefined
   })
 
   const showLoadingState = anyInProgress && isLoading
+
+  if (!details.length) {
+    return (
+      <MetaRow className="w-full">
+        <MetaLabel className="pl-7 text-left">
+          <AnimatedShinyText animate={showLoadingState}>{label}</AnimatedShinyText>
+        </MetaLabel>
+      </MetaRow>
+    )
+  }
 
   return (
     <MetaRow className="w-full">
@@ -96,9 +112,9 @@ export function CollapsedToolGroup({ messages, isLoading, localPath, expanded, o
         </button>
         {expanded && (
           <div className="my-4 flex flex-col gap-3">
-            {messages.some((message) => message.kind === "tool_summary") ? (
+            {details.some((message) => message.kind === "tool_summary") ? (
               <MetaLabel className="pl-7 text-left">Loading tool details…</MetaLabel>
-            ) : messages.map(msg => (
+            ) : details.map(msg => (
               <ToolCallMessage
                 key={msg.id}
                 message={msg as ProcessedToolCall}
@@ -106,7 +122,7 @@ export function CollapsedToolGroup({ messages, isLoading, localPath, expanded, o
                 localPath={localPath}
               />
             ))}
-            {messages.length > 5 && (
+            {details.length > 5 && (
               <button
                 onClick={() => onExpandedChange(false)}
                 className="cursor-pointer grid grid-cols-[auto_1fr] items-center gap-1 text-xs hover:opacity-80 transition-opacity"

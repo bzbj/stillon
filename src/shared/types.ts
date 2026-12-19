@@ -1142,7 +1142,14 @@ export interface InterruptedEntry extends TranscriptEntryBase {
   kind: "interrupted"
 }
 
-export interface ToolSummaryEntry extends TranscriptEntryBase {
+export interface ToolSummaryState {
+  /** Absent on legacy summaries whose full details are still on disk. */
+  summaryOnly?: boolean
+  pending?: boolean
+  incomplete?: boolean
+}
+
+export interface ToolSummaryEntry extends TranscriptEntryBase, ToolSummaryState {
   kind: "tool_summary"
   toolId: string
   toolKind: NormalizedToolCall["toolKind"]
@@ -1284,7 +1291,7 @@ export type HydratedTranscriptMessage =
   | ({ kind: "context_cleared"; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ kind: "interrupted"; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ kind: "unknown"; json: string; id: string; messageId?: string; timestamp: string; hidden?: boolean })
-  | ({ kind: "tool_summary"; toolId: string; toolKind: NormalizedToolCall["toolKind"]; toolName: string; isError?: boolean; id: string; messageId?: string; timestamp: string; hidden?: boolean })
+  | (ToolSummaryState & { kind: "tool_summary"; toolId: string; toolKind: NormalizedToolCall["toolKind"]; toolName: string; isError?: boolean; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ id: string; messageId?: string; hidden?: boolean } & HydratedToolCall)
 
 export interface ChatRuntime {
