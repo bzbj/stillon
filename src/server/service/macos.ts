@@ -89,6 +89,10 @@ export function generateLaunchAgentPlist(spec: ServiceLaunchSpec) {
     plistString(spec.pathEnvironment, "      "),
     "      <key>STILLON_REFRESH_PATH</key>",
     plistString("1", "      "),
+    ...Object.entries(spec.macosProxy ?? {}).flatMap(([key, value]) => {
+      if (!/^(?:https?|all|no)_proxy$/i.test(key)) throw new Error("Invalid proxy key")
+      return [`      <key>${key}</key>`, plistString(value, "      ")]
+    }),
     "    </dict>",
     "    <key>RunAtLoad</key>",
     "    <true/>",

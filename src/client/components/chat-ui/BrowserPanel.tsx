@@ -49,6 +49,7 @@ function openContextMenuFromButton(event: ReactMouseEvent<HTMLButtonElement>) {
 
 interface BrowserPanelProps {
   projectId: string
+  sessionKey: string
   socket: StillOnSocket
   localPath?: string | null
   canOpenHostFiles?: boolean
@@ -86,17 +87,18 @@ function BrowserToolbarButton({
 
 function BrowserPanelImpl({
   projectId,
+  sessionKey,
   socket,
   localPath,
   canOpenHostFiles = false,
   onOpenHostFile,
   onRunQuickAction,
 }: BrowserPanelProps) {
-  const browserState = useRightSidebarStore((store) => store.projectBrowser[projectId])
+  const browserState = useRightSidebarStore((store) => store.projectBrowser[sessionKey])
   const linkCapabilities = useLinkCapabilities()
   const navigateBrowser = useRightSidebarStore((store) => store.navigateBrowser)
   function openAddress(address: string) {
-    if (!openLocalServiceInBrowser(address)) navigateBrowser(projectId, address)
+    if (!openLocalServiceInBrowser(address)) navigateBrowser(sessionKey, address)
   }
   const syncBrowserAddress = useRightSidebarStore(store => store.syncBrowserAddress)
   const goBrowserBack = useRightSidebarStore((store) => store.goBrowserBack)
@@ -352,7 +354,7 @@ function BrowserPanelImpl({
     event.preventDefault()
     const target = resolveLinkTarget(addressDraft, { localPath, currentOrigin: window.location.origin })
     if (target?.kind === "external") { window.open(target.address, "_blank", "noopener,noreferrer"); return }
-    if (target?.kind === "file") navigateBrowser(projectId, target.address ?? buildLocalFilePreviewUrl(target.file.path))
+    if (target?.kind === "file") navigateBrowser(sessionKey, target.address ?? buildLocalFilePreviewUrl(target.file.path))
     else if (target?.kind === "service" || target?.kind === "internal") openAddress(target.address)
     else setOpenError("Enter a host service URL or an authorized file path.")
   }
@@ -369,13 +371,13 @@ function BrowserPanelImpl({
     <div className="h-full min-h-0 border-l border-border bg-background md:min-w-[370px]">
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-2">
-          <BrowserToolbarButton label="Back" disabled={!canGoBack} onClick={() => goBrowserBack(projectId)}>
+          <BrowserToolbarButton label="Back" disabled={!canGoBack} onClick={() => goBrowserBack(sessionKey)}>
             <ArrowLeft className="h-4 w-4" />
           </BrowserToolbarButton>
-          <BrowserToolbarButton label="Forward" disabled={!canGoForward} onClick={() => goBrowserForward(projectId)}>
+          <BrowserToolbarButton label="Forward" disabled={!canGoForward} onClick={() => goBrowserForward(sessionKey)}>
             <ArrowRight className="h-4 w-4" />
           </BrowserToolbarButton>
-          <BrowserToolbarButton label="Home" onClick={() => navigateBrowser(projectId, "")}>
+          <BrowserToolbarButton label="Home" onClick={() => navigateBrowser(sessionKey, "")}>
             <Home className="h-4 w-4" />
           </BrowserToolbarButton>
           <BrowserToolbarButton label="Refresh" onClick={handleRefresh}>
@@ -414,10 +416,10 @@ function BrowserPanelImpl({
                   setIsZoomTooltipOpen(false)
                 }}
               >
-                <BrowserToolbarButton label="Zoom out" onClick={() => setBrowserZoom(projectId, value => value - 0.1)}>
+                <BrowserToolbarButton label="Zoom out" onClick={() => setBrowserZoom(sessionKey, value => value - 0.1)}>
                   <Minus className="h-4 w-4" />
                 </BrowserToolbarButton>
-                <BrowserToolbarButton label="Zoom in" onClick={() => setBrowserZoom(projectId, value => value + 0.1)}>
+                <BrowserToolbarButton label="Zoom in" onClick={() => setBrowserZoom(sessionKey, value => value + 0.1)}>
                   <Plus className="h-4 w-4" />
                 </BrowserToolbarButton>
               </div>
@@ -552,7 +554,7 @@ function BrowserPanelImpl({
               {openError && <div role="alert" className="p-3 text-sm text-destructive">{openError}</div>}
               <PreviewSurface address={scopedAddress} projectId={projectId} refreshVersion={iframeVersion} zoom={zoom}
                 canOpenHostFiles={canOpenHostFiles} projectLocalPath={localPath} onOpenHostFile={onOpenHostFile}
-                onNavigate={(nextAddress, mode) => mode ? syncBrowserAddress(projectId, nextAddress, mode) : openAddress(nextAddress)} />
+                onNavigate={(nextAddress, mode) => mode ? syncBrowserAddress(sessionKey, nextAddress, mode) : openAddress(nextAddress)} />
             </div>
           )}
         </div>

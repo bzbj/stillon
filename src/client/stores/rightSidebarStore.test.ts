@@ -4,6 +4,7 @@ import {
   getDefaultRightSidebarVisibilityState,
   migrateRightSidebarStore,
   RIGHT_SIDEBAR_MIN_WIDTH_PX,
+  sidebarSessionKey,
   useRightSidebarStore,
 } from "./rightSidebarStore"
 
@@ -31,6 +32,32 @@ describe("rightSidebarStore", () => {
 
   test("exports the expected pixel min width", () => {
     expect(RIGHT_SIDEBAR_MIN_WIDTH_PX).toBe(370)
+  })
+
+  test("isolates chats within a workspace and clears only its sessions", () => {
+    const store = useRightSidebarStore.getState()
+    const a = sidebarSessionKey(PROJECT_ID, "a")
+    const b = sidebarSessionKey(PROJECT_ID, "b")
+    const other = sidebarSessionKey("project-10", "a")
+    store.togglePanel(PROJECT_ID, "schedules") // legacy workspace choice
+    store.togglePanel(a, "files")
+    expect(useRightSidebarStore.getState().projects[b]).toBeUndefined()
+    store.togglePanel(b, "browser")
+    store.togglePanel(other, "files")
+    store.navigateBrowser(a, "/first")
+    store.navigateBrowser(a, "/second")
+    store.navigateBrowser(b, "/third")
+    store.setBrowserZoom(b, 1.4)
+    store.goBrowserBack(a)
+    store.hidePanel(b)
+    expect(useRightSidebarStore.getState().projectBrowser[a]).toMatchObject({ address: "/first", zoom: 1 })
+    expect(useRightSidebarStore.getState().projectBrowser[b]).toMatchObject({ address: "/third", zoom: 1.4 })
+    store.navigateBrowser(other, "/keep")
+    expect(useRightSidebarStore.getState().projects[a]?.rightPanel).toBe("files")
+    expect(useRightSidebarStore.getState().projects[b]?.rightPanel).toBe("hidden")
+    store.clearProject(PROJECT_ID)
+    expect(Object.keys(useRightSidebarStore.getState().projectBrowser)).toEqual([other])
+    expect(useRightSidebarStore.getState().projects).toEqual({ [other]: { rightPanel: "files" } })
   })
 
   test("keeps visibility isolated per project while sharing width", () => {

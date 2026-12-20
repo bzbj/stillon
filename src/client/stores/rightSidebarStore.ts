@@ -15,25 +15,36 @@ export interface ProjectBrowserPanelState {
 }
 
 interface RightSidebarState {
-  syncBrowserAddress: (projectId: string, address: string, mode: "replace" | "pop") => void
+  syncBrowserAddress: (sessionKey: string, address: string, mode: "replace" | "pop") => void
   size: number
+  // Keep persisted field names. Both maps use sidebarSessionKey, files stay workspace-wide.
   projects: Record<string, ProjectRightSidebarVisibilityState>
   projectBrowser: Record<string, ProjectBrowserPanelState>
   projectFiles: Record<string, { expanded: string[]; outputsCollapsed?: boolean }>
   setOutputsCollapsed: (projectId: string, collapsed: boolean) => void
   setFileExpanded: (projectId: string, path: string, open: boolean) => void
-  togglePanel: (projectId: string, panel: Exclude<ProjectRightSidebarVisibilityState["rightPanel"], "hidden">) => void
-  hidePanel: (projectId: string) => void
+  togglePanel: (sessionKey: string, panel: Exclude<ProjectRightSidebarVisibilityState["rightPanel"], "hidden">) => void
+  hidePanel: (sessionKey: string) => void
   setSize: (size: number) => void
-  navigateBrowser: (projectId: string, address: string) => void
-  goBrowserBack: (projectId: string) => void
-  goBrowserForward: (projectId: string) => void
-  setBrowserZoom: (projectId: string, zoom: number | ((current: number) => number)) => void
+  navigateBrowser: (sessionKey: string, address: string) => void
+  goBrowserBack: (sessionKey: string) => void
+  goBrowserForward: (sessionKey: string) => void
+  setBrowserZoom: (sessionKey: string, zoom: number | ((current: number) => number)) => void
   clearProject: (projectId: string) => void
 }
 
 export const DEFAULT_RIGHT_SIDEBAR_SIZE = 420
 export const RIGHT_SIDEBAR_MIN_WIDTH_PX = 370
+
+// Legacy workspace entries have no chat owner and must never open a new chat.
+export function sidebarSessionKey(projectId: string, chatId: string | null) {
+  return JSON.stringify([projectId, chatId])
+}
+
+function withoutProject<T>(entries: Record<string, T>, projectId: string) {
+  const prefix = "[" + JSON.stringify(projectId) + ","
+  return Object.fromEntries(Object.entries(entries).filter(([key]) => key !== projectId && !key.startsWith(prefix)))
+}
 
 function clampSize(size: number) {
   if (!Number.isFinite(size)) return DEFAULT_RIGHT_SIDEBAR_SIZE
@@ -170,29 +181,29 @@ export const useRightSidebarStore = create<RightSidebarState>()(
             expanded: open ? [...expanded, path] : expanded.filter(item => item !== path),
           } } }
         }),
-      togglePanel: (projectId, panel) =>
+      togglePanel: (sessionKey, panel) =>
         set((state) => ({
           projects: {
             ...state.projects,
-            [projectId]: {
-              ...getProjectVisibilityState(state.projects, projectId),
-              rightPanel: getProjectVisibilityState(state.projects, projectId).rightPanel === panel ? "hidden" : panel,
+            [sessionKey]: {
+              ...getProjectVisibilityState(state.projects, sessionKey),
+              rightPanel: getProjectVisibilityState(state.projects, sessionKey).rightPanel === panel ? "hidden" : panel,
             },
           },
         })),
-      hidePanel: (projectId) =>
+      hidePanel: (sessionKey) =>
         set((state) => ({
           projects: {
             ...state.projects,
-            [projectId]: {
-              ...getProjectVisibilityState(state.projects, projectId),
+            [sessionKey]: {
+              ...getProjectVisibilityState(state.projects, sessionKey),
               rightPanel: "hidden",
             },
           },
         })),
       setSize: (size) => set({ size: clampSize(size) }),
-      syncBrowserAddress: (projectId, address, mode) => set(state => {
-        const current = getProjectBrowserState(state.projectBrowser, projectId)
+      syncBrowserAddress: (sessionKey, address, mode) => set(state => {
+        const current = getProjectBrowserState(state.projectBrowser, sessionKey)
         const nextAddress = normalizeBrowserAddress(address)
         if (!nextAddress || current.address === nextAddress) return state
         const history = [...current.history]
@@ -200,16 +211,16 @@ export const useRightSidebarStore = create<RightSidebarState>()(
         if (mode === "pop" && history.includes(nextAddress)) historyIndex = history.lastIndexOf(nextAddress)
         else if (historyIndex >= 0) history[historyIndex] = nextAddress
         else { history.push(nextAddress); historyIndex = 0 }
-        return { projectBrowser: { ...state.projectBrowser, [projectId]: { ...current, address: nextAddress, history, historyIndex } } }
+        return { projectBrowser: { ...state.projectBrowser, [sessionKey]: { ...current, address: nextAddress, history, historyIndex } } }
       }),
-      navigateBrowser: (projectId, address) => set((state) => {
-        const current = getProjectBrowserState(state.projectBrowser, projectId)
+      navigateBrowser: (sessionKey, address) => set((state) => {
+        const current = getProjectBrowserState(state.projectBrowser, sessionKey)
         const nextAddress = normalizeBrowserAddress(address)
         if (!nextAddress) {
           return {
             projectBrowser: {
               ...state.projectBrowser,
-              [projectId]: {
+              [sessionKey]: {
                 ...current,
                 address: "",
               },
@@ -227,7 +238,7 @@ export const useRightSidebarStore = create<RightSidebarState>()(
         return {
           projectBrowser: {
             ...state.projectBrowser,
-            [projectId]: {
+            [sessionKey]: {
               ...current,
               address: nextAddress,
               history,
@@ -236,14 +247,14 @@ export const useRightSidebarStore = create<RightSidebarState>()(
           },
         }
       }),
-      goBrowserBack: (projectId) => set((state) => {
-        const current = getProjectBrowserState(state.projectBrowser, projectId)
+      goBrowserBack: (sessionKey) => set((state) => {
+        const current = getProjectBrowserState(state.projectBrowser, sessionKey)
         const historyIndex = Math.max(0, current.historyIndex - 1)
         if (historyIndex === current.historyIndex || !current.history[historyIndex]) return state
         return {
           projectBrowser: {
             ...state.projectBrowser,
-            [projectId]: {
+            [sessionKey]: {
               ...current,
               address: current.history[historyIndex],
               historyIndex,
@@ -251,14 +262,14 @@ export const useRightSidebarStore = create<RightSidebarState>()(
           },
         }
       }),
-      goBrowserForward: (projectId) => set((state) => {
-        const current = getProjectBrowserState(state.projectBrowser, projectId)
+      goBrowserForward: (sessionKey) => set((state) => {
+        const current = getProjectBrowserState(state.projectBrowser, sessionKey)
         const historyIndex = Math.min(current.history.length - 1, current.historyIndex + 1)
         if (historyIndex === current.historyIndex || !current.history[historyIndex]) return state
         return {
           projectBrowser: {
             ...state.projectBrowser,
-            [projectId]: {
+            [sessionKey]: {
               ...current,
               address: current.history[historyIndex],
               historyIndex,
@@ -266,14 +277,14 @@ export const useRightSidebarStore = create<RightSidebarState>()(
           },
         }
       }),
-      setBrowserZoom: (projectId, zoom) => set((state) => {
-        const current = getProjectBrowserState(state.projectBrowser, projectId)
+      setBrowserZoom: (sessionKey, zoom) => set((state) => {
+        const current = getProjectBrowserState(state.projectBrowser, sessionKey)
         const nextZoom = clampZoom(typeof zoom === "function" ? zoom(current.zoom) : zoom)
         if (current.zoom === nextZoom) return state
         return {
           projectBrowser: {
             ...state.projectBrowser,
-            [projectId]: {
+            [sessionKey]: {
               ...current,
               zoom: nextZoom,
             },
@@ -282,8 +293,8 @@ export const useRightSidebarStore = create<RightSidebarState>()(
       }),
       clearProject: (projectId) =>
         set((state) => {
-          const { [projectId]: _removedLayout, ...restProjects } = state.projects
-          const { [projectId]: _removedBrowser, ...restProjectBrowser } = state.projectBrowser
+          const restProjects = withoutProject(state.projects, projectId)
+          const restProjectBrowser = withoutProject(state.projectBrowser, projectId)
           const { [projectId]: _removedFiles, ...restProjectFiles } = state.projectFiles
           return { projects: restProjects, projectBrowser: restProjectBrowser, projectFiles: restProjectFiles }
         }),

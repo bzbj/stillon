@@ -11,6 +11,7 @@ export type UpdatePhase = "queued" | "preparing" | "prepared" | "waiting-for-idl
 export interface UpdateDeployment {
   /** Absent on legacy installations with an OS-scheduled update task. */
   controllerUpdates?: true
+  macosDailyUpdater?: true
   schema: 1
   platform: UpdatePlatform
   architecture: UpdateArchitecture

@@ -159,7 +159,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   desktopProgress("Verifying installer files…")
   const sourceBundle = await verifyBundle(source, target)
   if (await exists(path.join(root, "deployment.json"))) {
-    if (!options.migrate) throw new Error("A source installation was found. Reopen StillOn and choose Migrate to installer version. Chats and settings are kept; source edits remain in the previous runtime.")
+    if (!options.migrate && !options.update) throw new Error("A source installation was found. Reopen StillOn and choose Migrate to installer version. Chats and settings are kept; source edits remain in the previous runtime.")
     return transition(sourceBundle)
   }
   let reuseRunningService = false

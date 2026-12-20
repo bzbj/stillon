@@ -3,7 +3,7 @@ import type { GroupImperativeHandle } from "react-resizable-panels"
 import { interpolateLayout, TERMINAL_TOGGLE_ANIMATION_DURATION_MS } from "./terminalToggleAnimation"
 
 type UseRightSidebarToggleAnimationParams = {
-  projectId: string | null
+  sessionKey: string | null
   shouldRenderRightSidebarLayout: boolean
   showRightSidebar: boolean
   rightSidebarSizePercent: number
@@ -17,7 +17,7 @@ type UseRightSidebarToggleAnimationResult = {
 }
 
 export function useRightSidebarToggleAnimation({
-  projectId,
+  sessionKey,
   shouldRenderRightSidebarLayout,
   showRightSidebar,
   rightSidebarSizePercent,
@@ -28,7 +28,7 @@ export function useRightSidebarToggleAnimation({
   const animationFrameRef = useRef<number | null>(null)
   const animationTimeoutRef = useRef<number | null>(null)
   const isAnimatingRef = useRef(false)
-  const previousProjectIdRef = useRef<string | null>(null)
+  const previousSessionKeyRef = useRef<string | null>(null)
   const previousShouldRenderRightSidebarLayoutRef = useRef(false)
   const previousShowRightSidebarRef = useRef(false)
 
@@ -69,12 +69,12 @@ export function useRightSidebarToggleAnimation({
       animationTimeoutRef.current = null
     }
 
-    const previousProjectId = previousProjectIdRef.current
-    const didProjectChange = previousProjectId !== null && previousProjectId !== projectId
+    const previousSessionKey = previousSessionKeyRef.current
+    const didSessionChange = previousSessionKey !== null && previousSessionKey !== sessionKey
     const isInitialOpen = showRightSidebar && !previousShowRightSidebarRef.current
     const isInitialRender = !previousShouldRenderRightSidebarLayoutRef.current
     const targetLayout: [number, number] = showRightSidebar ? [100 - rightSidebarSizePercent, rightSidebarSizePercent] : [100, 0]
-    const shouldSkipAnimation = didProjectChange || (isInitialRender && showRightSidebar)
+    const shouldSkipAnimation = didSessionChange || (isInitialRender && showRightSidebar)
     const currentLayout: [number, number] = isInitialOpen || isInitialRender
       ? [100, 0]
       : [
@@ -82,7 +82,7 @@ export function useRightSidebarToggleAnimation({
           group.getLayout().rightSidebar ?? targetLayout[1],
         ]
 
-    previousProjectIdRef.current = projectId
+    previousSessionKeyRef.current = sessionKey
     previousShouldRenderRightSidebarLayoutRef.current = shouldRenderRightSidebarLayout
     previousShowRightSidebarRef.current = showRightSidebar
 
@@ -91,6 +91,7 @@ export function useRightSidebarToggleAnimation({
       (Math.abs(currentLayout[0] - targetLayout[0]) < 0.1 &&
       Math.abs(currentLayout[1] - targetLayout[1]) < 0.1)
     ) {
+      isAnimatingRef.current = false
       group.setLayout({ workspace: targetLayout[0], rightSidebar: targetLayout[1] })
       sidebarPanelRef.current?.setAttribute("data-right-sidebar-open", showRightSidebar ? "true" : "false")
       sidebarVisualRef.current?.setAttribute("data-right-sidebar-open", showRightSidebar ? "true" : "false")
@@ -124,7 +125,7 @@ export function useRightSidebarToggleAnimation({
     }
 
     animationFrameRef.current = window.requestAnimationFrame(step)
-  }, [projectId, rightSidebarSizePercent, shouldRenderRightSidebarLayout, showRightSidebar])
+  }, [sessionKey, rightSidebarSizePercent, shouldRenderRightSidebarLayout, showRightSidebar])
 
   useEffect(() => {
     if (shouldRenderRightSidebarLayout) return

@@ -1,4 +1,4 @@
-import { optimizeHistory } from "./storage-history"
+import { hasPackedHistory, historyState, setHistoryState, optimizeHistory } from "./storage-history"
 import { readHistoryRecord } from "./storage-history"
 import { profileHome } from "./windows-storage"
 import { workspaceDescription } from "../shared/workspace-description"
@@ -851,25 +851,74 @@ export class EventStore {
     return this.writeChain
   }
 
+  private readonly openingHistory = new Map<string, Promise<void>>()
+
+  async openChatHistory(chatId: string) {
+    const chat = this.state.chatsById.get(chatId)
+    if (chat && !chat.deletedAt && /^[a-zA-Z0-9_-]+$/.test(chatId)) {
+      let opening = this.openingHistory.get(chatId)
+      if (!opening) {
+        // The pager can still decode packed lines if a rewrite is unsafe.
+        opening = this.restoreHistory(chatId).catch(() => {}).finally(() => this.openingHistory.delete(chatId))
+        this.openingHistory.set(chatId, opening)
+      }
+      await opening
+    }
+  }
+
+  private async restoreHistory(id: string) {
+    const file = this.transcriptPath(id)
+    await this.waitForPendingWrites()
+    const previous = await historyState(file)
+    const openedAt = Date.now()
+    const packed = previous?.packed ?? await hasPackedHistory(file)
+    await setHistoryState(file, { openedAt, packed })
+    if (!packed) return
+    const restored = await optimizeHistory(file, replace => this.replaceHistory(id, replace), false, () => false, true)
+    if (restored) await setHistoryState(file, { openedAt, packed: false })
+  }
+
+  private replaceHistory(id: string, replace: () => Promise<number>) {
+    const run = this.writeChain.then(async () => {
+      const result = await replace()
+      if (result) this.transcriptRevisions.set(id, createTranscriptRevision())
+      return result
+    })
+    this.writeChain = run.then(() => {}, () => {})
+    return run
+  }
+
+  *inactiveHistoryIds(days: number) {
+    const cutoff = Date.now() - days * 86400000
+    for (const chat of this.state.chatsById.values()) {
+      if (chat.updatedAt <= cutoff) yield chat.id
+    }
+  }
+
   async saveHistorySpace(days: number, preview: boolean, busy: () => boolean, allowed?: Set<string>) {
     const cutoff = Date.now() - days * 86400000
     const ids: string[] = []
     let bytes = 0, skipped = 0
-    for (const chat of [...this.state.chatsById.values()]) {
+    const candidates = allowed ?? this.inactiveHistoryIds(days)
+    for (const key of candidates) {
+      const chat = this.state.chatsById.get(key)
+      if (!chat) continue
       const { id, updatedAt } = chat
-      if (!(updatedAt <= cutoff) || !/^[a-zA-Z0-9_-]+$/.test(id) || (allowed && !allowed.has(id))) continue
+      if (!(updatedAt <= cutoff) || !/^[a-zA-Z0-9_-]+$/.test(id)) continue
       if (busy()) break
       try {
-        const saved = await optimizeHistory(this.transcriptPath(id), replace => {
-          const run = this.writeChain.then(async () => {
-            if (busy() || this.state.chatsById.get(id)?.updatedAt !== updatedAt) return 0
-            const result = await replace()
-            if (result) this.transcriptRevisions.set(id, createTranscriptRevision())
-            return result
-          })
-          this.writeChain = run.then(() => {}, () => {})
-          return run
-        }, preview)
+        const file = this.transcriptPath(id)
+        const state = await historyState(file)
+        if (state && state.openedAt > cutoff) continue
+        const interrupted = () => busy() || this.openingHistory.has(id)
+        const saved = await optimizeHistory(file, replace => this.replaceHistory(id, async () => {
+          if (interrupted() || this.state.chatsById.get(id)?.updatedAt !== updatedAt) return 0
+          const latest = await historyState(file)
+          if (interrupted() || (latest && latest.openedAt > cutoff)) return 0
+          // Mark first so even a crash after rename leaves a restorable transcript.
+          await setHistoryState(file, { openedAt: latest?.openedAt ?? 0, packed: true })
+          return replace()
+        }), preview, interrupted)
         if (saved) { ids.push(id); bytes += saved }
       } catch { skipped++ }
     }

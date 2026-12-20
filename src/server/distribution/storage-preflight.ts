@@ -17,7 +17,7 @@ async function bytes(file:string): Promise<number> {
   return total
 }
 
-async function shortage(dir:string, required:number) {
+export async function shortage(dir:string, required:number) {
   let available: number
   if (process.platform === "darwin") {
     // Use the native volume report on both Intel and Apple Silicon. Do not
@@ -43,7 +43,7 @@ export async function preflight(deployment:UpdateDeployment, packageBytes:number
   const required = packageBytes + reserve + (move ? 0 : data)
   if (move && await shortage(move, data*2 + reserve)) throw Error("Not enough space for both copies on the destination. Keep your original location.")
   const missing = await shortage(root, required)
-  if (missing) throw Error("Free at least "+amount(missing)+" more on the update drive and try again. Review backups in Settings → Storage.")
+  if (missing) throw Error("Free at least "+amount(missing)+" more on the update drive and try again.")
 }
 
 // Online updates snapshot into ManagedUpdates and stage a full restore beside

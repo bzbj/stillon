@@ -1276,6 +1276,7 @@ describe("ws-router", () => {
     const router = createWsRouter({
       store: {
         state,
+        openChatHistory: async () => {},
         getRecentChatHistory: async (_chatId: string, recentLimit: number) => {
           appliedLimits.push(recentLimit)
           return {

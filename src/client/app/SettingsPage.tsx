@@ -145,7 +145,6 @@ const sidebarItems = [
     icon: MonitorSmartphone,
     subtitle: "",
   },
-  { id: "storage", label: "Storage", icon: Gauge, subtitle: "This computer only" },
   { id: "integrations", label: "Integrations", icon: Code, subtitle: "Early access." },
   {
     id: "about",
@@ -160,7 +159,7 @@ type SidebarPageId = SidebarItem["id"]
 const showStorage = () => typeof window !== "undefined" && window.location?.hostname === "127.0.0.1"
 
 export function resolveSettingsSectionId(sectionId: string | undefined): SidebarPageId | null {
-  if (sectionId === "storage" && !showStorage()) return null
+  if (sectionId === "storage") return showStorage() ? "about" : null
   if (sectionId === "addons") return "integrations"
   if (sectionId === "keybindings" || sectionId === "quick-commands") return "skills"
   if (sectionId === "changelog" || sectionId === "general") return "about"
@@ -1907,7 +1906,7 @@ function OwnerSettingsPage() {
   const [releases, setReleases] = useState<GithubRelease[]>([])
   const [changelogError, setChangelogError] = useState<string | null>(null)
   const setupComplete = useSetupComplete()
-  const visibleSidebarItems = sidebarItems.filter(item => item.id === "storage" ? showStorage() : item.id !== "welcome" || !setupComplete)
+  const visibleSidebarItems = sidebarItems.filter(item => item.id !== "welcome" || !setupComplete)
   const catalog = useCodexModelPolicyStore(store => store.snapshot)
   const [modelSync, setModelSync] = useState<"idle" | "pending" | "failed">("idle")
   const syncingModels = useRef(false)
@@ -2577,8 +2576,6 @@ function OwnerSettingsPage() {
                     </section>
                 ) : selectedPage === "remote" ? (
                   <RemoteAccessSettings onSignOut={state.handleSignOut} />
-                ) : selectedPage === "storage" ? (
-                  <StorageSettings />
                 ) : selectedPage === "network" ? (
                   <NetworkSettingsSection state={state} />
                 ) : selectedPage === "integrations" ? (
@@ -2958,6 +2955,7 @@ function OwnerSettingsPage() {
                       <div><div className="text-sm font-medium">App Version</div><p className="mt-1 text-[13px] text-muted-foreground">{RELEASE_EDITION} Version {appVersion}</p></div>
                       <SettingsHeaderButton onClick={retryChangelog} disabled={changelogStatus === "loading"} icon={<RefreshCw className={cn("h-4 w-4", changelogStatus === "loading" && "animate-spin")} />}>Check for Updates</SettingsHeaderButton>
                     </div>
+                    {showStorage() && <StorageSettings />}
                     <h2 className="py-5 text-base font-semibold">Release notes</h2>
                   <ChangelogSection
                     onVersion={setAppVersion}

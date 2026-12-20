@@ -56,7 +56,8 @@ int main(int argc, const char *argv[]) {
     BOOL migration = !installed && ([[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@"deployment.json"]] ||
       [[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@"service-registration.json"]]);
     NSString *active = readJSON([root stringByAppendingPathComponent:@"control.json"])[@"runtime"];
-    BOOL upgrade = installed && newerVersion(readJSON([runtime stringByAppendingPathComponent:@"package.json"])[@"version"], active ? readJSON([active stringByAppendingPathComponent:@"package.json"])[@"version"] : nil);
+    BOOL upgrade = (installed || migration) && newerVersion(readJSON([runtime stringByAppendingPathComponent:@"package.json"])[@"version"], active ? readJSON([active stringByAppendingPathComponent:@"package.json"])[@"version"] : nil);
+    if (upgrade) migration = NO;
     if (uninstall || migration || upgrade || !installed) {
       NSAlert *prompt = [[NSAlert alloc] init];
       prompt.messageText = uninstall ? @"Remove StillOn background services?" : migration ? @"Migrate to the installer version?" : upgrade ? @"Upgrade StillOn?" : @"Set up StillOn on this Mac?";
@@ -65,7 +66,7 @@ int main(int argc, const char *argv[]) {
         : migration
           ? @"A registered source service may need a Git download and a local build rehearsal. Continue only for your own trusted source checkout. Your chats, settings, themes and connection settings will be kept. Source code changes stay in the previous runtime and are not applied to the installer version. Finish active agent tasks and close embedded terminals first. Future updates download prebuilt programs."
           : upgrade
-          ? @"Install the newer version from this app. Your data is backed up before switching; the previous version is restored if the update fails. Finish active agent tasks and close embedded terminals first."
+          ? @"Finish active tasks and close embedded terminals. StillOn will back up your conversations and restart with your existing service settings."
           : @"StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. You can set up Codex in StillOn or use an existing Claude Code installation.";
       [prompt addButtonWithTitle:uninstall ? @"Remove services" : migration ? @"Migrate and open" : upgrade ? @"Upgrade and open" : @"Set up and open"];
       [prompt addButtonWithTitle:@"Cancel"];
@@ -137,7 +138,7 @@ int main(int argc, const char *argv[]) {
           alert.informativeText = label.stringValue;
           [alert runModal];
         }
-        if (!failed && !uninstall && !installed) reviewPermissions();
+        if (!failed && !uninstall && !installed && !upgrade) reviewPermissions();
         [NSApp terminate:nil];
       });
     });

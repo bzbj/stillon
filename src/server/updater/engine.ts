@@ -387,6 +387,7 @@ export async function enqueueUpdate(deployment: UpdateDeployment, target: string
   // A separate exclusive request file prevents requests from overwriting worker state.
   const handle = await open(request, "wx", 0o600)
   try {
+    if (await desktopTransitionPending(deployment.root)) throw new Error("Desktop installation in progress.")
     const stateFile = path.join(deployment.root, "state.json")
     const previous = await exists(stateFile) ? await json<UpdateState>(stateFile) : null
     if (previous && !FINISHED_PHASES.has(previous.phase)) throw new Error("An update or recovery is already pending.")

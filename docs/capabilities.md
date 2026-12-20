@@ -241,9 +241,9 @@ catalog. Advanced preview, selection and local file reload remain separate.
 
 ### Windows upgrade storage
 
-Only the interactive local Windows desktop launcher offers a C: to D: profile
-move during a managed desktop upgrade. No browser, Agent API, remote adapter,
-or Connect command can request it. The original stays available for rollback
+Windows desktop setup defaults to the current account and upgrades in place.
+Only the authorized local About page can request a C: to D: profile move,
+which requires separate confirmation in the desktop launcher. The original stays available for rollback
 until the new service is verified. A changed original is retained. Missing
 selected storage blocks startup. Test cancellation, occupied destinations,
 copy failures, interrupted activation and rollback before distribution.
@@ -254,26 +254,42 @@ A damaged saved Connect origin must never select the package fallback.
 
 ### Local storage maintenance
 
-Settings → Storage is restricted to a direct 127.0.0.1 browser on macOS
+Settings → About → Data location is restricted to a direct 127.0.0.1 browser on macOS
 or Windows. POST /api/storage runs after normal authentication. The server
 checks local ingress, same-origin browser metadata and the client socket's
 browser process. Unsupported browsers, unverified peers, proxy headers,
 remote owners, guests and delegated callers cannot inspect storage. A local
 process name is a transport check, not an OS user authentication mechanism.
 
-Scan reports allocated blocks in the active profile, managed updates and
-recognized app directory. It excludes project directories and counts hard
-links once. Shared filesystem blocks may reduce actual savings. History
-optimization uses independently encoded JSONL records and atomic replacement.
-Use this release or later to read optimized chats. Running tasks prevent
-optimization. Windows desktop installs on the default C: profile can request
+Reading the active profile location uses installation records and never
+walks the data tree or waits on the maintenance lock. The browser cannot
+change backup policy, remove backups or packages, or trigger compression.
+Existing backup consent is unchanged.
+
+On managed desktop installations, an idle timer considers one transcript
+per minute from the chat index after 30 days of inactivity. It skips
+non-managed profiles, pending updates, incompatible previous runtimes
+(before 0.8.10), low space, active tasks and changing files. Rewriting
+uses verified lossless line encoding and atomic replacement. Workspace
+files, attachments and backups are outside this operation. Opening a chat
+through either browser entry restores packed records when space permits
+and restarts the 30-day idle period without changing sidebar order.
+Background reads do not reset it. Use 0.8.10
+or newer to read optimized chats. Windows desktop installs on the default C: profile can request
 a move to fixed NTFS D: via the native launcher.
 
 Desktop upgrades check available space without changing backup preferences
-or deleting snapshots during preflight. Settings → Storage offers automatic
-rotation for future successful updates only. Each opt-in starts a new batch. Disabling it ends that batch.
-Keep two verified restore points and preserve unverified data. Review older
-snapshots separately before permanent removal. Maintenance requires the
+or deleting snapshots during preflight. Previously authorized rotation retains two
+verified recovery points and preserves unverified and pre-consent backups.
+Maintenance requires the
 worker lease and a consistent successful update journal. Unresolved recovery
 and unrecognized installations may require manual repair. Check current disk
 space again after maintenance.
+
+The desktop installer replaces the managed controller and bundled Bun during an upgrade.
+About continues to discover stable releases and update the application runtime.
+Both paths use the same worker lease, request slot and recovery state. Pending
+desktop installation suppresses About discovery even before the first update.
+On macOS, matching LaunchAgents can retain proxy variables and an existing
+daily updater schedule. Explicit updates wake the updater immediately.
+Unrecognized commands or service ownership changes block replacement.

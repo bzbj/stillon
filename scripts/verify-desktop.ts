@@ -1,5 +1,5 @@
 import { assertAppearanceFixture, seedAppearanceFixture } from "./appearance-fixture"
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, realpath, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { artifactName, bunRelativePath, unpackBundle, verifyBundle } from "../src/server/distribution/bundle"
@@ -15,7 +15,7 @@ import { prepareTransport, readRuntimeTransport, transportRoot } from "../src/se
 const target = updateTarget()
 const expectedConnect = desktopConnectConfig(process.env)
 const archive = path.resolve("dist/desktop/release", artifactName(pkg.version, target.platform, target.architecture))
-const root = await mkdtemp(path.join(os.tmpdir(), "stillon-desktop-acceptance-"))
+const root = await mkdtemp(path.join(await realpath(os.tmpdir()), "stillon-desktop-acceptance-"))
 const runtime = path.join(root, "extracted", "runtime with spaces")
 const profile = path.join(root, "profile")
 const native = process.argv.includes("--native")
