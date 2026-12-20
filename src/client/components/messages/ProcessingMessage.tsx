@@ -1,12 +1,36 @@
-import { useState } from "react"
+import type { HydratedTranscriptMessage } from "../../../shared/types"
+import { useEffect, useState } from "react"
 import { Loader2, X } from "lucide-react"
 import { ShinyLabel } from "../ui/animated-shiny-text"
 import { MetaRow, MetaContent } from "./shared"
 
-const WORKING_LABELS = [
-  "Working…", "Thinking it through…", "Connecting the dots…",
-  "Putting it together…", "Mulling it over…", "On it…",
+const THINKING_LABELS = [
+  "Connecting the dots…", "Still thinking…", "Finding the thread…",
+  "Pondering…", "Piecing it together…", "Seeing the bigger picture…",
 ]
+
+export function workingLabel(step: number, latest?: HydratedTranscriptMessage) {
+  if (latest?.kind === "assistant_text" && latest.finalAnswer) return "Finishing touches…"
+  if (step === 0) return "On it…"
+  // Keep the brand line for two intervals between shorter activity hints.
+  if (step % 3 !== 1) return "Still on it…"
+  if (latest && !latest.hidden &&
+      ((latest.kind === "tool_summary" && latest.pending) ||
+       (latest.kind === "tool" && latest.result === undefined)) && !latest.isError) {
+    if (latest.toolKind === "web_search") return step === 1 ? "Looking into it…" : "Digging deeper…"
+    if (latest.toolKind === "write_file" || latest.toolKind === "edit_file") return "Taking shape…"
+  }
+  return THINKING_LABELS[Math.floor(step / 3) % THINKING_LABELS.length]
+}
+
+function WorkingLabel({ latest }: { latest?: HydratedTranscriptMessage }) {
+  const [step, setStep] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setStep(value => value + 1), 12_000)
+    return () => clearInterval(timer)
+  }, [])
+  return <ShinyLabel role="status" className="working-label mx-0 text-sm">{workingLabel(step, latest)}</ShinyLabel>
+}
 
 const STATUS_LABELS: Record<string, string> = {
   connecting: "Connecting...",
@@ -21,10 +45,10 @@ const STATUS_LABELS: Record<string, string> = {
 
 interface ProcessingMessageProps {
   status?: string
+  latest?: HydratedTranscriptMessage
 }
 
-export function ProcessingMessage({ status }: ProcessingMessageProps) {
-  const [workingLabel] = useState(() => WORKING_LABELS[Math.floor(Math.random() * WORKING_LABELS.length)])
+export function ProcessingMessage({ status, latest }: ProcessingMessageProps) {
   const label = status && STATUS_LABELS[status]
   const isFailed = status === "failed" || status === "stop_failed"
 
@@ -32,7 +56,7 @@ export function ProcessingMessage({ status }: ProcessingMessageProps) {
     <MetaRow className="ml-[1px]">
       <MetaContent>
         {!label ? (
-          <ShinyLabel role="status" className="working-label mx-0 text-sm">{workingLabel}</ShinyLabel>
+          <WorkingLabel latest={latest} />
         ) : (
           <>
             {isFailed ? (
