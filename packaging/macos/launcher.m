@@ -97,11 +97,6 @@ int main(int argc, const char *argv[]) {
       if (uninstall) [args addObject:@"--uninstall"];
       else if (migration) [args addObject:@"--migrate"];
       else if (upgrade) [args addObject:@"--update"];
-      if (upgrade) {
-        NSMutableDictionary *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
-        env[@"STILLON_INTERACTIVE_STORAGE"] = @"1";
-        task.environment = env;
-      }
       task.arguments = args;
       task.currentDirectoryURL = [NSURL fileURLWithPath:runtime];
       NSPipe *pipe = [NSPipe pipe]; task.standardOutput = pipe; task.standardError = pipe;

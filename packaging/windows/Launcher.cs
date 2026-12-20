@@ -579,7 +579,6 @@ static partial class Launcher {
       start.EnvironmentVariables["STILLON_DESKTOP_SEED_PARENT"] = BaseFolder;
       start.EnvironmentVariables.Remove("STILLON_MOVE_PROFILE");
 #if !UI_TEST
-      if (upgrade) start.EnvironmentVariables["STILLON_INTERACTIVE_STORAGE"] = "1";
       if (upgrade && !uninstall && UserHome.StartsWith(@"C:\", StringComparison.OrdinalIgnoreCase)
           && !File.Exists(Location) && !File.Exists(Path.Combine(UserHome, ".stillon-data-location"))
           && Directory.Exists(Path.Combine(UserHome, ".stillon")) && Directory.Exists(@"D:\")) {

@@ -222,7 +222,7 @@ export class EventStore {
   private readonly transcriptRevisions = new Map<string, string>()
   private replayArchivedLogs = false
 
-  constructor(dataDir = getDataDir(profileHome()), private readonly statisticsEpoch: () => string | null = () => null) {
+  constructor(dataDir = path.normalize(getDataDir(profileHome())), private readonly statisticsEpoch: () => string | null = () => null) {
     this.dataDir = dataDir
     this.snapshotPath = path.join(this.dataDir, "snapshot.json")
     this.snapshotBackupPath = `${this.snapshotPath}.bak`

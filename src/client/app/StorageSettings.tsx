@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button } from "../components/ui/button"
 
 interface Summary {
@@ -10,6 +10,7 @@ interface Summary {
   canMove: boolean
   automatic: boolean
   partial: boolean
+  incomplete?: ("user" | "packages" | "backups")[]
 }
 type Snapshot = { id: string, date: string, bytes: number, version: string }
 type Reply = Summary & { token: string, items: Snapshot[], bytes: number, count: number, skipped: number }
@@ -33,14 +34,17 @@ async function request(action: string, fields = {}, signal?: AbortSignal): Promi
 export function StorageSettings() {
   const [stats, setStats] = useState<Summary>()
   const [days, setDays] = useState(30)
-  const [adjust, setAdjust] = useState(false)
+  const [estimate, setEstimate] = useState<Reply>()
+  const analysis = useRef<AbortController | null>(null)
   const [checkedPackages, setCheckedPackages] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState("")
+  const busy = !!pending
   const [notice, setNotice] = useState("")
   const [review, setReview] = useState<Reply>()
   const [selected, setSelected] = useState<string[]>([])
   async function run(action: string, signal?: AbortSignal) {
-    setBusy(true)
+    setPending(action)
+    setEstimate(undefined)
     setNotice("")
     setReview(undefined)
     try {
@@ -50,9 +54,14 @@ export function StorageSettings() {
         return
       }
       if (action === "estimate") {
-        const estimate = await request(action, {days})
-        if (!estimate.bytes) { setNotice("No eligible chats in this range. Skipped: " + estimate.skipped); return }
-        if (!confirm(`Save about ${size(estimate.bytes)} across ${estimate.count} chats? All messages will remain available.`)) return
+        analysis.current = new AbortController()
+        signal = analysis.current.signal
+        const plan = await request(action, {days}, signal)
+        if (signal.aborted) return
+        if (plan.bytes) setEstimate(plan)
+        else setNotice("No eligible chats in this range. Skipped: " + plan.skipped)
+        return
+      } else if (action === "save" && estimate) {
         const done = await request("save", { days, token: estimate.token })
         setNotice(`Reduced chat files by ${size(done.bytes)}. Skipped: ${done.skipped}.`)
       } else if (action === "review") {
@@ -72,48 +81,67 @@ export function StorageSettings() {
       setStats(await request("scan", {}, signal))
     } catch (error) {
       if (!signal?.aborted) setNotice(error instanceof Error ? error.message : "Unable to check storage.")
-    } finally { if (!signal?.aborted) setBusy(false) }
+    } finally { if (!signal?.aborted) setPending("") }
   }
   useEffect(() => {
     const controller = new AbortController()
     const timer = setTimeout(() => void run("scan", controller.signal), 50)
-    return () => { clearTimeout(timer); controller.abort() }
+    return () => { clearTimeout(timer); controller.abort(); analysis.current?.abort() }
   }, [])
+  const partial = stats && (!stats.managed || stats.partial)
+  function capacity(group: "user" | "packages" | "backups") {
+    if (!stats || (group !== "user" && !stats.managed)) return "Unavailable"
+    if (stats.incomplete?.includes(group)) return stats[group] ? size(stats[group]) + " (partial)" : "Unable to verify"
+    return size(stats[group])
+  }
   const total = stats ? stats.user + stats.packages + stats.backups : 0
   return <fieldset disabled={busy} className="min-w-0 space-y-5 py-4 text-sm">
-    <div role="status" className="text-muted-foreground">{busy ? "Checking storage…" : notice}</div>
+    <div role="status" className="text-muted-foreground">{pending === "estimate" ? "Analyzing chats…" : pending === "save" ? "Saving space…" : busy ? "Checking storage…" : notice}</div>
     {!stats && !busy && <Button onClick={() => run("scan")}>Retry</Button>}
     {stats && <>
       <div className="space-y-3 rounded-xl border p-5">
-        <div><strong className="text-2xl">{size(total)}</strong> on this computer</div>
-        <div className="flex h-3 overflow-hidden rounded-full" aria-hidden>
+        <div><strong className="text-2xl">{partial && !total ? "Unavailable" : size(total)}</strong> {partial ? "verified so far" : "on this computer"}</div>
+        {!partial && total > 0 && <div className="flex h-3 overflow-hidden rounded-full" aria-hidden>
           {[stats.packages,stats.user,stats.backups].map((value,i) => <span key={i} style={{flex:value, background:["#7754da","#23ad96","#669aee"][i]}} />)}
-        </div>
+        </div>}
         <div className="flex flex-wrap justify-between gap-2">
-          <span>App &amp; Updates · {size(stats.packages)}</span>
-          <span>User Data · {size(stats.user)}</span>
-          <span>Backups · {size(stats.backups)}</span>
+          <span>App &amp; Updates · {capacity("packages")}</span>
+          <span>User Data · {capacity("user")}</span>
+          <span>Backups · {capacity("backups")}</span>
         </div>
-        {(!stats.managed || stats.partial) && <p>Partial estimate. Some locations could not be verified.</p>}
+        {partial && <div className="space-y-2">
+          <p>{stats.managed ? "Some locations could not be fully scanned." : "Only user data could be checked. The managed installation could not be verified."}</p>
+          <Button variant="outline" onClick={()=>run("scan")}>Retry</Button>
+        </div>}
       </div>
-      {stats.managed && stats.backups > 0 && !checkedPackages && <Button variant="outline" onClick={()=>run("packages")}>Clean up obsolete app files</Button>}
+      {stats.managed && !checkedPackages && <Button variant="outline" onClick={()=>run("packages")}>Clean up obsolete app files</Button>}
       <section className="space-y-3 border-t pt-5">
-        <h3 className="font-semibold">User Data · {size(stats.user)}</h3>
+        <h3 className="font-semibold">User Data · {capacity("user")}</h3>
         <p className="break-all text-muted-foreground">{stats.profile}</p>
         {stats.canMove && <div><p>Move chats and settings to D:. Your app, updates and workspace files stay where they are.</p>
           <Button variant="outline" onClick={()=>run("move")}>Move data…</Button></div>}
         <p>Keep every message. Open and continue chats as usual.</p>
         <div className="flex flex-wrap items-center gap-3">
-          {adjust ? <label>Inactive for at least <select className="rounded-md border bg-background p-1" value={days} onChange={event=>setDays(Number(event.target.value))}>
+          <label>Inactive for <select aria-label="Inactivity period" disabled={busy}
+            className="cursor-pointer rounded bg-background font-medium text-primary"
+            value={days} onChange={event=>{setDays(Number(event.target.value)); setEstimate(undefined); setNotice("")}}>
             {[7,30,90].map(d=><option key={d} value={d}>{d} days</option>)}
-          </select></label> : <span>Inactive for {days} days or more</span>}
-          <button type="button" className="text-primary underline" aria-expanded={adjust} onClick={()=>setAdjust(!adjust)}>{adjust ? "Done" : "Adjust"}</button>
-          <Button onClick={()=>run("estimate")}>Save space…</Button>
+          </select> or more</label>
+          {!estimate && <Button className="h-auto whitespace-normal" onClick={()=>run("estimate")}>
+            {pending === "estimate" ? "Analyzing… Please stay on this page." : pending === "save" ? "Saving space…" : "Save space…"}
+          </Button>}
         </div>
+        {estimate && <div className="space-y-2 rounded-lg border p-3">
+          <p role="status">Save about {size(estimate.bytes)} across {estimate.count} chats? All messages will remain available.</p>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={()=>setEstimate(undefined)}>Cancel</Button>
+            <Button onClick={()=>run("save")}>Save space</Button>
+          </div>
+        </div>}
       </section>
       {stats.managed && <section className="space-y-3 border-t pt-5">
-        <h3 className="font-semibold">Backups · {size(stats.backups)}</h3>
-        <p>Keep two verified recovery points. Automatic removal only applies to future backups while enabled.</p>
+        <h3 className="font-semibold">Backups · {capacity("backups")}</h3>
+        <p>Automatic removal is {stats.automatic ? "on" : "off"}. When enabled, it keeps the two latest verified recovery points from new backups. Existing backups stay unchanged.</p>
         <div className="flex flex-wrap gap-3">
           <Button variant="outline" onClick={()=>run(stats.automatic?"disable":"enable")}>{stats.automatic?"Stop automatic removal":"Enable automatic removal…"}</Button>
           {!!stats.backups && <Button variant="outline" onClick={()=>run("review")}>Review older backups</Button>}

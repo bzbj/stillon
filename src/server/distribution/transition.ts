@@ -180,7 +180,7 @@ export async function requestDesktopTransition(source: string, root: string, rep
   }
   const installedBytes = direct ? 0 : Object.values(bundle.files).reduce((sum,file)=>sum+file.size,0)
   await preflight(oldDeployment, installedBytes + bundle.files[bunRelativePath(oldDeployment.platform)].size + bundle.files["runtime/controller.js"].size,
-    moveRoot, process.env.STILLON_INTERACTIVE_STORAGE === "1")
+    moveRoot)
   await assertIdle(oldDeployment)
   if (direct) step?.("direct")
   else {
