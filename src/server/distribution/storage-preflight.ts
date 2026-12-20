@@ -33,8 +33,22 @@ async function bytes(file:string): Promise<number> {
 }
 
 async function shortage(dir:string, required:number) {
-  const stat = await statfs(dir)
-  return Math.max(0, required - stat.bavail * stat.bsize)
+  let available: number
+  if (process.platform === "darwin") {
+    // Use the native volume report on both Intel and Apple Silicon. Do not
+    // parse the mount point, which can contain spaces or non-ASCII text.
+    const { stdout } = await promisify(execFile)("/bin/df", ["-kP", dir], {
+      timeout: 10000, env: { LC_ALL: "C", PATH: "/usr/bin:/bin" },
+    })
+    const fields = stdout.split("\n")[1]?.match(/^.+?\s+\d+\s+\d+\s+(-?\d+)\s+\d+%\s/)
+    if (!fields) throw Error("Could not verify available disk space. Check the installation drive.")
+    available = Number(fields[1]) * 1024
+  } else {
+    const stat = await statfs(dir)
+    available = stat.bavail * stat.bsize
+  }
+  if (!Number.isFinite(available)) throw Error("Could not verify available disk space.")
+  return Math.max(0, required - Math.max(0, available))
 }
 
 export async function preflight(deployment:UpdateDeployment, packageBytes:number, move:string|undefined, interactive:boolean) {
