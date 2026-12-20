@@ -17,7 +17,7 @@ async function bytes(file:string): Promise<number> {
   return total
 }
 
-async function shortage(dir:string, required:number) {
+export async function shortage(dir:string, required:number) {
   let available: number
   if (process.platform === "darwin") {
     // Use the native volume report on both Intel and Apple Silicon. Do not
