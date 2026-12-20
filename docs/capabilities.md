@@ -271,4 +271,10 @@ worker lease and a consistent successful update journal. Unresolved recovery
 and unrecognized installations may require manual repair. Check current disk
 space again after maintenance.
 
-Internal upgrade installer R2 only. The local native installer can replace the active managed runtime after user confirmation, an authenticated idle check and a probe. It reuses the registered controller and existing profile. The installer verifies startup and transcript filenames and uses the managed rollback journal. Remote clients cannot invoke this entrypoint. Unknown or busy managed instances stop before switching.
+Preview 3 (0.8.10.3) replaces the managed controller and bundled Bun from the local installer.
+About continues to discover stable releases and update the application runtime.
+Both paths use the same worker lease, request slot and recovery state. Pending
+desktop installation suppresses About discovery even before the first update.
+On macOS, matching LaunchAgents can retain proxy variables and an existing
+daily updater schedule. Explicit updates wake the updater immediately.
+Unrecognized commands or service ownership changes block replacement.
