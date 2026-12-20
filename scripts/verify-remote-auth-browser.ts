@@ -105,6 +105,14 @@ try {
     assert.equal(await originalMenu!.evaluate(element => element === document.querySelector('[aria-label="Synthetic Project workspace options"]')), true, "The menu button must stay mounted")
     assert.equal(await originalComposer!.evaluate(element => element.isConnected), true, "Reconnecting must keep the home composer mounted")
     assert.equal(await composer.inputValue(), "Unsent home draft")
+    const switcher = page.getByRole("button", { name: "Switch computer or workspace" })
+    const description = status === "connected" ? "Connected to this machine"
+      : status === "connecting" ? "Reconnecting to this machine" : "This machine is currently unreachable"
+    const indicator = page.getByRole("img", { name: description })
+    await indicator.waitFor({ state: "visible", timeout: 5000 })
+    assert.equal(await switcher.getAttribute("title"), "Switch computer or workspace")
+    const buttonBounds = await switcher.boundingBox()
+    assert.ok(buttonBounds && (await indicator.boundingBox())!.x >= buttonBounds.x + buttonBounds.width)
     assert.deepEqual(await header.boundingBox(), bounds, "Connection changes must not reflow sidebar headers")
     assert.equal(await page.getByText("Reconnecting…", { exact: true }).count(), 0)
     await menu.click()

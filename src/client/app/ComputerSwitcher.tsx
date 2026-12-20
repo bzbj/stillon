@@ -6,7 +6,7 @@ import { cn } from "../lib/utils"
 
 type Choice = Pick<ConnectHost, "name" | "url" | "online"> & { current: boolean; paused?: boolean; machineName?: string }
 type Destinations = { hosts: Choice[] | null; shares: Choice[] | null }
-type Props = { guest: boolean; href: string; description: string; dot: string }
+type Props = { guest: boolean; href: string }
 
 export function sharedChoices(entries: SharedWorkspaceEntry[], origin: string): Choice[] {
   return entries.filter(w => w.accepted).map(w => ({
@@ -56,23 +56,21 @@ function DestinationsGroup({ title, items, computers = false }: { title: string;
   </section>
 }
 
-export function SwitcherView({ guest, href, description, dot, data, open, onOpenChange }: Props & {
+export function SwitcherView({ guest, href, data, open, onOpenChange }: Props & {
   data: Destinations | undefined; open: boolean; onOpenChange: (open: boolean) => void
 }) {
-  if (guest) return <a href={href + "#shared-workspaces"} title={description}
+  if (guest) return <a href={href + "#shared-workspaces"}
     className="flex items-center gap-1.5 rounded-lg p-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
     <ArrowLeft className="size-4" />Shared with me
-    <span className={cn("size-2 shrink-0 rounded-full", dot)} />
   </a>
   const failed = data && (!data.hosts || !data.shares)
   const alternative = data && [...(data.hosts ?? []), ...(data.shares ?? [])].some(item => !item.current)
   const label = "Switch computer or workspace"
   return <Popover open={open} onOpenChange={onOpenChange}>
     <PopoverTrigger asChild>
-      <button type="button" aria-label={label} title={`${label} · ${description}`}
-        className="relative flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted">
+      <button type="button" aria-label={label} title={label}
+        className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted">
         <Monitor className="size-4" />
-        <span className={cn("absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-background", dot)} />
       </button>
     </PopoverTrigger>
     <PopoverContent side="top" align="end" aria-label={label} className={cn(

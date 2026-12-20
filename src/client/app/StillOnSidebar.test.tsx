@@ -227,7 +227,11 @@ test("guests return to the portal instead of browsing destinations", () => {
     expect(html).toContain("Settings")
     expect(html).not.toContain("Usage")
     expect(html).not.toContain("Synthetic Mac")
-    expect(html).toContain("Connected to this workspace")
+    expect(html).toContain('role="img" aria-label="Connected to this workspace"')
+    const link = html.match(/<a [^>]*#shared-workspaces[^>]*>.*?<\/a>/s)?.[0]
+    expect(link).toContain("Shared with me")
+    expect(link).not.toContain("bg-emerald")
+    expect(html).toContain("bg-emerald-400")
     expect(html).not.toContain("Switch computer →")
     expect(html).toContain("/computers#shared-workspaces")
     expect(html).not.toContain("Switch workspace")
