@@ -501,22 +501,11 @@
 
 }
 
-.working-label {
-  color: hsl(var(--muted-foreground));
-}
-
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  @supports (background-clip: text) {
-    .working-label {
-      background: linear-gradient(100deg, hsl(var(--muted-foreground)) 40%, hsl(var(--foreground)) 50%, hsl(var(--muted-foreground)) 60%) 100% 0 / 250% 100%;
-      background-clip: text;
-      color: transparent;
-      animation: working-sweep 2.4s ease-in-out infinite;
-    }
-
-    @keyframes working-sweep {
-      75%, 100% { background-position: 0 0; }
-    }
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .working-label {
+    animation: none;
+    background-image: none;
+    color: hsl(var(--muted-foreground));
   }
 }
 
