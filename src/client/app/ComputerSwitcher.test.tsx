@@ -16,7 +16,7 @@ function trigger(entries: SharedWorkspaceEntry[], hosts: typeof personal[] | nul
     data={{ hosts, shares: sharedChoices(entries, entry.url) }} />)
 }
 
-test("single-share guests have only a status dot, including pending invitations", () => {
+test("single-share guests return to the portal without listing pending invitations", () => {
   const html = trigger([entry, { ...other, accepted: false }])
   expect(html).not.toContain("<button")
   expect(html).toContain("Connected")
@@ -29,14 +29,14 @@ test("accepted shares show their computer even for unique names and offline dest
     { name: "Research", machineName: "Office PC", url: other.url, online: false, current: false },
   ])
   const html = trigger(entries)
-  expect(html).toContain("Switch workspace")
-  expect(html).not.toContain("computer")
+  expect(html).toContain("Shared with me")
+  expect(html).not.toContain("Office PC")
 })
 
 test("a personal destination preserves the return path when visiting a share", () => {
-  expect(trigger([entry], [personal])).toContain("Switch computer or workspace")
+  expect(trigger([entry], [personal])).toContain("/_connect/computers#shared-workspaces")
   expect(trigger([], [], false)).toContain("Switch computer or workspace")
-  expect(trigger([entry], null)).toContain("Switch workspace")
+  expect(trigger([entry], null)).not.toContain("Switch")
 })
 
 test("same-name shares on different computers keep distinct labels and links", () => {
