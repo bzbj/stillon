@@ -135,6 +135,7 @@ export class PreviewFiles {
       if (!download && info.size > FILE_PREVIEW_MAX_BYTES) return Response.json({ error: "Preview exceeds the 25 MB limit. Download the original file." }, { status: 413 })
       const type = !download && (renderer === "text" || renderer === "markdown") ? "text/plain; charset=utf-8" : imageContentType(file) ?? RESOURCE_TYPES[path.extname(file).toLowerCase()] ?? inferProjectFileContentType(file, Bun.file(file).type)
       const headers = new Headers({ "Content-Type": type, "Content-Length": String(info.size), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" })
+      if (download) headers.set("X-StillOn-File-Size", String(info.size))
       if (download) headers.set("Content-Disposition", `attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(path.basename(file)).replace(/['()*]/gu, c => '%' + c.charCodeAt(0).toString(16))}`)
       // Content endpoints never execute active documents on the application origin.
       headers.set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
@@ -143,7 +144,6 @@ export class PreviewFiles {
           return Response.json({error:"INVALID_OFFSET"},{status:416})
         const end = Math.min(info.size, chunkOffset + 192 * 1024)
         headers.set("Content-Length", String(end - chunkOffset))
-        headers.set("X-StillOn-File-Size",String(info.size))
         return new Response(Bun.file(file).slice(chunkOffset,end), {headers})
       }
       return new Response(request.method === "HEAD" ? null : Bun.file(file), { headers })
