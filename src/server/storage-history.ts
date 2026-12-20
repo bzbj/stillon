@@ -1,6 +1,7 @@
 import path from "node:path"
+import { shortage } from "./distribution/storage-preflight"
 import { deflateRawSync, inflateRawSync } from "node:zlib"
-import { lstat, open, rename, statfs, unlink } from "node:fs/promises"
+import { lstat, open, rename, unlink } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import type { TranscriptEntry } from "../shared/types"
 
@@ -27,8 +28,7 @@ export async function optimizeHistory(file: string, commit: (replace: () => Prom
   const before = await lstat(file, { bigint: true })
   if (!before.isFile() || before.nlink !== 1n || before.size > 128n * 1024n * 1024n) return 0
   if (!preview) {
-    const space = await statfs(path.dirname(file), { bigint: true })
-    if (space.bavail * space.bsize < before.size + 64n * 1024n * 1024n || busy()) return 0
+    if (await shortage(path.dirname(file), Number(before.size) + 64 * 1024 * 1024) || busy()) return 0
   }
   const temp = file + "." + randomUUID() + ".tmp"
   const target = preview ? null : await open(temp, "wx", 0o600)
