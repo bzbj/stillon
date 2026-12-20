@@ -261,8 +261,11 @@ browser process. Unsupported browsers, unverified peers, proxy headers,
 remote owners, guests and delegated callers cannot inspect storage. A local
 process name is a transport check, not an OS user authentication mechanism.
 
-Reading the active profile location uses installation records and never
-walks the data tree or waits on the maintenance lock. The browser cannot
+The profile action returns the active runtime path before any disk checks.
+Windows checks migration eligibility separately in the background. Each
+request, including move, verifies the current socket owner. Windows uses
+the IPv4 owner PID table and process image name without starting PowerShell.
+No PID or authorization result is cached across requests. The browser cannot
 change backup policy, remove backups or packages, or trigger compression.
 Existing backup consent is unchanged.
 
