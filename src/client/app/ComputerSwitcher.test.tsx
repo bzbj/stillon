@@ -8,7 +8,7 @@ const entry: SharedWorkspaceEntry = {
   workspaceName: "Design", name: "Private Mac - Design", accepted: true, online: true,
   url: "https://w-a.example.com", invitationUrl: "https://example.com/invite",
 }
-const other = { ...entry, id: "b", hostId: "host-b", workspaceName: "Research", url: "https://w-b.example.com" }
+const other = { ...entry, id: "b", hostId: "host-b", machineName: "Office PC", workspaceName: "Research", url: "https://w-b.example.com" }
 const personal = { name: "Personal", online: true, current: false, url: "https://h-c.example.com" }
 function trigger(entries: SharedWorkspaceEntry[], hosts: typeof personal[] | null = [], guest = true) {
   return renderToStaticMarkup(<SwitcherView guest={guest} href="/_connect/computers" description="Connected"
@@ -22,11 +22,11 @@ test("single-share guests have only a status dot, including pending invitations"
   expect(html).toContain("Connected")
 })
 
-test("multiple accepted destinations remain workspace links without exposing host names", () => {
+test("accepted shares show their computer even for unique names and offline destinations", () => {
   const entries = [entry, { ...other, online: false }, { ...entry, accepted: false }]
   expect(sharedChoices(entries, entry.url)).toEqual([
-    { name: "Design", url: entry.url, online: true, current: true },
-    { name: "Research", url: other.url, online: false, current: false },
+    { name: "Design", machineName: "Private Mac", url: entry.url, online: true, current: true },
+    { name: "Research", machineName: "Office PC", url: other.url, online: false, current: false },
   ])
   const html = trigger(entries)
   expect(html).toContain("Switch workspace")
@@ -37,4 +37,12 @@ test("a personal destination preserves the return path when visiting a share", (
   expect(trigger([entry], [personal])).toContain("Switch computer or workspace")
   expect(trigger([], [], false)).toContain("Switch computer or workspace")
   expect(trigger([entry], null)).toContain("Switch workspace")
+})
+
+test("same-name shares on different computers keep distinct labels and links", () => {
+  const choices = sharedChoices([entry, { ...other, workspaceName: "Design" }], other.url)
+  expect(choices.map(({ machineName, name, url, current }) => [machineName, name, url, current])).toEqual([
+    ["Private Mac", "Design", entry.url, false],
+    ["Office PC", "Design", other.url, true],
+  ])
 })
