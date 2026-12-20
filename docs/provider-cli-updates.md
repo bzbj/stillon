@@ -12,8 +12,29 @@ global prefix; native installers receive the exact displayed version. Node.js
 and npm must remain available for npm installations. Homebrew, Winget, Bun,
 custom copies and ambiguous installations show an explanation and installation
 guide instead of attempting a replacement. App-managed components must be
-updated through their app. This does not change executable discovery or prefer
-an App-bundled CLI.
+updated through their app. Selecting a source is independent of installing a release.
+
+### Codex CLI source
+
+In Agent Engines → Codex → Configure, Automatic checks launcher versions and
+App Server support. It prefers a recognized native or global npm installation
+with its required tools, then Codex App, then other compatible executables.
+PATH order breaks ties. Installation permissions and network access still
+determine whether an update succeeds. Higher versions do not trigger a switch.
+
+Profiles with an existing snapshot or settings file retain their first working
+PATH choice on migration. The host remembers the automatic selection across
+restarts. If it becomes unavailable, an idle check can select a replacement
+and report it in Settings. Reapply priority explicitly to reconsider the order.
+Pinning a source prevents fallback. For Codex App the pin follows the installed
+application across versioned directory changes. An existing local custom path
+remains explicit. Host environment overrides disable remote changes.
+
+Switching requires idle agents, closed terminals and no model discovery or
+CLI maintenance. A busy request is rejected and can be retried after work ends.
+Selecting a CLI changes the host-wide engine for subsequent runs. The official
+installer is offered first on a new local installation. The existing managed
+installer remains optional.
 
 The CLI's own update behavior is reported separately. npm itself does not
 schedule CLI updates, but Claude's own updater also supports npm installations.

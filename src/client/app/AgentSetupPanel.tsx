@@ -1,3 +1,4 @@
+import { CodexSourcePicker } from "./CodexSourcePicker"
 import { isAddonProvider } from "../../shared/types"
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { CheckCircle2, ChevronDown, ExternalLink, Loader2, Terminal } from "lucide-react"
@@ -22,6 +23,7 @@ export function AgentSetupPanel({ initialProvider = "codex", machineName, onStat
   const [progress, setProgress] = useState("")
   const [confirmInstall, setConfirmInstall] = useState(false)
   const [existing, setExisting] = useState(false), [executable, setExecutable] = useState("")
+  const [sourceRevision, setSourceRevision] = useState(0)
   const [complete, setComplete] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const detailsId = useId()
@@ -37,7 +39,7 @@ export function AgentSetupPanel({ initialProvider = "codex", machineName, onStat
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || "Unable to check the Agent.")
       if (request.current !== id) return
-      setStatus(data); callbacks.current.onStatus(provider, data.state === "ready", data.version)
+      setSourceRevision(n => n + 1); setStatus(data); callbacks.current.onStatus(provider, data.state === "ready", data.version)
       setWaiting(null)
     } catch (error) { if (request.current === id) setError(error instanceof Error ? error.message : "Check failed.") }
     finally { if (request.current === id) setBusy(false) }
@@ -78,7 +80,7 @@ export function AgentSetupPanel({ initialProvider = "codex", machineName, onStat
       const response = await fetch(`/api/provider-setup/${provider}/executable`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ executable: value }) })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || "Unable to use this executable.")
-      setStatus(data); callbacks.current.onStatus(provider, data.state === "ready", data.version); setWaiting(null); setExisting(false)
+      setSourceRevision(n => n + 1); setStatus(data); callbacks.current.onStatus(provider, data.state === "ready", data.version); setWaiting(null); setExisting(false)
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to use this executable.") }
     finally { setBusy(false) }
   }
@@ -102,28 +104,30 @@ export function AgentSetupPanel({ initialProvider = "codex", machineName, onStat
     </div>}
     <div id={detailsId} hidden={canCollapse && !expanded} className="space-y-5">
     <div className={cn("space-y-3", !canCollapse && "border-t border-border pt-4")}><h3 className="text-sm font-semibold">{showProviderPicker ? "2. " : ""}Check {label} CLI</h3>
+      {provider === "codex" && (status || error) && (!canCollapse || expanded) && <CodexSourcePicker key={sourceRevision} disabled={busy} onChange={check} />}
       {!status ? <p className="flex items-center gap-2 text-sm text-muted-foreground">{busy && <Loader2 className="size-4 animate-spin" />}Checking for an existing installation…</p> : status.installed ? <div className="rounded-lg bg-muted/50 p-3 text-sm"><p className="font-medium">{status.source === "StillOn" ? "Managed by StillOn" : status.source === "Codex App" ? "Using Codex App" : "Existing CLI found"}{status.version ? ` · ${status.version}` : ""}</p><p className="mt-1 break-all font-mono text-xs text-muted-foreground">{status.executable}</p></div> : <>
         <p className="text-sm text-muted-foreground">Could not find {label} CLI on {machineName || "this computer"}. If you already installed it, recheck or choose its location.</p>
         {status.canOpenTerminal && <Button disabled={busy || Boolean(waiting)} onClick={() => setConfirmInstall(true)}>Install {label} CLI</Button>}
       </>}
       {status?.managedUpdate && status.canOpenTerminal && <Button disabled={busy} onClick={() => setConfirmInstall(true)}>Update to {status.managedUpdate}</Button>}
       {confirmInstall && status?.canOpenTerminal && (!status.installed || status.managedUpdate) && <div className="space-y-3 rounded-lg border border-border p-3">
-        {provider === "codex" && <>
+        {!status.installed && provider === "codex" && <Button disabled={busy} onClick={() => void openTerminal("install")}>Install with the official installer</Button>}
+        {provider === "codex" && <details open={status.installed}><summary className="cursor-pointer text-sm">StillOn-managed installation</summary>
           <p className="text-sm">Install a verified copy of Codex in StillOn’s data folder. No Node.js or Codex app required.</p>
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => void desktopSetup("managed")}>Install from npm</Button>
             <Button variant="outline" disabled={busy} onClick={() => void desktopSetup("mirror")}>Use npmmirror instead</Button>
           </div>
           <p className="text-xs text-muted-foreground">The optional third-party mirror uses the same integrity check.</p>
-        </>}
-        {!status.installed && <p className="text-sm">You can also run the official {label} installer in a terminal on {machineName || "this computer"}.</p>}
+        </details>}
+        {!status.installed && provider !== "codex" && <p className="text-sm">You can also run the official {label} installer in a terminal on {machineName || "this computer"}.</p>}
         <div className="flex flex-wrap gap-2">
-          {!status.installed && <Button disabled={busy} variant="outline" onClick={() => void openTerminal("install")}>Open terminal and install</Button>}
+          {!status.installed && provider !== "codex" && <Button disabled={busy} variant="outline" onClick={() => void openTerminal("install")}>Open terminal and install</Button>}
           <Button disabled={busy} variant="ghost" onClick={() => setConfirmInstall(false)}>Cancel</Button>
         </div>
       </div>}
       {progress && <p role="status" className="text-sm">{progress}</p>}
-      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => void check()}>{waiting === "install" ? "I have installed it · Recheck" : "Recheck installation"}</Button>{(status?.canOpenTerminal || (isAddonProvider(provider) && status?.canSelectExecutable)) && <Button variant="ghost" disabled={busy} onClick={() => setExisting(!existing)}>Use an existing CLI</Button>}{status?.source !== "StillOn" && cliActions}</div>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => void check()}>{waiting === "install" ? "I have installed it · Recheck" : "Recheck installation"}</Button>{(status?.canOpenTerminal || (isAddonProvider(provider) && status?.canSelectExecutable)) && <Button variant="ghost" disabled={busy} onClick={() => setExisting(!existing)}>{provider === "codex" ? "Advanced · Custom CLI path" : "Use an existing CLI"}</Button>}{status?.source !== "StillOn" && <div className="contents" key={sourceRevision}>{cliActions}</div>}</div>
       {existing && <div className="space-y-2 rounded-lg border border-border p-3"><label htmlFor={`${detailsId}-executable`} className="text-xs font-medium">Existing CLI executable</label><Input id={`${detailsId}-executable`} value={executable} onChange={event => setExecutable(event.target.value)} placeholder={status?.platform === "win32" ? `C:\\Users\\example\\.local\\bin\\${provider}.exe` : `~/.local/bin/${provider}`} /><div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy || !executable.trim()} onClick={() => void useExecutable(executable)}>Use this CLI</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void useExecutable(null)}>Use automatic detection</Button></div></div>}
       <a href={PROVIDER_SETUP_GUIDES[provider]} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground underline">Official CLI installation guide<ExternalLink className="size-3" /></a>
     </div>

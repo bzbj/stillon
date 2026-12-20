@@ -57,9 +57,12 @@ export function createDesktopDiscovery(platform: NodeJS.Platform, home = homedir
   }
 }
 
-const desktopCodex = createDesktopDiscovery(process.platform)
+export const codexResolver = Symbol("host Codex resolver")
+export const desktopCodex = createDesktopDiscovery(process.platform)
 
 export async function getCodexCliCommand(platform: NodeJS.Platform = process.platform, environment: NodeJS.ProcessEnv = process.env,
   discover = desktopCodex) {
+  const resolve = (environment as { [codexResolver]?: () => Promise<string | undefined> })[codexResolver]
+  if (resolve && !environment.CODEX_EXECUTABLE?.trim()) return await resolve() ?? (platform === "win32" ? "codex.cmd" : "codex")
   return resolveLocalCli("codex", environment, platform) ?? await discover() ?? (platform === "win32" ? "codex.cmd" : "codex")
 }
