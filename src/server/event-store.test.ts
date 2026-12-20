@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import type { TranscriptEntry } from "../shared/types"
 import type { SnapshotFile } from "./events"
 import { EventStore } from "./event-store"
@@ -67,7 +67,7 @@ describe("EventStore", () => {
 
     const store = new EventStore()
 
-    expect(store.dataDir).toEndWith("/.stillon-dev/data")
+    expect(store.dataDir).toBe(join(homedir(), ".stillon-dev", "data"))
   })
 
   test("migrates legacy snapshot and messages log transcripts into per-chat files", async () => {
