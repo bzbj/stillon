@@ -310,6 +310,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect((await action("cancel")).ok).toBe(true)
     for(let i=0;i<120 && (await (await fetch(route)).json()).cards[0]?.state!=="cancelled";i++)await Bun.sleep(20)
     expect((await action("dismiss")).ok).toBe(true)
+    expect((await action("dismiss")).ok).toBe(true)
     const after=await (await fetch(route)).json()
     expect(after.cards.map((c:any)=>c.taskId)).toEqual([sent.taskId])
     expect(after.links).toEqual([])

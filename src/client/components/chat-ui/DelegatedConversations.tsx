@@ -188,7 +188,7 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ taskId: card?.taskId, ...data }),
+          body: JSON.stringify({ taskId: card?.taskId ?? link?.task, ...data }),
         },
       )
       if (!response.ok) throw Error()
@@ -199,7 +199,13 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
       setBusy(false)
     }
   }
-  if (link) return <Source {...link} />
+  if (link) return <div>
+    <Source {...link} />
+    <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act({ action: "dismiss" })}>
+      Remove from this chat
+    </Button>
+    {error && <p role="alert">{error}</p>}
+  </div>
   return (
     <div className="space-y-2">
       {proposal && (
@@ -264,7 +270,7 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
               Stop
             </Button>
           )}
-          {["failed", "cancelled"].includes(card.state) ||
+          {(card.delivery==="received" && !card.questions.length) ||
           ["check", "manual", "offline"].includes(card.delivery) ? (
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act({ action: "dismiss" })}>
               Remove

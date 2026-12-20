@@ -141,7 +141,9 @@ export class TaskFollowups {
     return this.db.query<Intent, [string, string]>(select + "WHERE parent=? AND request=?").get(parent, request)
   }
   tracked(parent:string,task:string) {
-    return !!this.byTask(parent,task)
+    return !!this.byTask(parent,task) || !!this.db.query(
+      "SELECT 1 FROM delegation_turn d JOIN workspace_reply m USING(parent,request) WHERE parent=? AND d.task=? AND m.dismissed=1"
+    ).get(parent,task)
   }
   private byTask(parent: string, task: string) {
     return this.db.query<Intent, [string, string]>(select + "WHERE parent=? AND task=?").get(parent, task)
@@ -552,6 +554,16 @@ export class TaskFollowups {
     const command=z.object({taskId:z.string(),action:z.enum(["dismiss","cancel"])}).strict().safeParse(input)
     if(command.success){
       const row=this.byTask(parent,command.data.taskId)
+      // Historic manual submissions have a link but no follow-up intent.
+      if (!row && command.data.action==="dismiss") {
+        const result=this.db.query(`
+          INSERT INTO workspace_reply(parent,request,dismissed)
+          SELECT parent,request,1 FROM delegation_turn WHERE parent=? AND task=? AND url IS NOT NULL
+          ON CONFLICT(parent,request) DO UPDATE SET dismissed=1
+        `).run(parent,command.data.taskId)
+        if (!result.changes) throw Error("Unavailable")
+        return
+      }
       if(!row || !this.live(row)) throw Error("Unavailable")
       if(command.data.action==="dismiss"){
         if(["waiting","ready","starting"].includes(row.delivery))throw Error("Still active")
