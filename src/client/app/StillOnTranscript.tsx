@@ -105,6 +105,7 @@ function getTranscriptMessageRenderState(
         shouldRender = message.toolKind !== "todo_write" || isLatestTodoWrite
         break
       case "tool_summary":
+        shouldRender = !message.summaryOnly
         break
       case "result":
         shouldRender = !hideResult && (!message.success || message.durationMs > 60000)

@@ -343,7 +343,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   const listFooter = (
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px]">
       {isProcessing || isStoppingStatus(runtimeStatus ?? undefined) ? (
-        <ProcessingMessage status={runtimeStatus ?? undefined} />
+        <ProcessingMessage key={activeChatId} status={runtimeStatus ?? undefined} />
       ) : null}
       {queuedMessages.map((message) => (
         <QueuedUserMessage

@@ -1,60 +1,9 @@
-import { useMemo } from "react"
 import { ChevronRight } from "lucide-react"
 import { ToolCallMessage } from "./ToolCallMessage"
 import { MetaRow, MetaLabel } from "./shared"
 import { AnimatedShinyText } from "../ui/animated-shiny-text"
 import type { ProcessedToolCall } from "./types"
 import type { HydratedTranscriptMessage } from "../../../shared/types"
-
-interface ToolCategory {
-  key: string
-  singular: string
-  plural: string
-}
-
-const TOOL_CATEGORIES: Record<string, ToolCategory> = {
-  read_file: { key: "read", singular: "read", plural: "reads" },
-  edit_file: { key: "edit", singular: "edit", plural: "edits" },
-  write_file: { key: "write", singular: "write", plural: "writes" },
-  delete_file: { key: "delete", singular: "delete", plural: "deletes" },
-  bash: { key: "bash", singular: "command", plural: "commands" },
-  grep: { key: "grep", singular: "search", plural: "searches" },
-  glob: { key: "glob", singular: "glob", plural: "globs" },
-  subagent_task: { key: "task", singular: "agent", plural: "agents" },
-  web_search: { key: "websearch", singular: "web search", plural: "web searches" },
-  skill: { key: "skill", singular: "skill", plural: "skills" },
-  todo_write: { key: "todo", singular: "todo update", plural: "todo updates" },
-}
-
-const OTHER_CATEGORY: ToolCategory = { key: "other", singular: "tool call", plural: "tool calls" }
-
-function getToolCategory(toolKind: string): ToolCategory {
-  return TOOL_CATEGORIES[toolKind] ?? OTHER_CATEGORY
-}
-
-function getToolGroupLabel(messages: HydratedTranscriptMessage[]): string {
-  const counts = new Map<string, { category: ToolCategory; count: number }>()
-  const order: string[] = []
-
-  for (const msg of messages) {
-    const toolKind = (msg as ProcessedToolCall).toolKind
-    const category = getToolCategory(toolKind)
-
-    const existing = counts.get(category.key)
-    if (existing) {
-      existing.count++
-    } else {
-      counts.set(category.key, { category, count: 1 })
-      order.push(category.key)
-    }
-  }
-
-  // Format as "N reads, M writes" in order of first appearance
-  return order.map(key => {
-    const { category, count } = counts.get(key)!
-    return `${count} ${count === 1 ? category.singular : category.plural}`
-  }).join(", ")
-}
 
 interface Props {
   messages: HydratedTranscriptMessage[]
@@ -65,14 +14,6 @@ interface Props {
 }
 
 export function CollapsedToolGroup({ messages, isLoading, localPath, expanded, onExpandedChange }: Props) {
-  const details = messages.filter(msg => msg.kind !== "tool_summary" || !msg.summaryOnly)
-  const label = useMemo(() => {
-    const failed = messages.filter(msg => msg.kind === "tool_summary" && msg.isError).length
-    const incomplete = messages.filter(msg => msg.kind === "tool_summary" && msg.incomplete).length
-    return [getToolGroupLabel(messages), failed && `${failed} failed`, incomplete && `${incomplete} unfinished`]
-      .filter(Boolean).join(" · ")
-  }, [messages])
-
   // Check if any tool in the group is still in progress
   const anyInProgress = messages.some(msg => {
     if (msg.kind === "tool_summary") return msg.pending
@@ -81,16 +22,6 @@ export function CollapsedToolGroup({ messages, isLoading, localPath, expanded, o
   })
 
   const showLoadingState = anyInProgress && isLoading
-
-  if (!details.length) {
-    return (
-      <MetaRow className="w-full">
-        <MetaLabel className="pl-7 text-left">
-          <AnimatedShinyText animate={showLoadingState}>{label}</AnimatedShinyText>
-        </MetaLabel>
-      </MetaRow>
-    )
-  }
 
   return (
     <MetaRow className="w-full">
@@ -106,15 +37,15 @@ export function CollapsedToolGroup({ messages, isLoading, localPath, expanded, o
               />
             </div>
             <MetaLabel className="text-left">
-              <AnimatedShinyText animate={showLoadingState}>{label}</AnimatedShinyText>
+              <AnimatedShinyText animate={showLoadingState}>Activity details</AnimatedShinyText>
             </MetaLabel>
           </div>
         </button>
         {expanded && (
           <div className="my-4 flex flex-col gap-3">
-            {details.some((message) => message.kind === "tool_summary") ? (
+            {messages.some((message) => message.kind === "tool_summary") ? (
               <MetaLabel className="pl-7 text-left">Loading tool details…</MetaLabel>
-            ) : details.map(msg => (
+            ) : messages.map(msg => (
               <ToolCallMessage
                 key={msg.id}
                 message={msg as ProcessedToolCall}
@@ -122,7 +53,7 @@ export function CollapsedToolGroup({ messages, isLoading, localPath, expanded, o
                 localPath={localPath}
               />
             ))}
-            {details.length > 5 && (
+            {messages.length > 5 && (
               <button
                 onClick={() => onExpandedChange(false)}
                 className="cursor-pointer grid grid-cols-[auto_1fr] items-center gap-1 text-xs hover:opacity-80 transition-opacity"
