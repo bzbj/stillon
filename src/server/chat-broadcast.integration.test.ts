@@ -25,7 +25,7 @@ function fixture() {
   let paused = false
   let releases: (() => void)[] = []
   const router = createWsRouter({
-    store: { state, getRecentChatHistory: async () => {
+    store: { state, openChatHistory: async () => {}, getRecentChatHistory: async () => {
       // Capture BEFORE blocking to model an older read that completes late.
       const messages = messagesThrough(generation)
       if (paused) await new Promise<void>((resolve) => { releases.push(resolve) })

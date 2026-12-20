@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process"
+import { isDeepStrictEqual } from "node:util"
 import { preflight } from "./storage-preflight"
 import { checkMove, stageProfile, restoreProfile, releaseOriginal } from "./profile-move"
 import { retireSupersededPackages } from "../updater/retention"
@@ -77,6 +79,28 @@ async function assertIdle(deployment: UpdateDeployment) {
   await appCommand(deployment, runner.secret, "check")
 }
 
+// Compare typed plist values, including every executable, argument and path.
+// Carry proxy values only through the existing protected service snapshot.
+function plist(input: Buffer | string) {
+  try {
+    return JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", "--", "-"],
+      { input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] }))
+  } catch { throw new Error("Cannot read the StillOn service configuration.") }
+}
+
+export function macServiceProxy(bytes: Buffer, expected: string) {
+  const actual = plist(bytes)
+  const proxy: Record<string, string> = {}
+  for (const [key, value] of Object.entries(actual.EnvironmentVariables ?? {})) {
+    if (/^(?:https?|all|no)_proxy$/i.test(key) && typeof value === "string" && !/[\x00-\x1f]/.test(value)) {
+      proxy[key] = value
+      delete actual.EnvironmentVariables[key]
+    }
+  }
+  if (!isDeepStrictEqual(actual, plist(expected))) throw new Error("Review custom StillOn launch settings before upgrading.")
+  return proxy
+}
+
 async function captureKnownServices(deployment: UpdateDeployment) {
   const launch = managedLaunch(deployment)
   const app = await captureServiceRegistration(deployment.platform, launch)
@@ -84,10 +108,15 @@ async function captureKnownServices(deployment: UpdateDeployment) {
   const file = updaterFile(deployment)
   const updaterBytes = deployment.controllerUpdates ? undefined : Buffer.from(await readFile(file))
   if (deployment.platform === "darwin") {
-    if (appBytes.toString() !== generateLaunchAgentPlist(launch) || (updaterBytes && updaterBytes.toString() !== macosUpdaterPlist(deployment))) {
-      throw new Error("The native service has custom settings. Review those settings before migrating.")
+    macServiceProxy(appBytes, generateLaunchAgentPlist(launch))
+    let daily = false
+    if (updaterBytes) {
+      const updater = plist(updaterBytes)
+      daily = updater.RunAtLoad === false && updater.StartInterval === 86400
+      const expected = macosUpdaterPlist({ ...deployment, macosDailyUpdater: daily ? true : undefined })
+      if (!isDeepStrictEqual(updater, plist(expected))) throw new Error("Review custom StillOn updater settings before upgrading.")
     }
-    return { app: { file: app.serviceFile, bytes: appBytes.toString("base64"), registration: app }, updater: updaterBytes && { file, bytes: updaterBytes.toString("base64") } }
+    return { daily, app: { file: app.serviceFile, bytes: appBytes.toString("base64"), registration: app }, updater: updaterBytes && { file, bytes: updaterBytes.toString("base64") } }
   }
   const identity = await runServiceCommand("whoami.exe", [])
   assertCommandSucceeded("Inspect Windows service identity", identity)
@@ -199,11 +228,19 @@ export async function requestDesktopTransition(source: string, root: string, rep
   await chmod(executable, 0o755)
   const controller = path.join(directory, "controller.js")
   await copyFile(path.join(newRuntime, "runtime/controller.js"), controller)
+  if (sha256(await Bun.file(controller).bytes()) !== bundle.files["runtime/controller.js"].sha256 ||
+      sha256(await Bun.file(executable).bytes()) !== bundle.files[bunRelativePath(oldDeployment.platform)].sha256)
+    throw new Error("Controller copy failed verification.")
   const previousEntry = path.join(oldDeployment.launch.workingDirectory, "bin", "stillon")
   if (!oldDeployment.launch.args.includes(previousEntry)) throw new Error("Unrecognized source service CLI layout.")
   const newDeployment: UpdateDeployment = { ...oldDeployment, controllerUpdates: true, root, controller, launch: { ...oldDeployment.launch, executable,
     responsibleExecutable: oldDeployment.platform === "darwin" ? agentExecutable(oldDeployment.launch.homeDirectory) : undefined,
     workingDirectory: newRuntime, args: oldDeployment.launch.args.map(arg => arg === previousEntry ? path.join(newRuntime, "bin", "stillon") : arg) } }
+  if (snapshots.daily) {
+    delete newDeployment.controllerUpdates
+    newDeployment.macosDailyUpdater = true
+  } else delete newDeployment.macosDailyUpdater
+  if (!newDeployment.launch.args.includes("--no-open")) newDeployment.launch.args.push("--no-open")
   if (moveRoot) newDeployment.dataRoot = path.join(moveRoot, ".stillon")
   const metadata: Record<string, unknown | null> = {}
   for (const name of ["desktop.json", "desktop-receipt.json"]) metadata[name] = await exists(path.join(root, name)) ? await json(path.join(root, name)) : null
@@ -214,7 +251,15 @@ export async function requestDesktopTransition(source: string, root: string, rep
   // Publish a journal before registering recovery: closing the desktop launcher
   // can never abandon a partially replaced service. The old installation still runs.
   await atomicJson(path.join(root, "transactions", id, "desktop-transition.json"), transition)
-  await atomicJson(file, transition)
+  let published = false
+  await withWorkerLease(oldDeployment, async () => {
+    await assertIdle(oldDeployment)
+    if ((await json<UpdateControl>(path.join(root, "control.json"))).runtime !== oldRuntime)
+      throw new Error("The active version changed. Reopen this installer.")
+    await atomicJson(file, transition)
+    published = true
+  })
+  if (!published) throw new Error("An update is in progress. Retry when it finishes.")
   if (newDeployment.platform === "darwin") await installAgentHelper(newRuntime, newDeployment.launch.homeDirectory)
   report?.("Starting the background update worker...")
   await installUpdateWorker(newDeployment, runServiceCommand, TRANSITION_WORKER)
@@ -275,7 +320,9 @@ export function nativeTransitionEffects(t: DesktopTransition): TransitionNativeE
     },
     async install() {
       if (old.platform === "win32") await stopNative(old, false, t.app.registration?.windowsCommand)
-      await resolveServiceBackend(next.platform).install({ launch: managedLaunch(next), run: runServiceCommand, log: console.log, warn: console.warn })
+      const launch = managedLaunch(next)
+      if (next.platform === "darwin") launch.macosProxy = macServiceProxy(Buffer.from(t.app.bytes, "base64"), generateLaunchAgentPlist(managedLaunch(old)))
+      await resolveServiceBackend(next.platform).install({ launch, run: runServiceCommand, log: console.log, warn: console.warn })
       if (!next.controllerUpdates) await installUpdateWorker(next)
     },
     async restore() {

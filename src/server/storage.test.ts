@@ -148,22 +148,10 @@ test("reading the location never waits for history estimates or returns capacity
   const call = (action: string) => handler(new Request("http://127.0.0.1/api/storage", {
     method:"POST", body: JSON.stringify({ action, days:30 })
   }))
-  let enter!: () => void, release!: () => void
-  const started = new Promise<void>(resolve => { enter = resolve })
-  const blocked = new Promise<void>(resolve => { release = resolve })
-  store.saveHistorySpace = async () => {
-    enter()
-    await blocked
-    return { bytes:0, ids:[], skipped:0 }
+  for (const action of ["enable","disable","review","remove","packages","estimate","save"]) {
+    expect((await call(action)).status).toBe(400)
   }
-  const pending = call("estimate")
-  await started
-  try {
-    for (const result of await Promise.all([call("location"),call("location"),call("scan")])) {
-      expect(await result.json()).toEqual({ profile:dir, managed:false, automatic:false, canMove:false })
-    }
-    expect((await call("estimate")).status).toBe(409)
-  } finally { release(); await pending }
+  expect(await (await call("location")).json()).toEqual({profile:dir, managed:false, canMove:false})
 })
 
 test("idle maintenance gates incompatible rollback, active work, pending updates and recent chats", async () => {
@@ -212,4 +200,36 @@ test("idle maintenance gates incompatible rollback, active work, pending updates
   expect(await packed(1)).toBe(true)
   expect(await packed(2)).toBe(false)
   expect((await store.getRecentChatHistory(chats[0]!.id,1)).messages[0]).toMatchObject({text:"work".repeat(1000)})
+})
+
+test("only opening a chat restarts its durable 30-day compression window", async () => {
+  const dir = await fixture()
+  const store = new EventStore(dir)
+  await store.initialize()
+  const chat = await store.createChat((await store.openProject(dir)).id)
+  const day = 86400000
+  const old = Date.now() - 40 * day
+  await store.appendMessage(chat.id, {kind:"assistant_text", _id:"id", text:"你好".repeat(1024), createdAt:old})
+  chat.updatedAt = old
+  const file = path.join(dir,"transcripts",chat.id+".jsonl")
+  const original = await Bun.file(file).text()
+  const pack = async (s:EventStore) => (await s.saveHistorySpace(30,false,()=>false)).bytes
+  expect(await pack(store)).toBeGreaterThan(0)
+  await store.getRecentChatHistory(chat.id,1)
+  expect(await Bun.file(file).text()).toContain("stillonDeflateV1")
+  await Promise.all([store.openChatHistory(chat.id), store.openChatHistory(chat.id)])
+  expect(await Bun.file(file).text()).toBe(original)
+  expect(chat.updatedAt).toBe(old)
+  const reopened = new EventStore(dir)
+  await reopened.initialize()
+  reopened.state.chatsById.get(chat.id)!.updatedAt = old
+  expect(await pack(reopened)).toBe(0)
+  await atomicJson(file+".access",{openedAt:Date.now()-29*day,packed:false})
+  expect(await pack(reopened)).toBe(0)
+  await atomicJson(file+".access",{openedAt:Date.now()-30*day,packed:false})
+  expect(await pack(reopened)).toBeGreaterThan(0)
+  reopened.state.chatsById.get(chat.id)!.updatedAt = Date.now()
+  await rm(file+".access")
+  await reopened.openChatHistory(chat.id)
+  expect(await Bun.file(file).text()).toBe(original)
 })

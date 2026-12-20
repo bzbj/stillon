@@ -27,6 +27,7 @@ import {
   DEFAULT_RIGHT_SIDEBAR_SIZE,
   DEFAULT_RIGHT_SIDEBAR_VISIBILITY_STATE,
   RIGHT_SIDEBAR_MIN_WIDTH_PX,
+  sidebarSessionKey,
   useRightSidebarStore,
 } from "../../stores/rightSidebarStore"
 import { DEFAULT_PROJECT_TERMINAL_LAYOUT, useTerminalLayoutStore } from "../../stores/terminalLayoutStore"
@@ -483,8 +484,9 @@ export function ChatPage() {
   const canOpenHostFiles = canOpenTranscriptFilesOnHost(window.location.hostname)
   const projectTerminalLayout = useTerminalLayoutStore((store) => (projectId ? store.projects[projectId] : undefined))
   const terminalLayout = projectTerminalLayout ?? DEFAULT_PROJECT_TERMINAL_LAYOUT
-  const projectRightSidebarVisibility = useRightSidebarStore((store) => (projectId ? store.projects[projectId] : undefined))
-  const rightSidebarVisibility = projectRightSidebarVisibility ?? DEFAULT_RIGHT_SIDEBAR_VISIBILITY_STATE
+  const sessionKey = projectId ? sidebarSessionKey(projectId, state.activeChatId) : null
+  const sessionVisibility = useRightSidebarStore(store => sessionKey ? store.projects[sessionKey] : undefined)
+  const rightSidebarVisibility = sessionVisibility ?? DEFAULT_RIGHT_SIDEBAR_VISIBILITY_STATE
   const globalRightSidebarSize = useRightSidebarStore((store) => store.size)
   const addTerminal = useTerminalLayoutStore((store) => store.addTerminal)
   const removeTerminal = useTerminalLayoutStore((store) => store.removeTerminal)
@@ -545,7 +547,7 @@ export function ChatPage() {
     sidebarPanelRef,
     sidebarVisualRef,
   } = useRightSidebarToggleAnimation({
-    projectId,
+    sessionKey,
     shouldRenderRightSidebarLayout: shouldRenderDesktopRightSidebarLayout,
     showRightSidebar,
     rightSidebarSizePercent: effectiveRightSidebarSize,
@@ -610,14 +612,14 @@ export function ChatPage() {
   }, [isTerminalAnimating, projectId, resetMainSizes, setMainSizes, showTerminalPane, toggleVisibility])
 
   const handleCloseRightSidebar = useCallback(() => {
-    if (!projectId) return
-    hideRightPanel(projectId)
-  }, [hideRightPanel, projectId])
+    if (!sessionKey) return
+    hideRightPanel(sessionKey)
+  }, [hideRightPanel, sessionKey])
 
   const handleToggleBrowserPanel = useCallback(() => {
-    if (!projectId) return
-    toggleRightPanel(projectId, "browser")
-  }, [projectId, toggleRightPanel])
+    if (!sessionKey) return
+    toggleRightPanel(sessionKey, "browser")
+  }, [sessionKey, toggleRightPanel])
 
   const handleRunQuickAction = useCallback((command: string) => {
     if (!projectId) return
@@ -641,10 +643,10 @@ export function ChatPage() {
   }, [state.handleCancel])
 
   const previewWorkspaceFile = useCallback((address: string) => {
-    if (!projectId) return
-    navigateBrowser(projectId, address)
-    if (activeRightPanel !== "browser") toggleRightPanel(projectId, "browser")
-  }, [activeRightPanel, navigateBrowser, projectId, toggleRightPanel])
+    if (!projectId || !sessionKey) return
+    navigateBrowser(sessionKey, address)
+    if (activeRightPanel !== "browser") toggleRightPanel(sessionKey, "browser")
+  }, [activeRightPanel, navigateBrowser, projectId, sessionKey, toggleRightPanel])
 
   const handleOpenTranscriptBrowserLink = useCallback((address: string) => {
     if (!openLocalServiceInBrowser(address)) previewWorkspaceFile(address)
@@ -883,8 +885,8 @@ export function ChatPage() {
           localPath={state.navbarLocalPath}
           rightPanel={activeRightPanel}
           onToggleBrowserPanel={projectId ? handleToggleBrowserPanel : undefined}
-          onToggleFiles={projectId ? () => toggleRightPanel(projectId, "files") : undefined}
-          onToggleSchedules={projectId && showSchedules ? () => toggleRightPanel(projectId, "schedules") : undefined}
+          onToggleFiles={sessionKey ? () => toggleRightPanel(sessionKey, "files") : undefined}
+          onToggleSchedules={sessionKey && showSchedules ? () => toggleRightPanel(sessionKey, "schedules") : undefined}
         />
         {!state.runtime ? <p role="status" className="px-5 py-3 text-sm text-muted-foreground">{state.connectionStatus === "connected" ? "Loading conversation history…" : "Connecting to your computer…"}</p> : null}
         <StartupPart name="route" ready={state.composerPreferencesReady} />
@@ -1005,10 +1007,12 @@ export function ChatPage() {
         onClose={handleCloseRightSidebar} onOpenFile={handleOpenTreeFile}
         running={state.canCancel} conversationId={state.activeChatId ?? undefined}
       /></Suspense>
-    : activeRightPanel === "browser" && projectId
+    : activeRightPanel === "browser" && projectId && sessionKey
     ? (
       <Suspense fallback={<PanelLoadingFallback label="Loading browser…" />}>
         <BrowserPanel
+          key={sessionKey}
+          sessionKey={sessionKey}
           projectId={projectId}
           socket={state.socket}
           localPath={state.runtime?.localPath ?? state.navbarLocalPath}
@@ -1083,6 +1087,7 @@ export function ChatPage() {
       )}
       {isMobileRightSidebarOverlay ? (
         <MobileSidebarPane
+          key={sessionKey}
           projectId={projectId}
           showRightSidebar={showRightSidebar}
           sidebarVisualRef={sidebarVisualRef}

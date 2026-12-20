@@ -18,6 +18,7 @@ export async function worker(deployment: UpdateDeployment, effects: {
 } = {}) {
   if (await desktopTransitionPending(deployment.root)) return
   return withWorkerLease(deployment, async () => {
+    if (await desktopTransitionPending(deployment.root)) return
     const root = deployment.root
     if (await exists(path.join(root, "setup.json"))) {
       const setup = await json<SetupState>(path.join(root, "setup.json"))

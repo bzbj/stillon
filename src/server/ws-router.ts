@@ -1734,6 +1734,10 @@ export function createWsRouter({
         ws.data.subscriptions.set(parsed.id, parsed.topic)
         snapshotSignatures.delete(parsed.id)
         ws.data.chatStreams?.delete(parsed.id)
+        if (parsed.topic.type === "chat" && store.state.chatsById.has(parsed.topic.chatId)) {
+          await store.openChatHistory(parsed.topic.chatId)
+          if (ws.data.subscriptions.get(parsed.id) !== parsed.topic) return
+        }
         if (parsed.topic.type === "local-projects" && !ws.data.workspaceId) {
           // Saved StillOn projects can be rendered immediately. Provider
           // history discovery continues in the background and pushes updates.

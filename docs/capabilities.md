@@ -247,24 +247,26 @@ remote owners, guests and delegated callers cannot inspect storage. A local
 process name is a transport check, not an OS user authentication mechanism.
 
 Reading the active profile location uses installation records and never
-walks the data tree or waits on the maintenance lock. Backup review and
-package cleanup run only on explicit action here. Automatic backup rotation
-still requires separate consent.
+walks the data tree or waits on the maintenance lock. The browser cannot
+change backup policy, remove backups or packages, or trigger compression.
+Existing backup consent is unchanged.
 
 On managed desktop installations, an idle timer considers one transcript
 per minute from the chat index after 30 days of inactivity. It skips
 non-managed profiles, pending updates, incompatible previous runtimes
 (before 0.8.10), low space, active tasks and changing files. Rewriting
 uses verified lossless line encoding and atomic replacement. Workspace
-files, attachments and backups are outside this operation. Use 0.8.10
+files, attachments and backups are outside this operation. Opening a chat
+through either browser entry restores packed records when space permits
+and restarts the 30-day idle period without changing sidebar order.
+Background reads do not reset it. Use 0.8.10
 or newer to read optimized chats. Windows desktop installs on the default C: profile can request
 a move to fixed NTFS D: via the native launcher.
 
 Desktop upgrades check available space without changing backup preferences
-or deleting snapshots during preflight. Settings → About → Data location offers automatic
-rotation for future successful updates only. Each opt-in starts a new batch. Disabling it ends that batch.
-Keep two verified restore points and preserve unverified data. Review older
-snapshots separately before permanent removal. Maintenance requires the
+or deleting snapshots during preflight. Previously authorized rotation retains two
+verified recovery points and preserves unverified and pre-consent backups.
+Maintenance requires the
 worker lease and a consistent successful update journal. Unresolved recovery
 and unrecognized installations may require manual repair. Check current disk
 space again after maintenance.

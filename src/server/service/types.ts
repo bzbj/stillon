@@ -21,6 +21,7 @@ export type ServiceCommandRunner = (
 export interface ServiceLaunchSpec {
   /** Stable macOS parent that spawns the controller and retains responsibility. */
   responsibleExecutable?: string
+  macosProxy?: Record<string, string>
   executable: string
   args: string[]
   workingDirectory: string
