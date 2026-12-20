@@ -5,6 +5,7 @@ import type { StillOnState } from "../useStillOnState"
 import type { CodexTransport } from "../../../shared/types"
 
 interface ChatInputDockProps {
+  onDispatch?: React.ComponentProps<typeof ChatInput>["onDispatch"]
   reconnecting: boolean
   statistics?: import("../../../shared/session-statistics").SessionStatistics | null
   inputRef: RefObject<HTMLDivElement | null>
@@ -44,7 +45,7 @@ export const ChatInputDock = memo(function ChatInputDock({
   focusWhenReady,
   preferencesReady,
   availableProviders,
-  onSubmit,
+  onSubmit, onDispatch,
   onCancel,
 }: ChatInputDockProps) {
   return (
@@ -62,7 +63,7 @@ export const ChatInputDock = memo(function ChatInputDock({
           inputElementRef={chatInputElementRef}
           onLayoutChange={onLayoutChange}
           key={`input:${activeChatId ?? "new-chat"}`}
-          onSubmit={onSubmit}
+          onSubmit={onSubmit} onDispatch={onDispatch}
           onCancel={onCancel}
           disabled={!hasSelectedProject || !preferencesReady}
           canCancel={canCancel}

@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
-import { Archive, Clock3, ChevronLeft, ChevronRight, Copy, X, FolderOpen, FileText, Palette, Pencil, Pin, PinOff, Settings2, Sparkles, Split, Trash2, UserRoundPlus } from "lucide-react"
+import { Archive, Clock3, ChevronLeft, ChevronRight, Copy, X, FolderOpen, Palette, Pencil, Pin, PinOff, Settings2, Sparkles, Split, Trash2, UserRoundPlus } from "lucide-react"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -74,8 +74,7 @@ export function ProjectSectionMenu({
           </ContextMenuSub>
         ) : null}
         {onShareWorkspace ? <ContextMenuItem onSelect={event => { event.preventDefault(); onShareWorkspace() }}><UserRoundPlus className="size-3.5" />Share</ContextMenuItem> : null}
-        {canManageWorkspace ? <ContextMenuItem onSelect={event => { event.preventDefault(); onRename() }}><Pencil className="size-3.5" />Rename</ContextMenuItem> : null}
-        {canManageWorkspace && onIntroduction ? <ContextMenuItem onSelect={onIntroduction}><FileText className="size-3.5" />Workspace introduction</ContextMenuItem> : null}
+        {canManageWorkspace ? <ContextMenuItem onSelect={event => { event.preventDefault(); (onIntroduction ?? onRename)() }}><Pencil className="size-3.5" />{onIntroduction ? "Edit workspace" : "Rename"}</ContextMenuItem> : null}
         {canManageWorkspace && onCustomizeAvatar ? <ContextMenuItem onSelect={event => { event.preventDefault(); onCustomizeAvatar() }}><Palette className="size-3.5" />Change avatar</ContextMenuItem> : null}
         <ContextMenuItem onSelect={onCopyPath}><Copy className="size-3.5" />Copy Path</ContextMenuItem>
         <ContextMenuItem onSelect={onShowArchived}><Archive className="size-3.5" />Show Archived</ContextMenuItem>

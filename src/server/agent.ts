@@ -181,6 +181,7 @@ interface CodexManager {
 }
 
 interface AgentCoordinatorArgs {
+  workspaceReplyContext?: (chat:string)=>Promise<string>
   getScheduleBridge?: (chatId: string) => ScheduleBridgeConfig | undefined
   onAnswerChange?: (chat:string)=>void
   onQueuedAnswer?: (chat:string, question:string, queued:string) => void
@@ -967,6 +968,7 @@ function isConfirmedTurnSteerRejection(message: string) {
 }
 
 export class AgentCoordinator {
+  private readonly workspaceReplyContext?: AgentCoordinatorArgs["workspaceReplyContext"]
   private readonly getScheduleBridge?: AgentCoordinatorArgs["getScheduleBridge"]
   private readonly onAnswerChange?: AgentCoordinatorArgs["onAnswerChange"]
   private readonly onQueuedAnswer?: AgentCoordinatorArgs["onQueuedAnswer"]
@@ -996,6 +998,7 @@ export class AgentCoordinator {
   private readonly asyncQuestionLocks = new Map<string, Promise<void>>()
 
   constructor(args: AgentCoordinatorArgs) {
+    this.workspaceReplyContext = args.workspaceReplyContext
     this.getScheduleBridge = args.getScheduleBridge
     this.onAnswerChange = args.onAnswerChange
     this.onQueuedAnswer = args.onQueuedAnswer
@@ -1729,7 +1732,9 @@ export class AgentCoordinator {
     }
 
     const bridge = args.review ? undefined : this.getScheduleBridge?.(args.chatId)
-    const content = args.content + (bridge && this.workspaceAccess.has(args.chatId) ? delegationInstructions(args.fileSource) : "") + (bridge && (args.scheduleAccess || args.scheduledRun) ? scheduleInstructions() : "")
+    const replies = args.scheduleAccess && !args.scheduledRun && !args.review && !args.delegation && !args.fileSource
+      ? await this.workspaceReplyContext?.(args.chatId).catch(()=>"") : ""
+    const content = args.content + (replies ?? "") + (bridge && this.workspaceAccess.has(args.chatId) ? delegationInstructions(args.fileSource) : "") + (bridge && (args.scheduleAccess || args.scheduledRun) ? scheduleInstructions() : "")
     let previousToolRequest = Promise.resolve()
     const onToolRequest = async (request: HarnessToolRequest): Promise<unknown> => {
       let release!: () => void

@@ -1,6 +1,5 @@
 import { normalizeSidebarView } from "../shared/sidebar-view"
 import { encodeSidebarEnvelope } from "../shared/sidebar-wire"
-import { readWorkspaceDraft } from "./workspace-description"
 import { workspaceState, workspaceTopicAllowed, workspaceCommandAllowed } from "./workspace-access"
 import type { ClaudeModelPolicyManager } from "./claude-model-policy-manager"
 import { mergeQuickCommands } from "../shared/quick-commands"
@@ -1420,13 +1419,6 @@ export function createWsRouter({
           void refreshDiscovery({ force: true })
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result: { projectId: project.id } })
           break
-        }
-        case "project.readIntroductionDraft": {
-          const project = store.getProject(command.projectId)
-          if (!project) throw new Error("Workspace not found")
-          const result = await readWorkspaceDraft(project.localPath)
-          send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
-          return
         }
         case "project.publishIntroduction": {
           await store.setProjectDescription(command.projectId, command.description, command.expected)

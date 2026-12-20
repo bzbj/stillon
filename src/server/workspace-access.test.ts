@@ -21,7 +21,6 @@ test("invited workspace capabilities follow actual resource ownership and never 
     { type: "settings.setUpdateAutoDownload", enabled: true },
     { type: "settings.requestManagedUpdate", targetTag: "v1.0.0", prepareOnly: true },
     { type: "settings.requestManagedUpdate", targetTag: "v1.0.0", prepareOnly: false },
-    { type: "project.readIntroductionDraft", projectId: "shared" },
     { type: "project.publishIntroduction", projectId: "shared", description: "Unapproved", expected: "" },
     { type: "project.create", localPath: "/example/new", title: "New" },
     { type: "project.open", localPath: "/example/private" },

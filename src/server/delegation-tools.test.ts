@@ -89,7 +89,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await accepted
     const b = await workspace("B"),
       c = await workspace("C")
-    async function call(from: string, name: string, args: unknown = {}) {
+    async function rawCall(from: string, name: string, args: unknown = {}) {
       const config = env.get(path.join(root, from))!
       const response = await fetch(new URL("/call", config.STILLON_SCHEDULE_URL!), {
         method: "POST",
@@ -99,6 +99,23 @@ test("owner tools delegate through two workspaces and verify a file without loca
       const data = await response.json()
       if (!response.ok) throw Error(data.error)
       return data
+    }
+    async function call(from:string,name:string,args:unknown={}){
+      if(name!=="submit_task"||from!=="A")return rawCall(from,name,args)
+      const pending=rawCall(from,name,args)
+      const route=origin+"/api/chats/"+owner+"/workspace-dispatch"
+      for(let i=0;i<120;i++){
+        const state=await Promise.race([pending.then(()=>true,()=>true),Bun.sleep(5).then(()=>false)])
+        if(state)break
+        const {proposal}=await (await fetch(route)).json()
+        if(!proposal)continue
+        expect(proposal.text).toBe((args as {text:string}).text)
+        const confirm=()=>fetch(route,{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify({proposal:proposal.id,allow:true})})
+        expect((await confirm()).ok).toBe(true)
+        expect((await confirm()).status).toBe(409)
+        break
+      }
+      return pending
     }
     const { Client } = await import("@modelcontextprotocol/sdk/client/index.js")
     const { StreamableHTTPClientTransport } = await import(
@@ -138,8 +155,10 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await expect(call("A","read_messages",{...selected,workspaceId:c.id})).rejects.toThrow("NOT_FOUND")
     const {operationId} = await call("A","new_operation_id",{})
     await expect(call("A","cancel_run",{...selected,operationId,runId:"stale"})).rejects.toThrow("CONTROL_UNAVAILABLE")
-    const child = await submit("B", c.id)
-    await expect(submit("C", a.id)).rejects.toThrow("cycle")
+    await expect(submit("B", c.id)).rejects.toThrow("Onward")
+    await expect(call("B","list_workspaces")).rejects.toThrow("Onward")
+    const child = await submit("A", c.id)
+    await expect(submit("C", a.id)).rejects.toThrow("Onward")
     await expect(call("C", "list_schedules")).rejects.toThrow()
     await writeFile(path.join(root, "C", "report.md"), "result")
     const { entries } = await call("A", "list_files", { workspaceId: c.id })
@@ -153,8 +172,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await expect(call("A", "download_file", file)).rejects.toThrow()
     const d = await workspace("D"),
       e = await workspace("E")
-    await submit("C", d.id)
-    await expect(submit("D", e.id)).rejects.toThrow("depth")
+    await submit("A", d.id)
+    await expect(submit("D", e.id)).rejects.toThrow("Onward")
     await submit("A", e.id)
     const other = await workspace("other")
     await expect(submit("A", other.id)).rejects.toThrow("concurrency")
@@ -169,7 +188,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
       })
     const status = (taskId: string, waitSeconds = 0) => call("A", "get_task", { taskId, waitSeconds })
     await command({ type: "chat.cancel", chatId: app.store.listChatsByProject(c.id)[0]!.id })
-    expect((await call("B", "get_task", { taskId: child.taskId })).state).toBe("cancelled")
+    expect((await call("A", "get_task", { taskId: child.taskId })).state).toBe("cancelled")
     const chatId = app.store.listChatsByProject(b.id)[0]!.id
     const followUp = () => command({ type: "chat.send", chatId, content: "update" })
     await followUp()
@@ -185,8 +204,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
     finish[firstExtra + 1]!()
     const completed = await status(task.taskId, 2)
     expect(completed.state).toBe("completed")
-    for(let i=0;i<80 && (await cards())[0]?.delivery!=="received";i++)await Bun.sleep(20)
-    expect((await cards())[0]).toMatchObject({delivery:"received",mode:"notify",text:completed.text})
+    for(let i=0;i<80 && (await cards()).find((c:any)=>c.taskId===task.taskId)?.delivery!=="received";i++)await Bun.sleep(20)
+    expect((await cards()).find((c:any)=>c.taskId===task.taskId)).toMatchObject({delivery:"received",mode:"notify",text:completed.text})
     expect(completed.text).toBe("turn-" + (firstExtra + 1))
     await followUp()
     expect(await status(task.taskId)).toEqual(completed)
@@ -268,6 +287,35 @@ test("owner tools delegate through two workspaces and verify a file without loca
     finish.at(-1)!()
     await Bun.sleep(100)
     expect(finish.length).toBe(before+1)
+    const parent=await app.store.createChat(a.id)
+    const route=origin+"/api/chats/"+parent.id+"/workspace-dispatch"
+    const payload={workspaceId:c.id,label:"This computer · C",requestId:crypto.randomUUID(),text:"user selected"}
+    const dispatch=(body:object)=>fetch(route,{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify(body)})
+    expect((await dispatch({...payload,label:"wrong"})).status).toBe(409)
+    const sent=await (await dispatch(payload)).json()
+    expect(sent.taskId).toBeTruthy()
+    expect(await (await dispatch(payload)).json()).toEqual(sent)
+    expect((await dispatch({...payload,text:"changed"})).status).toBe(409)
+    const otherPayload={...payload,workspaceId:e.id,label:"This computer · E",requestId:crypto.randomUUID()}
+    const result="turn-"+(finish.length-1)
+    finish.at(-1)!()
+    for(let i=0;i<120 && !(await (await fetch(route)).json()).cards[0]?.receivedAt;i++)await Bun.sleep(20)
+    expect((await (await fetch(route)).json()).cards[0]?.text).toBe(result)
+    const stopped=await (await dispatch(otherPayload)).json()
+    const action=(action:string)=>fetch(route.replace("workspace-dispatch","task-deliveries"),{
+      method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify({action,taskId:stopped.taskId})
+    })
+    expect(stopped.taskId).toBeTruthy()
+    expect((await action("dismiss")).status).toBe(409)
+    expect((await action("cancel")).ok).toBe(true)
+    for(let i=0;i<120 && (await (await fetch(route)).json()).cards[0]?.state!=="cancelled";i++)await Bun.sleep(20)
+    expect((await action("dismiss")).ok).toBe(true)
+    const after=await (await fetch(route)).json()
+    expect(after.cards.map((c:any)=>c.taskId)).toEqual([sent.taskId])
+    expect(after.links).toEqual([])
+    await command({type:"chat.send",chatId:parent.id,content:"explain this",provider:"codex"})
+    expect(turns.mock.calls.at(-1)![0].content).toContain(result)
+    finish.at(-1)!()
   } finally {
     socket.close()
     await app.stop()

@@ -31,10 +31,10 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | Operation | WebUI, local or Connect | Built-in tools | Agent HTTP v1, local or Connect |
 | --- | --- | --- | --- |
 | Discover workspaces | Local workspace list or Connect computer and share selection | list_workspaces, local by default or connected | GET /workspaces on the granted computer |
-| Publish or clear a workspace introduction | Owner via Workspace options on either entry | Draft WORKSPACE.md only | Read published text via GET /workspaces |
-| Start work | Send in a new chat, delegate via agent | submit_task, newConversation for independent work | POST /tasks starts fresh by default |
+| Publish or clear a workspace introduction | Owner via Workspace options on either entry | Read published purpose | Read published text via GET /workspaces |
+| Start work | Select with @ or confirm a tool proposal | submit_task, newConversation for independent work | POST /tasks starts fresh by default |
 | Continue work | Open the target chat or ask the source agent | Automatic, continueTaskId or conversationId | POST /tasks with continueTaskId or authorized conversationId |
-| Recover delegated threads | Source chat header with links and turn counts | list_delegations for this source chat | GET /tasks for the current grant and workspace |
+| Recover delegated threads | Source label in the transcript | list_delegations for this source chat | GET /tasks for the current grant and workspace |
 | List active conversations and read messages | Sidebar and chat | list_conversations and read_messages | GET /conversations and /messages |
 | Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} |
 | Stop work | Cancel in the target chat | cancel_run | POST /control with runId |
@@ -50,21 +50,14 @@ the entry has no dedicated operation. Browser columns assume owner access.
   Guests return to Shared with me on the account portal to choose another
   authorized workspace. Neither the sidebar nor settings load destination
   lists in a guest session. Local and remote owners retain their switcher.
-  The owner can issue a natural-language delegation. There is no separate
-  manual cross-workspace submission form.
-- **Built-in tools.** The local bridge checks the current turn. Eligible owner
-  turns, including scheduled execution, can discover local workspaces.
-  Planning turns and shared guests do not gain this authority. Local child
-  delegations have depth, concurrency and cycle limits. They do not inherit
-  schedule management. Remote work cannot borrow the destination owner's
-  account to delegate onward.
-- **Source files.** A connected task between two computers of the same owner
-  can list and download files from its originating workspace for that turn.
-  The source and gateway must supply a signed scope and the destination must
-  support it. The scope permits all files visible through the existing file
-  API in that workspace. It grants no other workspace, history, control,
-  schedule or onward task access. Shared recipients and HTTP task submissions
-  receive no source access. Existing file checks and revocation still apply.
+  Send text with @ from an owner chat. A built-in tool proposal requires
+  explicit confirmation in the source chat before dispatch.
+- **Built-in tools.** Owner turns can discover destinations. Guests, planning
+  turns and delegated children cannot initiate workspace tasks. Sharing a
+  workspace does not grant permission to dispatch to it.
+- **Source files.** Text submissions carry no source file grant. Request a
+  specific output through the existing verified file-transfer tools. A
+  returned path alone does not transfer a file.
 - **HTTP.** Use the [Agent API](agent-api.md) on one authorized host. The local
   grant covers present and future workspaces. Remote file access requires an
   explicit grant. Task lookup and continuation are caller-bound. A task UUID
@@ -79,10 +72,14 @@ Local work uses the local event journal without a Connect dependency. Across
 computers on one account, negotiated heartbeats carry identifiers, revisions
 and status. Results and questions are fetched separately under the original
 task grant. The source device caches the latest snapshot (up to 16,000 text
-characters) and shows up to 50 cards. Allow several heartbeats for delivery.
+characters) and shows up to 100 inline replies. Allow several heartbeats for delivery.
 Remote tracking expires after seven days. Check the original task after expiry.
 
-The owner can read cards or answer an outstanding question from loopback or
+In an unshared source, ordinary owner turns can use the latest three successful
+replies as untrusted evidence, up to 6,000 characters each. If membership checks
+fail, the host omits that context.
+
+The owner can read replies or answer an outstanding question from loopback or
 the authenticated owner entry. Shared visitors and external tokens receive no
 card access. Each answer requires explicit input and a fresh operation ID.
 Recheck the question on its executing host. A stale answer fails closed.

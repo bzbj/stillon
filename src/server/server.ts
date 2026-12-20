@@ -291,6 +291,19 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   let scheduleBridge: ScheduleToolBridge | undefined
   let schedules: ScheduleService | undefined
   const agent = new AgentCoordinator({
+    workspaceReplyContext: async chatId => {
+      const text = followups.context(chatId)
+      if (!text) return ""
+      if (!connector) return ""
+      if (connector.status().hostId) {
+        const source = store.requireChat(chatId).projectId
+        try {
+          const current = await Promise.race([connector.workspaceSharing({ operation:"list" }, true),Bun.sleep(1500).then(()=>null)])
+          if (!current || current.workspaces.some(w => w.workspaceId===source && w.members.length)) return ""
+        } catch { return "" }
+      }
+      return text
+    },
     getScheduleBridge: chatId => scheduleBridge?.forChat(chatId),
     onAnswerChange: chat => followups.changed(chat),
     onQueuedAnswer: (chat,key,id)=>followups.queuedAnswer(chat,key,id),
@@ -615,6 +628,34 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           if (url.pathname.startsWith("/api/agent/v1/")) {
             if (ingress.kind !== "local") return new Response(null,{status:403})
             return await localAgent(req,url,store,agent,workspaceEvents,previewFiles,remoteOperations)
+          }
+          if(url.pathname==="/api/workspace-targets" && req.method==="GET"){
+            if(!(ingress.kind==="local" || (ingress.kind==="remote" && !ingress.workspaceId)))return new Response(null,{status:403})
+            try {
+              const targets=await delegation.selection.targets(url.searchParams.has("connected"),()=>!shuttingDown)
+              return Response.json(targets,{headers:{"Cache-Control":"no-store"}})
+            }catch{return new Response(null,{status:503})}
+          }
+          const dispatchPath=/^\/api\/chats\/([^/]+)\/workspace-dispatch$/.exec(url.pathname)
+          if(dispatchPath){
+            const chat=dispatchPath[1]!
+            if(!(ingress.kind==="local" || (ingress.kind==="remote" && !ingress.workspaceId)))return new Response(null,{status:403})
+            const source=store.getChat(chat)
+            if(!source || source.archivedAt)return new Response(null,{status:404})
+            if(req.method==="GET")return Response.json({proposal:delegation.selection.proposal(chat),cards:followups.cards(chat),links:workspaceEvents.delegationLinks(chat).filter(l=>!followups.tracked(chat,l.task)).map(({url,label,task})=>({url,label,task}))},{headers:{"Cache-Control":"no-store"}})
+            if(req.method!=="POST" || !req.headers.has("origin") || !req.headers.get("content-type")?.startsWith("application/json") ||
+               Number(req.headers.get("content-length")??Infinity)>65536 || managedUpdate.paused)return new Response(null,{status:403})
+            try{
+              const body=await req.json()
+              if(typeof body?.proposal==="string" && typeof body.allow==="boolean"){
+                delegation.selection.answer(chat,body.proposal,body.allow)
+                return Response.json({ok:true})
+              }
+              return Response.json(await delegation.sendSelection(chat,body))
+            }catch(error){
+              const reason=error instanceof Error?error.message:""
+              return Response.json({error:reason==="CONVERSATION_BUSY"?"Workspace is busy. Try again later.":"Could not confirm delivery. Check the destination before retrying."},{status:409})
+            }
           }
           const taskCards=/^\/api\/chats\/([^/]+)\/task-deliveries$/.exec(url.pathname)
           if(taskCards){
