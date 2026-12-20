@@ -81,7 +81,7 @@ async function buildMacInstaller() {
   // Runtime bytes must not be changed by signing the app. Bun is signed in the
   // payload before its manifest is created; signing again must be avoided.
   await symlink("/Applications", path.join(output, "macos", "Applications"))
-  await writeFile(path.join(output, "macos", "Read me.txt"), "Drag StillOn to Applications, then open it.\nOn first launch, confirm background setup.\nTo uninstall, hold Option while opening StillOn, choose Remove background services, then remove the app.\nChats, settings, themes and skins remain in your user directory.\n")
+  await writeFile(path.join(output, "macos", "Read me.txt"), "Double-click StillOn to upgrade your running service. Keep this window open until your workspace opens.\nOn first launch, confirm background setup.\nTo uninstall, hold Option while opening StillOn, choose Remove background services, then remove the app.\nChats, settings, themes and skins remain in your user directory.\n")
   const dmg = path.join(release, `StillOn-${pkg.version}-macos-${target.architecture}${macosSignIdentity ? "" : "-unsigned"}.dmg`)
   await createDiskImage(["/usr/bin/hdiutil", "create", "-volname", "StillOn", "-srcfolder", path.join(output, "macos"), "-ov", "-format", "UDZO", dmg])
   if (macosSignIdentity) {

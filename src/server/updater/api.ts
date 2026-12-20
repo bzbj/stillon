@@ -88,7 +88,8 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
         if (await exists(progress)) downloadPercent = (await json<{ percent: number }>(progress)).percent
       }
       const deferredInstall = (channel !== "package" || deployment.launch.args.includes("--no-open")) && await supportsIdleWait(deployment.controller)
-      if (discover && channel === "package" && deferredInstall && (!state || FINISHED_PHASES.has(state.phase))) {
+      const pending = await desktopTransitionPending(root)
+      if (!pending && discover && channel === "package" && deferredInstall && (!state || FINISHED_PHASES.has(state.phase))) {
         const tag = await check({ enabled: true, platform: deployment.platform, architecture: deployment.architecture })
         availableTag = tag && newerRelease(tag, APP_VERSION) ? tag : undefined
         // Re-read after network I/O. A different tab may have disabled downloads
@@ -102,8 +103,9 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
       }
       const autoDownload = channel === "package" ? await automatic() : undefined
       return { enabled: true, runningVersion: APP_VERSION, autoDownload, availableTag, deferredInstall, downloadPercent, channel, platform: deployment.platform, architecture: deployment.architecture,
-        ...(state ? { phase: state.phase, targetTag: state.targetTag, prepareOnly: state.prepareOnly,
-          busy: await desktopTransitionPending(root) || !FINISHED_PHASES.has(state.phase), message: [state.error, state.recoveryError ? `Recovery: ${state.recoveryError}` : null].filter(Boolean).join(" ") || undefined } : {}),
+        busy: pending || !!(state && !FINISHED_PHASES.has(state.phase)),
+        ...(pending ? { message: "Desktop installation in progress." } : state ? { phase: state.phase, targetTag: state.targetTag, prepareOnly: state.prepareOnly,
+          message: [state.error, state.recoveryError ? `Recovery: ${state.recoveryError}` : null].filter(Boolean).join(" ") || undefined } : {}),
       }
     },
     async request(targetTag, prepareOnly) {

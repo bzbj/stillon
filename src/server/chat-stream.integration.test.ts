@@ -13,7 +13,7 @@ function fixture() {
   let revision = "history-1"
   let gate: Promise<void> | null = null
   let reads = 0
-  const router = createWsRouter({ store: { state, getRecentChatHistory: async () => {
+  const router = createWsRouter({ store: { state, openChatHistory: async () => {}, getRecentChatHistory: async () => {
     reads++
     await gate
     return { messages: JSON.parse(JSON.stringify(messages)),

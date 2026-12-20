@@ -1,3 +1,4 @@
+import { historyMaintenance } from "./history-maintenance"
 import { browserSocket, directRequest } from "./storage-access"
 import { storageHandler } from "./storage"
 import { catalogEntry } from "./workspace-description"
@@ -357,7 +358,8 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     console.warn("[schedules] Scheduler unavailable; conversations remain available. Check schedules.sqlite compatibility and permissions.")
   }
   store.setStatisticsListener(chatId => router.scheduleChatStateBroadcast(chatId))
-  const storage = storageHandler(store, !!options.dataDir, () => agent.hasActiveWork())
+  let maintainingHistory = false
+  const storage = storageHandler(store, !!options.dataDir, () => maintainingHistory || agent.hasActiveWork())
   const disposeStatisticsSettings = appSettings.onChange(() => store.syncStatisticsSettings())
   const localHtmlPreviews = createLocalHtmlPreviewManager()
   const previewFiles = new PreviewFiles(id => store.getProject(id)?.localPath)
@@ -1029,12 +1031,27 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     void refreshDiscovery()
   }, BACKGROUND_PROJECT_DISCOVERY_DELAY_MS)
 
+  const idleHistory = !options.dataDir && managedUpdate.instance
+    ? historyMaintenance(store, managedUpdate.instance, () =>
+        shuttingDown || managedUpdate.paused || agent.hasActiveWork() || terminals.hasRunningSessions() ||
+        pendingServerOperations.size > 1 || providerCliUpdates.busy)
+    : undefined
+  const historyTimer = idleHistory && setInterval(() => {
+    if (maintainingHistory || shuttingDown || pendingServerOperations.size) return
+    maintainingHistory = true
+    // A missing or inconsistent record defers optional maintenance. Tracking
+    // the operation prevents the updater pausing the service during a write.
+    void trackServerOperation(idleHistory().catch(() => {}).finally(() => { maintainingHistory = false }))
+  }, 60_000)
+  historyTimer?.unref()
+
   let shutdownPromise: Promise<void> | null = null
   const shutdown = () => {
     if (shutdownPromise) return shutdownPromise
 
     shutdownPromise = (async () => {
       shuttingDown = true
+      clearInterval(historyTimer)
       await schedules?.stop()
       clearTimeout(backgroundDiscoveryTimer)
       clearInterval(staleEmptyChatPruneInterval)

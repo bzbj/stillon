@@ -7,7 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { BUNDLE_FILE, artifactName, bundleFiles, bunRelativePath, sha256, verifyBundle, type RuntimeBundle } from "./bundle"
-import { compatibleProfile, executeDesktopTransition, requestDesktopTransition, TRANSITION_FILE, type DesktopTransition, type TransitionNativeEffects } from "./transition"
+import { macServiceProxy, TRANSITION_WORKER, compatibleProfile, executeDesktopTransition, requestDesktopTransition, TRANSITION_FILE, type DesktopTransition, type TransitionNativeEffects } from "./transition"
 import { appStatus, pauseManagedServer, waitUntil } from "../updater/control"
 import { UpdateEngine, realUpdateEffects, enqueueUpdate } from "../updater/engine"
 import { worker, withWorkerLease } from "../updater/entry"
@@ -103,11 +103,15 @@ async function fixture() {
   const native: TransitionNativeEffects = { check: async () => {}, stopUpdater: async () => { counts.stop++ },
     install: async () => { counts.install++; await start(newDeployment) }, restore: async () => { counts.restore++; await start(oldDeployment) },
     restoreUpdater: async () => { counts.updaterRestore++ }, receipt: () => atomicJson(path.join(root, "desktop-receipt.json"), { fixture: "owned" }) }
-  return { root, t, native, counts, dataRoot, environmentFile }
+  return { root, t, native, counts, dataRoot, environmentFile, start }
 }
 
-desktopTest("source -> installer -> prebuilt update preserves chats, settings, environment and package channel", async () => {
+desktopTest("source -> installer -> prebuilt update -> installer preserves chats, settings, environment and package channel", async () => {
   const f = await fixture()
+  const api = createManagedUpdateApi(f.t.oldRuntime, f.root, async () => { throw Error("Unexpected wake") }, async () => { throw Error("Unexpected discovery") })
+  expect((await api.read(true)).busy).toBe(true)
+  await expect(enqueueUpdate(f.t.oldDeployment, "v1.0.2")).rejects.toThrow("Wait for the desktop")
+  expect(await exists(path.join(f.root, "request.json"))).toBe(false)
   await withWorkerLease(f.t.oldDeployment, () => executeDesktopTransition(f.t, f.native))
   expect((await json<DesktopTransition>(path.join(f.root, TRANSITION_FILE))).phase).toBe("succeeded")
   expect(await readFile(path.join(f.dataRoot, "history.json"), "utf8")).toBe("original chat history")
@@ -128,6 +132,8 @@ desktopTest("source -> installer -> prebuilt update preserves chats, settings, e
   effects.prepare = state => preparePackage(f.t.newDeployment, state, { probe: (d, r, t) => import("../updater/engine").then(m => m.probeRuntime(d, r, t)),
     download: async url => { urls.push(url); return url.endsWith(".json") ? new TextEncoder().encode(JSON.stringify({ schema: 1, tag: "v1.0.2", artifacts: [artifact] })) : archive } })
   await enqueueUpdate(f.t.newDeployment, "v1.0.2")
+  await expect(requestDesktopTransition(third, f.root)).rejects.toThrow("queued update")
+  expect(await exists(path.join(f.root, "request.json"))).toBe(true)
   await worker(f.t.newDeployment, { update: effects })
   expect((await json<UpdateState>(path.join(f.root, "state.json"))).phase).toBe("succeeded")
   expect((await appStatus(f.t.newDeployment))?.version).toBe("1.0.2")
@@ -137,7 +143,20 @@ desktopTest("source -> installer -> prebuilt update preserves chats, settings, e
   await writeFile(path.join(f.dataRoot, "history.json"), "new message after success")
   await executeDesktopTransition(await json(path.join(f.root, TRANSITION_FILE)), f.native)
   expect(await readFile(path.join(f.dataRoot, "history.json"), "utf8")).toBe("new message after success")
-}, 60_000)
+  const active = (await json<{runtime:string}>(path.join(f.root, "control.json"))).runtime
+  const fourth = path.join(f.root, "fourth")
+  await writeRuntime(fourth, "1.0.3", true)
+  const next = { ...f.t.newDeployment, controller: path.join(fourth, "runtime/controller.js"),
+    launch: { ...f.t.newDeployment.launch, executable: path.join(fourth, bunRelativePath(process.platform)), workingDirectory: fourth,
+      args: f.t.newDeployment.launch.args.map(arg => arg.replace(f.t.newRuntime, fourth)) } }
+  const again: DesktopTransition = { ...f.t, id: "after-online", oldRuntime: active, newRuntime: fourth, oldDeployment: f.t.newDeployment,
+    newDeployment: next, sourceManifest: await manifest(active, true) }
+  await atomicJson(path.join(f.root, TRANSITION_FILE), again)
+  await withWorkerLease(again.oldDeployment, () => executeDesktopTransition(again, { ...f.native, install: () => f.start(next) }))
+  expect((await json<DesktopTransition>(path.join(f.root, TRANSITION_FILE))).phase).toBe("succeeded")
+  expect((await appStatus(next))?.version).toBe("1.0.3")
+  expect(await readFile(path.join(f.dataRoot, "history.json"), "utf8")).toBe("new message after success")
+}, 120_000)
 
 desktopTest("failed installer activation restores source service, ownership and matched data; failed writes are quarantined", async () => {
   const f = await fixture()
@@ -269,4 +288,17 @@ test("only the reviewed desktop pair with matching data writers can reuse a prof
   expect(compatibleProfile(old,{ ...next, version: "0.8.9" })).toBe(false)
   expect(compatibleProfile(old,{ ...next, files: {} })).toBe(false)
   expect(compatibleProfile(old,{ ...next, files: { ...old.files, "runtime/connect.json": file } })).toBe(false)
+})
+
+test.skipIf(process.platform !== "darwin")("proxy and daily schedule survive while unknown service changes are blocked", () => {
+  const launch = { homeDirectory: "/tmp/home", workingDirectory: "/tmp/app", executable: "/tmp/bun", pathEnvironment: "/bin", args: ["serve"] }
+  const proxy = { http_proxy: "http://localhost/?a=1&b=2", NO_PROXY: "localhost", no_proxy: "localhost" }
+  const expected = generateLaunchAgentPlist(launch)
+  const actual = generateLaunchAgentPlist({ ...launch, macosProxy: proxy }).replaceAll("    <key>", "  <key>")
+  expect(macServiceProxy(Buffer.from(actual), expected)).toEqual(proxy)
+  expect(() => macServiceProxy(Buffer.from(actual.replace("/tmp/bun", "/tmp/other")), expected)).toThrow("custom")
+  expect(() => macServiceProxy(Buffer.from(actual.replace("http_proxy", "OTHER")), expected)).toThrow("custom")
+  const d: UpdateDeployment = { schema: 1, platform: "darwin", architecture: "x64", launch, root: "/tmp/app", dataRoot: "/tmp/home/.stillon", controller: "/tmp/controller.js", port: 3210, macosDailyUpdater: true }
+  expect(macosUpdaterPlist(d)).toContain("<false/><key>StartInterval</key><integer>86400")
+  expect(macosUpdaterPlist(d, TRANSITION_WORKER)).toContain("<true/><key>StartInterval</key><integer>60")
 })
