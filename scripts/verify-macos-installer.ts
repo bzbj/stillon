@@ -22,6 +22,7 @@ try {
   attached = true
   const app = path.join(root, "Applications with spaces", "StillOn.app")
   await cp(path.join(mount, "StillOn.app"), app, { recursive: true })
+  await run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app])
   const plist = path.join(app, "Contents/Info.plist")
   if ((await run(["/usr/libexec/PlistBuddy", "-c", "Print :CFBundleExecutable", plist])).trim() !== "StillOn") throw new Error("Invalid app entrypoint")
   const architecture = (await run(["/usr/bin/lipo", "-archs", path.join(app, "Contents/MacOS/StillOn")])).trim()
@@ -31,7 +32,7 @@ try {
   if ((await run([path.join(payload, "runtime/bun"), "--no-env-file", path.join(payload, "bin/stillon"), "--version"])).trim() !== bundle.version) throw new Error("Installed app CLI mismatch")
   await mkdir("dist/desktop/reports", { recursive: true })
   await writeFile("dist/desktop/reports/macos-installer.json", JSON.stringify({ status: "passed", architecture,
-    checks: ["read-only DMG mount", "app copy to path with spaces", "app metadata and native launcher architecture", "installed payload integrity and bundled CLI"] }, null, 2) + "\n")
+    checks: ["read-only DMG mount", "app copy to path with spaces", "strict app signature verification", "app metadata and native launcher architecture", "installed payload integrity and bundled CLI"] }, null, 2) + "\n")
 } finally {
   if (attached) await run(["/usr/bin/hdiutil", "detach", mount])
   await rm(root, { recursive: true, force: true })
