@@ -268,3 +268,5 @@ snapshots separately before permanent removal. Maintenance requires the
 worker lease and a consistent successful update journal. Unresolved recovery
 and unrecognized installations may require manual repair. Check current disk
 space again after maintenance.
+
+Internal upgrade installer R2 only. The local native installer can replace the active managed runtime after user confirmation, an authenticated idle check and a probe. It reuses the registered controller and existing profile. The installer verifies startup and transcript filenames and uses the managed rollback journal. Remote clients cannot invoke this entrypoint. Unknown or busy managed instances stop before switching.

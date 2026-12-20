@@ -1,9 +1,12 @@
+import { withWorkerLease } from "../updater/lease"
+import { enqueueUpdate, claimRequest, UpdateEngine, realUpdateEffects, probeRuntime } from "../updater/engine"
+import { onlinePreflight, checkUnpackSpace } from "./storage-preflight"
 import { profileHome } from "../windows-storage"
 import { checkTaskRetry, originalProfile, checkSourceRegistration, ensureDesktopReady, installKind, preserveUnregisteredProfile, requireFreePort } from "./desktop-state"
 import { installAgentHelper, agentDirectory } from "../service/macos-agent"
 import { cliFallbackPath, mergeSearchPaths } from "../cli-environment"
 import { randomUUID } from "node:crypto"
-import { mkdir, realpath, rename, rm, rmdir, stat, unlink } from "node:fs/promises"
+import { readdir, mkdir, realpath, rename, rm, rmdir, stat, unlink } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { createServiceLaunchSpec, manageService, resolveServiceBackend, runServiceCommand } from "../service"
@@ -12,7 +15,7 @@ import { getWindowsServicePaths, WINDOWS_TASK_NAME } from "../service/windows"
 import { assertCommandSucceeded } from "../service/types"
 import { appCommand, appStatus, leaseAlive, localFetch, pauseManagedServer, waitUntil } from "../updater/control"
 import { setupManagedUpdates } from "../updater/cli"
-import { atomicJson, exists, inside, json } from "../updater/files"
+import { assertPlainDirectory, manifest, atomicJson, exists, inside, json } from "../updater/files"
 import { desktopTransitionPending, FINISHED_PHASES, newerRelease, updateRoot, updateTarget, type UpdateControl, type UpdateDeployment, type UpdateRunnerStatus, type UpdateState } from "../updater/model"
 import { UPDATE_AGENT, UPDATE_TASK } from "../updater/native"
 import { stopWindowsEncodedProcesses } from "../updater/processes"
@@ -95,6 +98,12 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   }
   if (await desktopTransitionPending(root)) return transition()
   const kind = await installKind(root)
+  if ((options.migrate || options.update) && (kind === "managed-source" || kind === "desktop") &&
+      !process.env.STILLON_MOVE_PROFILE) {
+    const port = await upgradeInPlace(source, root, home)
+    if (options.open !== false) await openBrowser(port)
+    return
+  }
   if (kind === "fresh") desktopStep("plan install")
   if (kind === "staged") desktopStep("plan staged")
   if (kind === "incomplete") throw new Error("Incomplete StillOn installation. Restore the missing installation records before retrying. No files were replaced.")
@@ -337,4 +346,92 @@ export async function desktopMain(args = process.argv.slice(2)) {
   await atomicJson(path.join(lock, "lease.json"), { port: server.port, token })
   try { await launchDesktop(source, { open: !args.includes("--no-open"), migrate: args.includes("--migrate"), update: args.includes("--update") }) }
   finally { server.stop(true); await unlink(path.join(lock, "lease.json")); await rmdir(lock) }
+}
+
+// One-off preview upgrade. Leave the running controller, LaunchAgents, tasks
+// and profile location intact. Only switch the managed application runtime.
+async function upgradeInPlace(source: string, root: string, home: string) {
+  desktopStep("plan upgrade")
+  await assertPlainDirectory(root)
+  const read = <T>(name: string) => json<T>(path.join(root, name + ".json"))
+  const d = await read<UpdateDeployment>("deployment")
+  const target = updateTarget()
+  if (d.schema !== 1 || d.platform !== target.platform || d.architecture !== target.architecture ||
+      d.root !== root || d.launch.homeDirectory !== home || d.dataRoot !== path.join(profileHome(home), ".stillon") ||
+      !Number.isInteger(d.port) || d.port < 1 || d.port > 65535) throw Error("Check the active StillOn installation and profile.")
+  await assertPlainDirectory(d.dataRoot)
+  const logs = path.join(d.dataRoot, "data", "transcripts")
+  await assertPlainDirectory(logs)
+  const chats = async () => new Set((await readdir(logs)).filter(name => name.endsWith(".jsonl")))
+  const bundle = await verifyBundle(source, target)
+  let completed = false
+  await withWorkerLease(d, async () => {
+    const old = await read<UpdateControl>("control")
+    const runner = await read<UpdateRunnerStatus>("runner")
+    const health = await appStatus(d)
+    if (old.paused || runner.stopped || runner.error || runner.runtime !== old.runtime ||
+        !health?.ok || health.updateProtocol !== 1 || !runner.instance || !runner.secret ||
+        health.updateInstance !== runner.instance || !health.version ||
+        health.version !== (await json<{version:string}>(path.join(old.runtime, "package.json"))).version)
+      throw Error("Start the existing StillOn service and wait until your workspace opens before upgrading.")
+    if (health.version === bundle.version) { completed = true; return }
+    if (!newerRelease(bundle.version, health.version)) throw Error("A newer version is already running.")
+    await appCommand(d, runner.secret, "check")
+    const before = await chats()
+    desktopProgress("Preparing StillOn " + bundle.version + ". Keeping your service settings and conversations…")
+    await checkUnpackSpace(root, Object.values(bundle.files).reduce((total, file) => total + file.size, 0))
+    const request = await enqueueUpdate(d, bundle.version)
+    await claimRequest(d)
+    if ((await read<UpdateState>("state")).id !== request.id) throw Error("Another update is pending.")
+    const effects = realUpdateEffects(d)
+    const engine = new UpdateEngine(d, { ...effects,
+      async prepare(state) {
+        if (state.id !== request.id || state.oldRuntime !== old.runtime || state.newRuntime !== request.newRuntime)
+          throw Error("Installation changed during startup.")
+        desktopStep("copy")
+        await copyBundle(source, state.newRuntime, bundle, desktopProgress, desktopStep)
+        desktopStep("prepare")
+        await prepareRuntimeTransport(state.newRuntime, { homeDirectory: home, localAppDataDirectory: d.launch.localAppDataDirectory,
+          installerSource: installerSource(source), legacyRuntime: old.runtime, report: desktopProgress })
+        desktopProgress("Testing the new version before restarting…")
+        await probeRuntime(d, state.newRuntime, path.join(root, "transactions", state.id))
+        await verifyBundle(state.newRuntime, target)
+        const file = path.join(root, "build-manifests.json")
+        const base = await exists(file) ? await json<Record<string, unknown>>(file) : {}
+        base[state.newRuntime] = await manifest(path.join(state.newRuntime, "dist"))
+        await atomicJson(file, base)
+      },
+      async beforePause() {
+        await onlinePreflight(d)
+        if ((await read<UpdateControl>("control")).runtime !== old.runtime ||
+            (await read<UpdateRunnerStatus>("runner")).instance !== runner.instance) throw Error("Running service changed.")
+        await appCommand(d, runner.secret, "check")
+        desktopStep("pausing")
+        desktopProgress("Backing up your data and restarting StillOn…")
+      },
+      async pause(options) {
+        await effects.pause(options)
+        desktopStep("backing-up")
+      },
+      async resume(runtime) {
+        desktopStep(runtime === old.runtime ? "rolling-back" : "starting")
+        await effects.resume(runtime)
+      },
+      async verify(runtime) {
+        desktopStep("verifying")
+        desktopProgress(runtime === old.runtime ? "Checking the restored version…" : "Checking your new workspace and conversations…")
+        await effects.verify(runtime)
+        if (runtime === request.newRuntime) {
+          const after = await chats()
+          if (![...before].every(name => after.has(name))) throw Error("A conversation file is missing.")
+        }
+      }
+    })
+    await engine.execute()
+    const state = await read<UpdateState>("state")
+    if (state.id !== request.id || state.phase !== "succeeded") throw Error(state.phase + ": " + (state.error || "Check upgrade status."))
+    completed = true
+  })
+  if (!completed) throw Error("An update is already running. Try again later.")
+  return d.port
 }

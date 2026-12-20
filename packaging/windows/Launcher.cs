@@ -533,7 +533,8 @@ static partial class Launcher {
     string root = Path.GetDirectoryName(marker);
     bool migration = !File.Exists(marker) && (File.Exists(Path.Combine(root, "deployment.json")) || File.Exists(Path.Combine(root, "service-registration.json")));
     string active = Value(ReadJson(Path.Combine(root, "control.json")), "runtime");
-    bool upgrade = File.Exists(marker) && active != null && Newer(Value(ReadJson(Path.Combine(payload, "package.json")), "version"), Value(ReadJson(Path.Combine(active, "package.json")), "version"));
+    bool upgrade = (File.Exists(marker) || migration) && active != null && Newer(Value(ReadJson(Path.Combine(payload, "package.json")), "version"), Value(ReadJson(Path.Combine(active, "package.json")), "version"));
+    if (upgrade) migration = false;
     bool moveOnly = args.Length == 1 && args[0] == "--move-data";
     if (moveOnly) {
       if (!File.Exists(marker) || active == null || !File.Exists(Path.Combine(active, "bin", "desktop")) ||

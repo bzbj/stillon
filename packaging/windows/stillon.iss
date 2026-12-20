@@ -17,7 +17,7 @@
 [Setup]
 AppId={{85A34765-6311-41BB-A86D-5AB8FB4FA0A1}
 AppName=StillOn
-AppVerName=StillOn 0.8.11 Development 1
+AppVerName=StillOn 0.8.11 Development 2
 AppVersion={#AppVersion}
 AppPublisher=StillOn
 AppPublisherURL=https://github.com/bzbj/stillon

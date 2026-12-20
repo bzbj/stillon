@@ -39,6 +39,20 @@ jobs:
         run: ./scripts/verify-windows-installer.ps1
       - if: runner.os == 'macOS'
         run: bun scripts/verify-macos-installer.ts
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: 1ce1477529fccf5ac1e67c3e5bda1139c8dc6551
+          path: test-artifacts/old
+          persist-credentials: false
+      - run: bun install --frozen-lockfile
+        working-directory: test-artifacts/old
+      - run: bun run build
+        working-directory: test-artifacts/old
+      - run: bun build test-artifacts/old/src/server/updater/entry.ts --target=bun --outfile=test-artifacts/controller.js
+      - run: python3 scripts/check-bridge.py
+        if: runner.os == 'macOS'
+      - run: python scripts/check-bridge.py
+        if: runner.os == 'Windows'
       - run: node scripts/seal-preview.mjs
         env:
           PREVIEW_RECIPIENT: ${{ inputs.recipient }}
