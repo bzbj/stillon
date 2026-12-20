@@ -140,6 +140,16 @@ export async function requestDesktopTransition(source: string, root: string, rep
   if (await leaseAlive(root)) throw new Error("Wait for the current update to finish before migrating.")
   await assertIdle(oldDeployment)
   const oldRuntime = (await json<UpdateControl>(path.join(root, "control.json"))).runtime
+  const runner = await json<UpdateRunnerStatus>(path.join(root, "runner.json"))
+  if (runner.runtime !== oldRuntime || runner.stopped) throw Error("The running service and startup selection disagree. No files were replaced.")
+  const stateFile = path.join(root,"state.json")
+  if (await exists(stateFile)) {
+    const state = await json<UpdateState>(stateFile)
+    if (!/^[a-f0-9-]{36}$/.test(state.id)) throw Error("Invalid update record. No files were replaced.")
+    const journal = path.join(root,"transactions",state.id,"journal.json")
+    if (await exists(journal) && (await json<UpdateState>(journal)).phase !== state.phase)
+      throw Error("Recovery records disagree. Keep the current installation and backups until recovery is verified.")
+  }
   // Reuse the manifest verified in this launch. copyBundle independently
   // verifies all destination bytes before anything is activated.
   const bundle = verified ? validateBundle(verified, oldDeployment) : await verifyBundle(source, oldDeployment)

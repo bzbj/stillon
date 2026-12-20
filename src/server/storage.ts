@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import path from "node:path"
 import { lstat, readdir } from "node:fs/promises"
 import os from "node:os"
+import { windowsStorageRoot } from "./windows-storage"
 import { randomUUID } from "node:crypto"
 import { updateRoot, type UpdateDeployment, type UpdateState } from "./updater/model"
 import { assertPlainDirectory, exists, json } from "./updater/files"
@@ -36,7 +37,13 @@ export async function inventory(profile: string, root?: string, app?: string, si
     }
   }
   await walk(profile, "user")
-  if (root) await walk(root, "packages")
+  if (root) {
+    await walk(root, "packages")
+    for (const name of ["Transport", "Agent"]) await walk(path.join(path.dirname(root),name),"packages")
+    if (/^StillOn-[a-f0-9]{32}$/.test(path.basename(path.dirname(profile)))) {
+      await walk(path.join(path.dirname(profile),"before-upgrade"),"backups")
+    }
+  }
   if (app) await walk(app, "packages")
   return totals
 }
@@ -53,16 +60,19 @@ export function storageHandler(store: EventStore, custom: boolean, busy: () => b
       const profile = custom ? store.dataDir : path.dirname(store.dataDir)
       await assertPlainDirectory(profile)
       const root = custom ? undefined : updateRoot()
+      if (root && await exists(root)) await assertPlainDirectory(root)
       const deployment = root && await exists(path.join(root,"deployment.json"))
         ? await json<UpdateDeployment>(path.join(root,"deployment.json")) : undefined
       const managed = deployment && deployment.root === root && deployment.dataRoot === profile ? deployment : null
+      const installedDrive = managed && process.platform === "win32" ? windowsStorageRoot() : undefined
       const app = !managed ? undefined : process.platform === "darwin" ? path.join(os.homedir(),"Applications","StillOn.app")
-        : path.join(process.env.LOCALAPPDATA ?? os.homedir(),"Programs","StillOn")
+        : installedDrive ? path.join(installedDrive,"App") : path.join(process.env.LOCALAPPDATA ?? os.homedir(),"Programs","StillOn")
       const canMove = !!managed && process.platform === "win32" && /^C:\\/i.test(os.homedir()) &&
         profile === path.join(os.homedir(), ".stillon") && !!app && await exists(path.join(app,"StillOn.exe")) &&
         await exists("D:\\") && await exists(path.join(managed.root,"desktop.json"))
       if (action === "move" && canMove && app && !busy()) {
-        const child = spawn(path.join(app,"StillOn.exe"), ["--move-data"], {cwd:app, detached:true, stdio:"ignore"})
+        const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(STILLON_|CLAUDE_|CODEX_|OPENAI_|ANTHROPIC_)/i.test(key)))
+        const child = spawn(path.join(app,"StillOn.exe"), ["--move-data"], {cwd:app, env, detached:true, stdio:"ignore"})
         await new Promise<void>((resolve,reject) => { child.once("error",reject); child.once("spawn",resolve) })
         child.unref()
         return result({})
@@ -85,6 +95,7 @@ export function storageHandler(store: EventStore, custom: boolean, busy: () => b
       if (action === "estimate" || action === "save") {
         if (busy()) return result({error:"Wait for active tasks to finish."},409)
         if (![7,30,90].includes(days) || (action === "save" && plan?.days !== days)) throw Error()
+        if (managed && !await exists(path.join(managed.root,"runner.json"))) throw Error()
         await assertPlainDirectory(store.dataDir)
         await assertPlainDirectory(path.join(store.dataDir, "transcripts"))
         const { bytes, ids, skipped } = await store.saveHistorySpace(days, action === "estimate", () => busy() || req.signal.aborted,

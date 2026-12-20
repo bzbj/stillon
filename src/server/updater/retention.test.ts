@@ -180,3 +180,24 @@ test("downloaded version paths follow the same retention rule", async () => {
   expect(await exists(runtime)).toBe(false)
   expect(await exists(f.previous)).toBe(true)
 })
+
+test("a pending prepared install permits manual review but pins both the live and previous versions", async () => {
+  const f = await fixture()
+  const pending = { ...f.state, id: randomUUID(), phase: "prepared" as const, prepareOnly: true,
+    oldRuntime: f.active, newRuntime: path.join(f.root, "releases", randomUUID(), "v1.0.3") }
+  await atomicJson(path.join(f.root,"state.json"),pending)
+  const { collect } = await import("./retention")
+  const mode = {action:"packages" as const, items:[], selected:new Set<string>(), completed:false}
+  await collect(f.root,pending,mode)
+  expect(mode.completed).toBe(true)
+  expect(await exists(f.previous)).toBe(true)
+  expect(await exists(f.oldest)).toBe(false)
+})
+
+test("an inconsistent runner prevents manual and automatic cleanup", async () => {
+  const f = await fixture()
+  await atomicJson(path.join(f.root,"runner.json"),{runtime:f.previous})
+  await f.run()
+  expect(await exists(f.oldest)).toBe(true)
+  expect(await exists(f.probe)).toBe(true)
+})

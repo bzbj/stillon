@@ -55,6 +55,12 @@ test("older chats preserve message content, pagination and later writes", async 
   expect(page.messages.at(-1)?._id).toBe("8")
   expect(page.messages.at(-2)).toMatchObject({text:entry(7).text})
   expect(page.history.hasOlder).toBe(true)
+  const older = await store.getMessagesPageBefore(chat.id,page.history.olderCursor!,3)
+  expect(older.messages.at(-1)).toMatchObject({ text: entry(5).text })
+  await store.setChatProvider(chat.id,"codex")
+  await store.setSessionToken(chat.id,"test-session")
+  const fork = await store.forkChat(chat.id)
+  expect((await store.getRecentChatHistory(fork.id,3)).messages).toEqual(page.messages)
 })
 
 for (const enabled of [true,false]) test("ten updates keep history and honor consent: "+enabled, async () => {
@@ -77,4 +83,26 @@ for (const enabled of [true,false]) test("ten updates keep history and honor con
   await setBackupPolicy(root,true)
   await manageSnapshots(root,rows,[],async()=>true)
   expect(await exists(location(rows[1].id))).toBe(true)
+})
+
+test("backup review cannot authorize a replaced snapshot or count a damaged recovery point", async () => {
+  const root = await fixture()
+  const rows: UpdateState[] = []
+  for (let i=0;i<4;i++) {
+    const id = crypto.randomUUID()
+    rows.push({id,phase:"succeeded",oldRuntime:"app"+i,newRuntime:"next"+i,updatedAt:new Date().toISOString(),targetTag:"v1.0."+i,prepareOnly:false,backupReady:true,dataExisted:true})
+    const dir = path.join(root,"transactions",id)
+    await atomicJson(path.join(dir,"data","entry"),{i})
+    await atomicJson(path.join(dir,"data-manifest.json"),await manifest(path.join(dir,"data")))
+  }
+  const folder = (i:number) => path.join(root,"transactions",rows[i].id)
+  await atomicJson(path.join(folder(1),"data","entry"),{changed:true})
+  const review = {action:"review" as const,selected:new Set<string>(),items:[] as import("./updater/backup-policy").BackupReview[],completed:false}
+  await manageSnapshots(root,rows,[],async()=>true,review)
+  expect(review.items.map(i=>i.version)).toEqual(["v1.0.3"])
+  const target = path.join(folder(3),"data")
+  await atomicJson(path.join(target,"entry"),{changed:true})
+  await atomicJson(path.join(folder(3),"data-manifest.json"),await manifest(target))
+  await manageSnapshots(root,rows,[],async()=>true,{...review,action:"remove",selected:new Set([review.items[0].id])})
+  expect(await exists(target)).toBe(true)
 })
