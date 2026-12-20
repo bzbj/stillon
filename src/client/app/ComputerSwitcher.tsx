@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Check, Folders, Monitor } from "lucide-react"
+import { ArrowLeft, Check, Monitor } from "lucide-react"
 import type { ConnectHost, SharedWorkspaceEntry } from "../../shared/connect"
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover"
 import { cn } from "../lib/utils"
@@ -59,19 +59,19 @@ function DestinationsGroup({ title, items, computers = false }: { title: string;
 export function SwitcherView({ guest, href, description, dot, data, open, onOpenChange }: Props & {
   data: Destinations | undefined; open: boolean; onOpenChange: (open: boolean) => void
 }) {
-  const personal = !guest || !!data?.hosts?.length
+  if (guest) return <a href={href + "#shared-workspaces"} title={description}
+    className="flex items-center gap-1.5 rounded-lg p-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
+    <ArrowLeft className="size-4" />Shared with me
+    <span className={cn("size-2 shrink-0 rounded-full", dot)} />
+  </a>
   const failed = data && (!data.hosts || !data.shares)
   const alternative = data && [...(data.hosts ?? []), ...(data.shares ?? [])].some(item => !item.current)
-  if (guest && !failed && !alternative) {
-    return <span title={description} className={cn("mx-2 size-2 shrink-0 rounded-full", dot)} />
-  }
-  const Icon = personal ? Monitor : Folders
-  const label = personal ? "Switch computer or workspace" : "Switch workspace"
+  const label = "Switch computer or workspace"
   return <Popover open={open} onOpenChange={onOpenChange}>
     <PopoverTrigger asChild>
       <button type="button" aria-label={label} title={`${label} · ${description}`}
         className="relative flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted">
-        <Icon className="size-4" />
+        <Monitor className="size-4" />
         <span className={cn("absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-background", dot)} />
       </button>
     </PopoverTrigger>
@@ -91,7 +91,7 @@ export function SwitcherView({ guest, href, description, dot, data, open, onOpen
 export function ComputerSwitcher(props: Props) {
   const [open, setOpen] = useState(false)
   const [data, setData] = useState<Destinations>()
-  const active = props.guest || open
+  const active = !props.guest && open
   useEffect(() => {
     if (!active) return
     const controller = new AbortController()
@@ -103,7 +103,6 @@ export function ComputerSwitcher(props: Props) {
       loading = false
       if (controller.signal.aborted) return
       setData(result)
-      if (props.guest && result.hosts?.length === 0 && result.shares?.every(w => w.current)) setOpen(false)
     }
     void refresh()
     const timer = window.setInterval(refresh, 30000)

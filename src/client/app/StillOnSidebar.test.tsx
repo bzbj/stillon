@@ -218,7 +218,7 @@ test("Settings and Usage have separate buttons and exclude connection status", (
   expect(buttons.some(button => button.includes("Still On"))).toBe(false)
 })
 
-test("guests start with Settings and status only until other destinations are known", () => {
+test("guests return to the portal instead of browsing destinations", () => {
   const initial = useWorkspaceSharingStore.getInitialState()
   const previous = initial.view
   initial.view = { mode: "guest", workspaceId: "project-a", portalUrl: "https://connect.example.com", workspaces: [] }
@@ -229,6 +229,7 @@ test("guests start with Settings and status only until other destinations are kn
     expect(html).not.toContain("Synthetic Mac")
     expect(html).toContain("Connected to this workspace")
     expect(html).not.toContain("Switch computer →")
+    expect(html).toContain("/computers#shared-workspaces")
     expect(html).not.toContain("Switch workspace")
   } finally { initial.view = previous }
 })

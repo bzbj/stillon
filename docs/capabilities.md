@@ -47,6 +47,9 @@ the entry has no dedicated operation. Browser columns assume owner access.
 - **WebUI.** Owner access permits viewing delegation links in the source chat.
   The destination checks access again on open. A shared browser session is
   limited to its workspace and cannot inspect the owner's delegation list.
+  Guests return to Shared with me on the account portal to choose another
+  authorized workspace. Neither the sidebar nor settings load destination
+  lists in a guest session. Local and remote owners retain their switcher.
   The owner can issue a natural-language delegation. There is no separate
   manual cross-workspace submission form.
 - **Built-in tools.** The local bridge checks the current turn. Eligible owner

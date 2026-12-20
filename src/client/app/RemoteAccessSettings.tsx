@@ -27,7 +27,7 @@ const errors: Record<string, string> = {
   CONNECT_TUNNEL_TLS_FAILED: "The remote tunnel could not verify its secure connection. Check the computer's date and network security settings.",
   CONNECT_ROUTE_CHANGED: "Connect is reconnecting automatically.", CONNECTOR_NOT_INSTALLED: "The Connect component is not installed. Prepare it to enable remote access.", CONNECTOR_DOWNLOAD_FAILED: "The Connect component could not be downloaded. Check your internet connection, then retry.", CONNECTOR_INTEGRITY_FAILED: "The Connect component did not pass verification. Repair it before using remote access.", CONNECTOR_BLOCKED: "The Connect component is missing or could not run. Review your system's security notifications, then retry. Local use remains available.", CONNECTOR_REPAIR_REQUIRED: "Connect component setup did not finish. Retry to prepare it again.", CONNECTOR_COMPONENT_INVALID: "This version has an invalid Connect component requirement. Contact your installation provider.", CONNECTOR_PREPARING: "The Connect component is being prepared. Please wait.", SERVICE_NOT_CONFIGURED: "The remote service address is not configured.", BUSY: "The connection is updating. Please try again shortly.", CLOUD_UPDATE_PENDING: "The local connection is closed. Changes will sync when this computer is back online.", DEVICE_ALREADY_CONNECTED: "Another computer is using this identity. Unlink the original computer before linking this one.", BINDING_EXPIRED: "The link request has expired. Please start again.", DEVICE_STATE_INVALID: "Unable to read this computer's identity. Please contact your installation provider." }
 
-export function RemoteAccessSettings({ onSignOut }: { onSignOut: () => Promise<void> }) {
+export function RemoteAccessSettings({ onSignOut, guest = false }: { guest?: boolean; onSignOut: () => Promise<void> }) {
   const [local, setLocal] = useState<ConnectLocalStatus | null>(null)
   const [remote, setRemote] = useState<ConnectRemoteStatus | null>(null)
   const [busy, setBusy] = useState(false)
@@ -165,10 +165,10 @@ export function RemoteAccessSettings({ onSignOut }: { onSignOut: () => Promise<v
       </>}
       {local.error && local.error !== local.transport?.error && <p className="text-sm text-muted-foreground">{errors[local.error] ?? "The connection is unavailable. StillOn will try to reconnect automatically."}</p>}
     </> : !error ? <p className="text-sm text-muted-foreground">Loading connection status…</p> : null}
-    {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <MyComputersSettings remote={Boolean(remote)} currentHostId={remote?.host?.id} />}
-    {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <SharedWorkspacesSettings remote={Boolean(remote)} />}
+    {!guest && (remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <MyComputersSettings remote={Boolean(remote)} currentHostId={remote?.host?.id} />}
+    {!guest && (remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <SharedWorkspacesSettings remote={Boolean(remote)} />}
     {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <BrowserSessionSettings remote={Boolean(remote)} logoutUrl={remote ? `${remote.portalUrl}/logout/complete` : undefined} />}
-    {(remote?.portalUrl || local?.origin) && <section className="space-y-2 border-t pt-4"><h3 className="text-sm font-medium">Conversation connections</h3>
+    {!guest && (remote?.portalUrl || local?.origin) && <section className="space-y-2 border-t pt-4"><h3 className="text-sm font-medium">Conversation connections</h3>
       <a className={buttonVariants({variant:"outline"})} href={new URL("/conversation-links", remote?.portalUrl || local!.origin!).href} target="_blank" rel="noreferrer">Manage connections<ExternalLink className="ml-2 size-4" /></a>
     </section>}
     {(local || remote) && <div className="space-y-2 border-t pt-4"><Button variant="ghost" onClick={() => void copyDiagnostics()}>{diagnosticsCopied ? "Diagnostics copied" : "Copy connection diagnostics"}</Button><p className="text-xs text-muted-foreground">Connection status and versions, without email addresses, keys or file contents.</p></div>}
