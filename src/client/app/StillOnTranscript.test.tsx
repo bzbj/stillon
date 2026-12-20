@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ProcessingMessage } from "../components/messages/ProcessingMessage"
+import { ProcessingMessage, workingLabel } from "../components/messages/ProcessingMessage"
 import { CollapsedToolGroup } from "../components/messages/CollapsedToolGroup"
 import type { HydratedTranscriptMessage } from "../../shared/types"
 import {
@@ -602,6 +602,29 @@ test("summary-only tools leave no rows or intermediate failure counts", () => {
   expect(html).not.toContain("1 failed")
   expect(html).not.toContain("Loading tool details")
   expect(html).not.toContain("<button")
+})
+
+test("long tasks return to Still on it between brief thinking cues", () => {
+  expect(Array.from({ length: 7 }, (_, step) => workingLabel(step))).toEqual([
+    "On it…", "Connecting the dots…", "Still on it…", "Still on it…",
+    "Still thinking…", "Still on it…", "Still on it…",
+  ])
+  expect(workingLabel(19)).toBe(workingLabel(1))
+})
+
+test("research, writing and finishing cues need matching activity", () => {
+  const search = {
+    kind: "tool_summary", id: "1", toolId: "1", timestamp: "", toolKind: "web_search",
+    toolName: "Search", summaryOnly: true, pending: true,
+  } as const
+  expect(workingLabel(1, search)).toBe("Looking into it…")
+  expect(workingLabel(4, search)).toBe("Digging deeper…")
+  expect(workingLabel(1, { ...search, pending: false })).toBe(workingLabel(1))
+  expect(workingLabel(1, { ...search, hidden: true })).toBe(workingLabel(1))
+  expect(workingLabel(1, { ...search, toolKind: "write_file" })).toBe("Taking shape…")
+  const reply = { kind: "assistant_text", id: "2", timestamp: "", text: "Reply" } as const
+  expect(workingLabel(2, reply)).toBe("Still on it…")
+  expect(workingLabel(2, { ...reply, finalAnswer: true })).toBe("Finishing touches…")
 })
 
 test("working copy is reserved for active work and keeps actionable states explicit", () => {
