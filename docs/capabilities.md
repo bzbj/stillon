@@ -166,7 +166,9 @@ toggle automatic downloads in Settings → About. The choice is shared across
 local and Connect sessions on that computer. By default, release discovery
 can queue preparation only. In manual mode only **Prepare** starts a download.
 Both modes require a separate **Update when idle** action for the exact prepared
-version. An obsolete package request cannot replace
+version. The owner can approve from Connect and close the page once queued.
+Desktop updates require a silent service launch and never ask someone at the
+computer to select a drive or approve a dialog. An obsolete package request cannot replace
 the last recorded result. Network errors can be retried. Check Settings for
 failure details and the active version after restart.
 

@@ -1,3 +1,4 @@
+import { onlinePreflight } from "../distribution/storage-preflight"
 import { backupBatch } from "./backup-policy"
 import { randomUUID } from "node:crypto"
 import { mkdir, open, rename, stat, unlink } from "node:fs/promises"
@@ -10,6 +11,7 @@ import { desktopTransitionPending, FINISHED_PHASES, MAX_IDLE_WAIT_SECONDS, MIN_I
 
 export interface UpdateEffects {
   prepare: (state: UpdateState) => Promise<void>
+  beforePause?: () => Promise<void>
   pause: (options?: { restoreOnFailure?: boolean }) => Promise<void>
   resume: (runtime: string) => Promise<void>
   verify: (runtime: string) => Promise<void>
@@ -151,6 +153,7 @@ export class UpdateEngine {
       } else if (this.effects.idle && !await this.assertIdle()) {
         throw new UpdateBusyError()
       }
+      await this.effects.beforePause?.()
       await this.save("pausing", { idleWaitError: undefined })
       try {
         await this.effects.pause({ restoreOnFailure: true })
@@ -439,6 +442,10 @@ export function realUpdateEffects(deployment: UpdateDeployment): UpdateEffects {
       return preparePackage(deployment, state)
     }
     return prepareSource(deployment, state)
+  }, beforePause: async () => {
+    // Recheck after idle waits, including a resumed journal or a racing turn.
+    const runtime = (await json<UpdateControl>(path.join(deployment.root, "control.json"))).runtime
+    if (await exists(path.join(runtime, BUNDLE_FILE))) await onlinePreflight(deployment)
   }, pause: (options) => pauseManagedServer(deployment, options),
     resume: (runtime) => resumeManagedServer(deployment, runtime), verify: (runtime) => verifyRuntime(deployment, runtime),
     idle: async () => {

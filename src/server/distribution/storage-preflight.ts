@@ -45,3 +45,22 @@ export async function preflight(deployment:UpdateDeployment, packageBytes:number
   const missing = await shortage(root, required)
   if (missing) throw Error("Free at least "+amount(missing)+" more on the update drive and try again. Review backups in Settings → Storage.")
 }
+
+// Online updates snapshot into ManagedUpdates and stage a full restore beside
+// the profile. Neither copy may depend on a local drive picker or cleanup dialog.
+export async function onlinePreflight({ root, dataRoot }: UpdateDeployment, check = shortage) {
+  const reserve = 64 * MiB
+  const data = await exists(dataRoot) ? await bytes(dataRoot) : 0
+  const separate = data > 0 && (await lstat(root)).dev !== (await lstat(dataRoot)).dev
+  const missing = await check(root, reserve + data * (separate ? 1 : 2))
+  if (missing) throw Error("Free at least " + amount(missing) + " more on the update drive for backup and recovery, then retry in About.")
+  if (separate) {
+    const restore = await check(dataRoot, reserve + data)
+    if (restore) throw Error("Free at least " + amount(restore) + " more on the data drive for recovery, then retry in About.")
+  }
+}
+
+export async function checkUnpackSpace(root: string, size: number) {
+  const missing = await shortage(root, size + 64 * MiB)
+  if (missing) throw Error("Free at least " + amount(missing) + " more on the update drive to prepare this version.")
+}

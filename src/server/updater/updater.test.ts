@@ -162,6 +162,15 @@ async function fixture(idleWaitSeconds?: number) {
 }
 
 describe("durable update and recovery", () => {
+  test("space lost during the idle wait fails before shutdown or profile mutation", async () => {
+    const f = await fixture(60)
+    f.effects.beforePause = async () => { throw Error("Not enough recovery space") }
+    await f.engine.execute()
+    expect(f.engine.state).toMatchObject({ phase: "failed", error: "Not enough recovery space" })
+    expect(f.calls).toEqual(["prepare"])
+    expect(await readFile(path.join(f.config.dataRoot, "history.json"), "utf8")).toBe("original")
+  })
+
   test("themes, skins and UI settings survive a successful update and failed-version rollback", async () => {
     for (const fail of [false, true]) {
       const f = await fixture()
@@ -431,6 +440,11 @@ test("desktop confirmations share a durable request and old versions return the 
   const manual = await json<UpdateState>(path.join(root, "state.json"))
   await atomicJson(path.join(root, "state.json"), { ...manual, phase: "prepared" })
   await expect(api.request("99.0.1", false)).rejects.toThrow("Prepare this release")
+  await atomicJson(path.join(root, "deployment.json"), { ...config, launch: { ...config.launch, args: [] } })
+  expect((await api.read(true)).deferredInstall).toBe(false)
+  await expect(api.request("99.0.0", false)).rejects.toThrow("cannot restart silently")
+  expect((await api.read()).phase).toBe("prepared")
+  await atomicJson(path.join(root, "deployment.json"), config)
   const results = await Promise.all([api.request("99.0.0", false), api.request("v99.0.0", false)])
   expect(results[0]).toEqual(results[1])
   expect(await api.request("v99.0.0", false)).toMatchObject({ targetTag: "v99.0.0", phase: "queued", busy: true })

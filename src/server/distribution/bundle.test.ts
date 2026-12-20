@@ -39,6 +39,11 @@ describe("complete runtime bundles", () => {
     const root = await temp()
     const f = await fixture(path.join(root, "source"))
     const dest = path.join(root, "installed")
+    await expect(unpackBundle(f.bytes, dest, target, async size => {
+      expect(size).toBeGreaterThan(0)
+      throw Error("Insufficient space")
+    })).rejects.toThrow("Insufficient space")
+    // A refused preflight must leave the destination available for retry.
     expect(await unpackBundle(f.bytes, dest, target)).toEqual(f.bundle)
     expect(await verifyBundle(dest, target)).toEqual(f.bundle)
     await expect(unpackBundle(f.bytes, dest, target)).rejects.toThrow("overwrite")

@@ -97,6 +97,17 @@ Return to About to check progress or retry after a failure.
 Only owners can manage updates. A managed source checkout retains the separate
 **Download update** and **Update** buttons.
 
+For unattended desktop updates, approval in About is sufficient even over
+Connect. The service must already support deferred installation and launch
+with `--no-open`. Otherwise About directs the owner to the local installer.
+The running application checks space for the backup and a staged restore
+before queueing the switch. Updated controllers also check the expanded
+archive before extraction and recheck recovery space after the idle wait.
+Older pinned controllers gain these controller checks on an installer refresh.
+No drive changes, backup deletions or elevation prompts are requested to make
+an update fit. A failed preflight leaves the current service running.
+After a restart, reconnect to About to check the running version and outcome.
+
 Release discovery and the package controller try stillon.cc first and GitHub Releases on
 transfer failure. Both use the same runtime verification. The changelog still
 uses GitHub for full history. An older pinned controller needs one installer

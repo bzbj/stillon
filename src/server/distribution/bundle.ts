@@ -186,7 +186,8 @@ export async function copyBundle(source: string, destination: string, verified: 
 }
 
 /** Write regular files ourselves. Archive symlinks/hardlinks never reach disk. */
-export async function unpackBundle(bytes: Uint8Array, destination: string, expected: Parameters<typeof validateBundle>[1]) {
+export async function unpackBundle(bytes: Uint8Array, destination: string, expected: Parameters<typeof validateBundle>[1],
+  beforeWrite?: (size: number) => Promise<void>) {
   if (bytes.byteLength > MAX_ARCHIVE_BYTES) throw new Error("Runtime download is too large")
   const plain = gunzipSync(bytes, { maxOutputLength: MAX_RUNTIME_BYTES })
   const files = await new Bun.Archive(plain).files()
@@ -201,6 +202,7 @@ export async function unpackBundle(bytes: Uint8Array, destination: string, expec
       || sha256(await file.bytes()) !== bundle.files[name].sha256) throw new Error("Runtime archive file checksum mismatch")
   }
   if (await exists(destination)) throw new Error("Refusing to overwrite an installed runtime")
+  await beforeWrite?.(plain.byteLength)
   await mkdir(destination, { recursive: true, mode: 0o700 })
   async function write(name: string, file: Blob) {
     const target = inside(destination, name)

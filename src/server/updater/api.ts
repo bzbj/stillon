@@ -1,3 +1,4 @@
+import { onlinePreflight } from "../distribution/storage-preflight"
 import path from "node:path"
 import { APP_VERSION } from "../../shared/branding"
 import type { ManagedUpdateStatus } from "../../shared/protocol"
@@ -50,10 +51,15 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
     const deployment = await configuredDeployment()
     if (!deployment) throw new Error("This running instance is not configured for managed updates.")
     const status = await api.read()
+    if (status.channel === "package" && !deployment.launch.args.includes("--no-open")) {
+      throw new Error("This installation cannot restart silently. Update locally with the desktop installer.")
+    }
     if (!status.deferredInstall) throw new Error("This controller does not support deferred installation.")
     if (status.channel === "package") {
       if (!newerRelease(tag, APP_VERSION)) return status
       if (status.busy && status.targetTag === tag && status.prepareOnly === prepareOnly) return status
+      // Existing installations can still run a controller from a previous release.
+      if (!prepareOnly && status.phase === "prepared" && status.targetTag === tag) await onlinePreflight(deployment)
     }
     await enqueueUpdate(deployment, tag, prepareOnly, prepareOnly ? undefined : MAX_IDLE_WAIT_SECONDS,
       !prepareOnly)
@@ -81,7 +87,7 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
         const progress = path.join(root, "transactions", state.id, "download.json")
         if (await exists(progress)) downloadPercent = (await json<{ percent: number }>(progress)).percent
       }
-      const deferredInstall = await supportsIdleWait(deployment.controller)
+      const deferredInstall = (channel !== "package" || deployment.launch.args.includes("--no-open")) && await supportsIdleWait(deployment.controller)
       if (discover && channel === "package" && deferredInstall && (!state || FINISHED_PHASES.has(state.phase))) {
         const tag = await check({ enabled: true, platform: deployment.platform, architecture: deployment.architecture })
         availableTag = tag && newerRelease(tag, APP_VERSION) ? tag : undefined
