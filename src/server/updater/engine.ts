@@ -1,3 +1,4 @@
+import { backupBatch } from "./backup-policy"
 import { randomUUID } from "node:crypto"
 import { mkdir, open, rename, stat, unlink } from "node:fs/promises"
 import path from "node:path"
@@ -190,7 +191,7 @@ export class UpdateEngine {
         // Persist the recovery policy before launching the candidate, including on process loss.
         await this.save("starting", { reuseProfile: true, newMayHaveStarted: true })
       } else {
-        await this.save("backing-up")
+        await this.save("backing-up", { backupBatch: await backupBatch(this.deployment.root) })
         const dataExisted = await exists(this.deployment.dataRoot)
         if (dataExisted) {
           const files = await copyTree(this.deployment.dataRoot, path.join(this.transaction, "data"))

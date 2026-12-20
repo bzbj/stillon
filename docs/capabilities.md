@@ -234,3 +234,28 @@ copy failures, interrupted activation and rollback before distribution.
 Network settings reuse the existing authorized settings commands on both
 entries. Detection only updates a draft. Tests use the saved provider route.
 A damaged saved Connect origin must never select the package fallback.
+
+### Local storage maintenance
+
+Settings → Storage is restricted to a direct 127.0.0.1 browser on macOS
+or Windows. POST /api/storage runs after normal authentication. The server
+checks local ingress, same-origin browser metadata and the client socket's
+browser process. Unsupported browsers, unverified peers, proxy headers,
+remote owners, guests and delegated callers cannot inspect storage. A local
+process name is a transport check, not an OS user authentication mechanism.
+
+Scan reports allocated blocks in the active profile, managed updates and
+recognized app directory. It excludes project directories and counts hard
+links once. Shared filesystem blocks may reduce actual savings. History
+optimization uses independently encoded JSONL records and atomic replacement.
+Use this release or later to read optimized chats. Running tasks prevent
+optimization. Windows desktop installs on the default C: profile can request
+a move to fixed NTFS D: via the native launcher.
+
+Interactive desktop upgrades offer backup rotation for future successful
+updates only. Each opt-in starts a new batch. Disabling it ends that batch.
+Keep two verified restore points and preserve unverified data. Review older
+snapshots separately before permanent removal. Maintenance requires the
+worker lease and a consistent successful update journal. Unresolved recovery
+and unrecognized installations may require manual repair. Check current disk
+space again after maintenance.

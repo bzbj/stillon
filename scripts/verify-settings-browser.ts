@@ -273,7 +273,12 @@ try {
     stage = entries[i]!.name + ": settings entry"
     await p.goto(entries[i]!.origin + "/settings")
     await p.locator("#machine-name").waitFor()
-    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Agent Engines", "Usage", "Skills & Prompts", "Appearance", "Sound", "Network", "Remote access", "Integrations", "About"])
+    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Agent Engines", "Usage", "Skills & Prompts", "Appearance", "Sound", "Network", "Remote access", ...(i === 0 ? ["Storage"] : []), "Integrations", "About"])
+    if (i === 0 && process.platform === "darwin") {
+      await settings(p, i, "storage")
+      await p.getByRole("button", { name: "Save space…" }).waitFor()
+      await p.getByText("Keep every message.", { exact: false }).waitFor()
+    }
     await settings(p, i, "network")
     await p.getByText("VPN & Proxy", { exact: true }).waitFor()
     await p.getByRole("combobox").filter({ hasText: "Follow system" }).click()

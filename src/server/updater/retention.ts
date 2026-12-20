@@ -1,3 +1,4 @@
+import { manageSnapshots, type Maintenance } from "./backup-policy"
 import { lstat, readdir, rm } from "node:fs/promises"
 import path from "node:path"
 import { bunRelativePath, sha256, verifyBundle, type RuntimeBundle } from "../distribution/bundle"
@@ -25,7 +26,7 @@ async function plain(root: string, file: string) {
 function managedRelease(root: string, runtime: string) {
   const parts = path.relative(path.join(root, "releases"), runtime).split(path.sep)
   return parts.length === 1
-    ? uuid.test(desktop.exec(parts[0])?.[1] ?? "")
+    ? uuid.test(desktop.exec(parts[0])?.[1] ?? "") || /^desktop-stage-[a-f0-9]{32}$/.test(parts[0])
     : parts.length === 2 && uuid.test(parts[0]) && /^v\d+\.\d+\.\d+(?:\.\d+)?$/.test(parts[1])
 }
 
@@ -47,20 +48,26 @@ async function matchesController(directory: string, bundle: RuntimeBundle) {
 
 // Called only by the lease owner after committing success. Follow actual switches,
 // never version order, directory age or a guessed active version. Keep journals.
-async function collect(root: string, state: UpdateState) {
-  if (state.phase !== "succeeded" || !uuid.test(state.id)) return
+export async function collect(root: string, state: UpdateState, mode?: Maintenance) {
+  const prepared = !!mode && state.phase === "prepared" && state.prepareOnly
+  if ((!prepared && state.phase !== "succeeded") || !uuid.test(state.id)) return
+  if (await exists(path.join(root, "request.json"))) return
   const read = <T>(name: string) => json<T>(path.join(root, name))
   const committed = await read<UpdateState>("state.json")
   if (
     committed.id !== state.id ||
-    committed.phase !== "succeeded" ||
+    committed.phase !== state.phase ||
     committed.oldRuntime !== state.oldRuntime ||
     committed.newRuntime !== state.newRuntime
   )
     return
   const active = await read<UpdateControl>("control.json")
   const deployment = await read<UpdateDeployment>("deployment.json")
-  if (deployment.root !== root || active.paused !== false || active.runtime !== state.newRuntime) return
+  if (deployment.root !== root || active.paused !== false || active.runtime !== (prepared ? state.oldRuntime : state.newRuntime)) return
+  if (await exists(path.join(root, "runner.json"))) {
+    const runner = await read<{runtime: string, stopped?: boolean}>("runner.json")
+    if (runner.stopped || runner.runtime !== active.runtime) return
+  }
   const protectedPaths = [
     state.newRuntime,
     state.oldRuntime,
@@ -105,14 +112,30 @@ async function collect(root: string, state: UpdateState) {
     if (history.has(row.newRuntime)) return
     history.set(row.newRuntime, row)
   }
-  const current = history.get(state.newRuntime)
-  if (current?.id !== state.id || current.oldRuntime !== state.oldRuntime) return
+  const current = history.get(active.runtime)
+  if (!current || (!prepared && (current.id !== state.id || current.oldRuntime !== state.oldRuntime))) return
+  protectedPaths.push(current.oldRuntime)
   const chain: UpdateState[] = []
   let cursor: UpdateState | undefined = current
   while (cursor) {
     if (chain.includes(cursor)) return
     chain.push(cursor)
     cursor = history.get(cursor.oldRuntime)
+  }
+  for (const row of history.values()) {
+    if (!chain.includes(row)) protectedPaths.push(row.oldRuntime, row.newRuntime)
+    const t = switches.get(row.id)
+    if (t && (t.newRuntime !== row.newRuntime || t.oldRuntime !== row.oldRuntime)) return
+  }
+  await manageSnapshots(root, chain, protectedPaths, async runtime => {
+    if (!managedRelease(root, runtime)) return false
+    await plain(root, runtime)
+    await verifyBundle(runtime, deployment)
+    return true
+  }, mode)
+  if (mode) {
+    mode.completed = true
+    if (mode.action !== "packages") return
   }
   const pinned = (dir: string) =>
     contains(deployment.dataRoot, dir) || protectedPaths.some((file) => contains(dir, file))

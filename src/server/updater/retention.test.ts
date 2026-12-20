@@ -92,7 +92,14 @@ async function fixture() {
   }
 }
 
-test("successful switches retire verified packages and probes, preserving rollback and recovery data", async () => {
+test("successful switches retire unreferenced verified packages and probes", async () => {
+  const f = await fixture()
+  await f.run()
+  await f.run()
+  for (const file of [f.oldest, f.controller, f.probe]) expect(await exists(file)).toBe(false)
+})
+
+test("unverified recovery data pins its runtime and controller", async () => {
   const f = await fixture()
   const keep = ["data", "after-failed-update", "recovery-prestart-test"].map((name) =>
     path.join(f.tx, name, "file.json"),
@@ -100,8 +107,8 @@ test("successful switches retire verified packages and probes, preserving rollba
   for (const file of keep) await atomicJson(file, {})
   await f.run()
   await f.run()
-  for (const file of [f.oldest, f.controller, f.probe]) expect(await exists(file)).toBe(false)
-  for (const file of [f.active, f.previous, ...keep]) expect(await exists(file)).toBe(true)
+  expect(await exists(f.probe)).toBe(false)
+  for (const file of [f.active, f.previous, f.oldest, f.controller, ...keep]) expect(await exists(file)).toBe(true)
 })
 
 test("failed, pending recovery and mismatched active state prevent retirement", async () => {
@@ -172,4 +179,25 @@ test("downloaded version paths follow the same retention rule", async () => {
   await f.run()
   expect(await exists(runtime)).toBe(false)
   expect(await exists(f.previous)).toBe(true)
+})
+
+test("a pending prepared install permits manual review but pins both the live and previous versions", async () => {
+  const f = await fixture()
+  const pending = { ...f.state, id: randomUUID(), phase: "prepared" as const, prepareOnly: true,
+    oldRuntime: f.active, newRuntime: path.join(f.root, "releases", randomUUID(), "v1.0.3") }
+  await atomicJson(path.join(f.root,"state.json"),pending)
+  const { collect } = await import("./retention")
+  const mode = {action:"packages" as const, items:[], selected:new Set<string>(), completed:false}
+  await collect(f.root,pending,mode)
+  expect(mode.completed).toBe(true)
+  expect(await exists(f.previous)).toBe(true)
+  expect(await exists(f.oldest)).toBe(false)
+})
+
+test("an inconsistent runner prevents manual and automatic cleanup", async () => {
+  const f = await fixture()
+  await atomicJson(path.join(f.root,"runner.json"),{runtime:f.previous})
+  await f.run()
+  expect(await exists(f.oldest)).toBe(true)
+  expect(await exists(f.probe)).toBe(true)
 })
