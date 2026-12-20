@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
+import { ProcessingMessage } from "../components/messages/ProcessingMessage"
 import { CollapsedToolGroup } from "../components/messages/CollapsedToolGroup"
 import type { HydratedTranscriptMessage } from "../../shared/types"
 import {
@@ -592,11 +593,29 @@ Please check the latest error first.`,
   })
 })
 
-test("summary-only tools display failures without offering unavailable details", () => {
+test("summary-only tools leave no rows or intermediate failure counts", () => {
   const html = renderTranscript([{ id: "one", timestamp: new Date().toISOString(), kind: "tool_summary",
     toolId: "call", toolKind: "bash", toolName: "Bash", summaryOnly: true, isError: true }])
-  expect(html).toContain("1 command")
-  expect(html).toContain("1 failed")
+  expect(html).not.toContain(ROW_WRAPPER_CLASS)
+  expect(html).not.toContain("1 command")
+  expect(html).not.toContain("1 failed")
   expect(html).not.toContain("Loading tool details")
   expect(html).not.toContain("<button")
+})
+
+test("working copy is reserved for active work and keeps actionable states explicit", () => {
+  const render = (status: string) => renderToStaticMarkup(<ProcessingMessage status={status} />)
+  expect(render("running")).toContain("working-label")
+  expect(render("waiting_for_user")).toContain("Waiting...")
+  expect(render("stopping")).toContain("Stopping...")
+  expect(render("stop_failed")).toContain("Click Stop to retry")
+  expect(render("failed")).toContain("Failed")
+  expect(render("failed")).not.toContain("working-label")
+})
+
+test("pending summaries create no empty space while the footer shows progress", () => {
+  expect(buildResolvedTranscriptRows([{
+    id: "pending", timestamp: new Date().toISOString(), kind: "tool_summary",
+    toolId: "call", toolKind: "bash", toolName: "Bash", summaryOnly: true, pending: true,
+  }], { isLoading: true, latestToolIds: {} })).toEqual([])
 })
