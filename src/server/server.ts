@@ -801,6 +801,8 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           const addonResponse = await handleProviderAddons(req, url, addons, ingress.kind === "local")
           if (addonResponse) return addonResponse
           if (url.pathname === "/api/codex-sources") {
+            if (ingress.kind !== "local" && !(ingress.kind === "remote" && !ingress.workspaceId))
+              return new Response(null, { status: 403 })
             const headers = { "Cache-Control": "no-store" }
             if (req.method === "GET") {
               try { return Response.json(await sources.list(), { headers }) }
