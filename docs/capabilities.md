@@ -262,3 +262,18 @@ snapshots separately before permanent removal. Maintenance requires the
 worker lease and a consistent successful update journal. Unresolved recovery
 and unrecognized installations may require manual repair. Check current disk
 space again after maintenance.
+
+## Codex source selection
+
+Local owners and authenticated Connect host owners use GET /api/codex-sources
+to inspect host-discovered launchers. POST accepts one host-issued selection ID.
+The host checks origin, current selection, candidate identity and engine availability
+before saving. Shared workspace sessions have no access. A different host's ID,
+a stale candidate or a request with extra fields cannot set an executable.
+Absolute custom paths, terminal setup and managed installation remain local only.
+No action installs an update as a side effect of selecting a source.
+
+Check both directions through the local server and Connect login, tunnel and
+adapter. Pin remotely, reload locally, restore Automatic locally and reload
+remotely. Check anonymous, wrong-origin, cross-host and stale choices, active
+work and altered payloads. Failed changes must preserve the previous choice.

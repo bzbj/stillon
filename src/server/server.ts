@@ -16,6 +16,7 @@ import { handleProviderAddons } from "./provider-addons-http"
 import { handleProviderSetupRequest } from "./provider-setup-http"
 import { ProviderCliUpdates, type ProviderCliUpdatesOptions } from "./provider-cli-updates"
 import { handleProviderCliUpdates } from "./provider-cli-updates-http"
+import { CodexSources } from "./codex-sources"
 import { createCliEnvironment } from "./cli-environment"
 import { handleAppearanceRequest } from "./appearance-assets"
 import { WorkspaceAvatarsManager, handleWorkspaceAvatars } from "./workspace-avatars"
@@ -187,9 +188,12 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     defaultMachineName: machineDisplayName,
   })
   let providerCliUpdates: ProviderCliUpdates
-  const getUpdateEnvironment = () => mergeAgentNetworkEnvironment(providerCliSettings.environment(cliEnvironment.get()), appSettings.getSnapshot().network)
+  let switchingSource = false
+  const sources = new CodexSources(providerCliSettings, () => cliEnvironment.refresh(), () => !!providerCliUpdates?.busy || switchingSource,
+    undefined, () => agent.hasActiveWork() || terminals.hasRunningSessions() || codexModelPolicy.busy || claudeModelPolicy.busy)
+  const getUpdateEnvironment = () => mergeAgentNetworkEnvironment(sources.environment(cliEnvironment.get()), appSettings.getSnapshot().network)
   const getAgentEnvironment = () => {
-    if (providerCliUpdates?.busy) throw new Error("A CLI update is in progress. Wait for verification before starting agent work.")
+    if (switchingSource || providerCliUpdates?.busy) throw new Error("A CLI update is in progress. Wait for verification before starting agent work.")
     return getUpdateEnvironment()
   }
   const getCodexApiTransport = () => appSettings.getSnapshot().codexApiTransport ?? "auto"
@@ -402,6 +406,15 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     if (terminals.hasRunningSessions() || codexModelPolicy.busy || claudeModelPolicy.busy) throw new Error("Close running terminals and wait for model discovery before updating the CLI.")
     return agent.reserveCliUpdate()
   }
+  async function changeSource(save: () => Promise<unknown>) {
+    if (switchingSource || providerCliUpdates.busy || providerSetup.busy) throw new Error("Wait for CLI maintenance.")
+    switchingSource = true
+    try {
+      const release = await reserveEngine()
+      try { await save() } finally { release() }
+    } finally { switchingSource = false }
+    void codexModelPolicy.syncModels(true).catch(() => {})
+  }
   const providerSetup = createProviderSetup({
     dataDir: store.dataDir, addons, reserve: reserveEngine,
     getEnvironment: async () => { await cliEnvironment.refresh(); return getAgentEnvironment() },
@@ -472,7 +485,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     instance: process.env.STILLON_UPDATE_INSTANCE,
     secret: process.env.STILLON_UPDATE_SECRET,
     verifying: process.env.STILLON_UPDATE_VERIFYING === "1",
-    busy: () => agent.hasActiveWork() || terminals.hasRunningSessions() || pendingServerOperations.size > 0 || codexModelPolicy.busy || claudeModelPolicy.busy || providerCliUpdates.busy,
+    busy: () => agent.hasActiveWork() || terminals.hasRunningSessions() || pendingServerOperations.size > 0 || codexModelPolicy.busy || claudeModelPolicy.busy || providerCliUpdates.busy || switchingSource,
     shutdown: async () => { await shutdown(); process.emit("SIGTERM") },
   })
 
@@ -740,7 +753,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             return Response.json({ ok: true, port: actualPort,
               ...(url.searchParams.get("update-setup") === "1" ? { managedUpdateProtocol: 1,
                 runtimeProfile: getRuntimeProfile(),
-                busy: agent.hasActiveWork() || terminals.hasRunningSessions() || pendingServerOperations.size > 0 || codexModelPolicy.busy || claudeModelPolicy.busy || providerCliUpdates.busy } : {}),
+                busy: agent.hasActiveWork() || terminals.hasRunningSessions() || pendingServerOperations.size > 0 || codexModelPolicy.busy || claudeModelPolicy.busy || providerCliUpdates.busy || switchingSource } : {}),
               ...(managedUpdate.instance ? { updateInstance: managedUpdate.instance, updateProtocol: 1, version: APP_VERSION } : {}),
             })
           }
@@ -787,6 +800,25 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
 
           const addonResponse = await handleProviderAddons(req, url, addons, ingress.kind === "local")
           if (addonResponse) return addonResponse
+          if (url.pathname === "/api/codex-sources") {
+            const headers = { "Cache-Control": "no-store" }
+            if (req.method === "GET") {
+              try { return Response.json(await sources.list(), { headers }) }
+              catch { return Response.json({ error: "Unable to inspect Codex sources." }, { status: 409 }) }
+            }
+            if (req.method !== "POST") return new Response(null, { status: 405 })
+            const body = await req.text()
+            if (!(auth ? auth.validateOrigin(req) && req.headers.has("origin") : req.headers.get("origin") === url.origin))
+              return new Response(null, { status: 403 })
+            let input
+            try { input = body.length < 200 && JSON.parse(body) } catch { return new Response(null, { status: 400 }) }
+            if (typeof input?.id !== "string" || !/^[a-f0-9]{64}$/u.test(input.id) || Object.keys(input).length !== 1)
+              return Response.json({ error: "Choose a listed CLI." }, { status: 400 })
+            try {
+              await sources.select(input.id, changeSource)
+              return Response.json({ saved: true }, { headers })
+            } catch { return Response.json({ error: "Check that the source is available, finish active work and close terminals, then refresh and retry." }, { status: 409 }) }
+          }
           const cliUpdateResponse = await handleProviderCliUpdates(req, url, providerCliUpdates,
             request => request.headers.has("origin") && (!auth || auth.validateOrigin(request)))
           if (cliUpdateResponse) return cliUpdateResponse
@@ -798,7 +830,10 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             serverInstance.timeout(req, 300)
           }
           const providerSetupResponse = await handleProviderSetupRequest(req, url, {
-            local: ingress.kind === "local", setup: providerSetup, settings: providerCliSettings,
+            local: ingress.kind === "local", setup: providerSetup, settings: {
+              set: (provider, file) => provider === "codex" && url.pathname.endsWith("/executable")
+                ? changeSource(() => providerCliSettings.set(provider, file)) : providerCliSettings.set(provider, file),
+            },
             validateOrigin: request => auth ? auth.validateOrigin(request) : request.headers.get("origin") === url.origin,
           })
           if (providerSetupResponse) return providerSetupResponse
