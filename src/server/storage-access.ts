@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
-import path from "node:path"
 
 const run = promisify(execFile)
 // A forwarded connection can have a loopback address. Check the owner of
@@ -15,10 +14,9 @@ export async function browserSocket(client: number, server: number) {
       return peer.length === 1 && /^c(Google Chrome|Chromium|chrome-headless-shell|Microsoft Edge|Firefox|firefox|com\.apple\.WebKit\.Networking|Safari|Brave Browser|Arc)( Helper.*)?$/m.test(peer[0])
     }
     if (process.platform === "win32") {
-      const exe = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-      const command = `$ErrorActionPreference='Stop'; $c=Get-NetTCPConnection -State Established -LocalAddress 127.0.0.1 -LocalPort ${client} -RemoteAddress 127.0.0.1 -RemotePort ${server}; (Get-Process -Id $c.OwningProcess).ProcessName`
-      const { stdout } = await run(exe, ["-NoProfile", "-NonInteractive", "-Command", command], { timeout: 8000, windowsHide: true })
-      return /^(chrome|msedge|firefox|brave|arc)$/i.test(stdout.trim())
+      const { windowsPeerName } = await import("./windows-browser")
+      const name = windowsPeerName(client, server)
+      return !!name && /^(chrome|msedge|firefox|brave|arc)\.exe$/i.test(name)
     }
   } catch { return false }
   return false

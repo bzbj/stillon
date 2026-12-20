@@ -19,13 +19,15 @@ export function storageHandler(store: EventStore, custom: boolean, busy: () => b
     let exclusive = false
     try {
       const { action } = await req.json() as { action: string }
+      const profile = storagePath(custom ? store.dataDir : path.dirname(store.dataDir))
+      // The active path is already known. Don't block display on installation or drive checks.
+      if (action === "profile") return result({ profile, checkMove: process.platform === "win32" && !custom })
       if (!["location", "scan", "move"].includes(action)) return result({ error: "Unsupported action." }, 400)
       const readOnly = action === "location" || action === "scan"
       if (!readOnly) {
         if (running) return result({ error: "Maintenance is busy. Try again shortly." }, 409)
         running = exclusive = true
       }
-      const profile = storagePath(custom ? store.dataDir : path.dirname(store.dataDir))
       await assertPlainDirectory(profile)
       const root = custom ? undefined : updateRoot()
       if (root && await exists(root)) await assertPlainDirectory(root)

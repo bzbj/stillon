@@ -151,6 +151,7 @@ test("reading the location never waits for history estimates or returns capacity
   for (const action of ["enable","disable","review","remove","packages","estimate","save"]) {
     expect((await call(action)).status).toBe(400)
   }
+  expect(await (await call("profile")).json()).toEqual({profile:dir, checkMove:false})
   expect(await (await call("location")).json()).toEqual({profile:dir, managed:false, canMove:false})
 })
 
