@@ -33,6 +33,8 @@ async function request(action: string, fields = {}, signal?: AbortSignal): Promi
 export function StorageSettings() {
   const [stats, setStats] = useState<Summary>()
   const [days, setDays] = useState(30)
+  const [adjust, setAdjust] = useState(false)
+  const [checkedPackages, setCheckedPackages] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState("")
   const [review, setReview] = useState<Reply>()
@@ -63,6 +65,8 @@ export function StorageSettings() {
         if (action === "enable" && !confirm("Keep the two latest verified recovery points and automatically delete older eligible backups created from now on? Existing backups are excluded.")) return
         if (action === "remove" && !confirm("Permanently delete the selected backups? These recovery points will be lost.")) return
         await request(action, { token: review?.token, selected })
+        if (action === "packages") setCheckedPackages(true)
+        if (action === "remove") setCheckedPackages(false)
         setNotice("Storage checked. Protected items have been kept.")
       }
       setStats(await request("scan", {}, signal))
@@ -92,7 +96,7 @@ export function StorageSettings() {
         </div>
         {(!stats.managed || stats.partial) && <p>Partial estimate. Some locations could not be verified.</p>}
       </div>
-      {stats.managed && <Button variant="outline" onClick={()=>run("packages")}>Clean up obsolete app files</Button>}
+      {stats.managed && stats.backups > 0 && !checkedPackages && <Button variant="outline" onClick={()=>run("packages")}>Clean up obsolete app files</Button>}
       <section className="space-y-3 border-t pt-5">
         <h3 className="font-semibold">User Data · {size(stats.user)}</h3>
         <p className="break-all text-muted-foreground">{stats.profile}</p>
@@ -100,9 +104,10 @@ export function StorageSettings() {
           <Button variant="outline" onClick={()=>run("move")}>Move data…</Button></div>}
         <p>Keep every message. Open and continue chats as usual.</p>
         <div className="flex flex-wrap items-center gap-3">
-          <label>Inactive for at least <select className="rounded-md border bg-background p-1" value={days} onChange={event=>setDays(Number(event.target.value))}>
+          {adjust ? <label>Inactive for at least <select className="rounded-md border bg-background p-1" value={days} onChange={event=>setDays(Number(event.target.value))}>
             {[7,30,90].map(d=><option key={d} value={d}>{d} days</option>)}
-          </select></label>
+          </select></label> : <span>Inactive for {days} days or more</span>}
+          <button type="button" className="text-primary underline" aria-expanded={adjust} onClick={()=>setAdjust(!adjust)}>{adjust ? "Done" : "Adjust"}</button>
           <Button onClick={()=>run("estimate")}>Save space…</Button>
         </div>
       </section>

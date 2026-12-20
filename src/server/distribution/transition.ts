@@ -169,8 +169,17 @@ export async function requestDesktopTransition(source: string, root: string, rep
     if (profileHome(home) !== home) throw new Error("Only the original profile can be moved.")
     checkMove(home,moveRoot)
   }
+  const reuseProfile = compatibleProfile(active, bundle)
+  let connectOrigin: string | undefined
+  const previousConnect = path.join(oldRuntime, "runtime/connect.json")
+  if (!reuseProfile && await exists(previousConnect)) {
+    const configured = await json<{ origin: string }>(previousConnect)
+    const origin = new URL(configured.origin)
+    if (origin.protocol !== "https:" || origin.origin !== configured.origin || origin.username || origin.password) throw new Error("Review the source installation's Connect service configuration before migrating.")
+    connectOrigin = origin.origin
+  }
   const installedBytes = direct ? 0 : Object.values(bundle.files).reduce((sum,file)=>sum+file.size,0)
-  await preflight(oldDeployment, installedBytes + bundle.files[bunRelativePath(oldDeployment.platform)].size,
+  await preflight(oldDeployment, installedBytes + bundle.files[bunRelativePath(oldDeployment.platform)].size + bundle.files["runtime/controller.js"].size,
     moveRoot, process.env.STILLON_INTERACTIVE_STORAGE === "1")
   await assertIdle(oldDeployment)
   if (direct) step?.("direct")
@@ -178,7 +187,6 @@ export async function requestDesktopTransition(source: string, root: string, rep
     step?.("copy")
     await copyBundle(source, newRuntime, bundle, report, step)
   }
-  const reuseProfile = compatibleProfile(active, bundle)
   if (reuseProfile) step?.("reuse")
   step?.("prepare")
   report?.("Checking the bundled Connect component...")
@@ -199,14 +207,6 @@ export async function requestDesktopTransition(source: string, root: string, rep
   if (moveRoot) newDeployment.dataRoot = path.join(moveRoot, ".stillon")
   const metadata: Record<string, unknown | null> = {}
   for (const name of ["desktop.json", "desktop-receipt.json"]) metadata[name] = await exists(path.join(root, name)) ? await json(path.join(root, name)) : null
-  let connectOrigin: string | undefined
-  const previousConnect = path.join(oldRuntime, "runtime/connect.json")
-  if (!reuseProfile && await exists(previousConnect)) {
-    const configured = await json<{ origin: string }>(previousConnect)
-    const origin = new URL(configured.origin)
-    if (origin.protocol !== "https:" || origin.origin !== configured.origin || origin.username || origin.password) throw new Error("Review the source installation's Connect service configuration before migrating.")
-    connectOrigin = origin.origin
-  }
   report?.("Recording the current installation for recovery...")
   const transition: DesktopTransition = { schema: 1, id, phase: "queued", oldRuntime, newRuntime, oldDeployment, newDeployment,
     ...snapshots, metadata, connectOrigin, moveRoot, reuseProfile, sourceManifest: await manifest(oldRuntime, true),
