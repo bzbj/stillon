@@ -21,7 +21,7 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
       import { createElement, useState } from ${JSON.stringify(import.meta.resolve("react").replace(/^file:\/\//, ""))}
       import { createRoot } from ${JSON.stringify(import.meta.resolve("react-dom/client").replace(/^file:\/\//, ""))}
       import { FilesPanel } from ${modulePath("./FilesPanel")}
-      import { openWorkspaceFile } from ${modulePath("../ResourceLink")}
+      import { openWorkspaceFile, ResourceLink } from ${modulePath("../ResourceLink")}
       import { setConnectFilesScope, useRightSidebarStore } from ${modulePath("../../stores/rightSidebarStore")}
       import { buildProjectRenderablePreviewUrl } from ${modulePath("../../../shared/project-file-urls")}
       const projectId = "workspace"
@@ -46,7 +46,9 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
           }),
         }) : createElement("output", { "aria-label": "Browser address" }, address)
       }
-      createRoot(document.getElementById("root")).render(createElement(Fixture))
+      createRoot(document.getElementById("root")).render(createElement("div", null,
+        createElement(Fixture),
+        createElement(ResourceLink, { projectId, href: buildProjectRenderablePreviewUrl(projectId, "archive.zip") }, "Download archive")))
     `)
     const build = await Bun.build({ entrypoints: [entry], target: "browser" })
     if (!build.success || !build.outputs[0]) throw new Error(build.logs.join("\n"))
@@ -186,6 +188,18 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
         await report.click()
         expect((await opened).postDataJSON()).toEqual({ action: "open_default" })
       } else {
+        let saves = 0
+        page.on("download", () => saves++)
+        await page.route("**/api/preview-targets/test/content?download=1", route => route.fulfill({
+          body: "short", headers: { "Content-Disposition": "attachment; filename=test.zip", "X-StillOn-File-Size": "100" },
+        }), { times: 1 })
+        await page.getByRole("link", { name: "Download archive" }).click()
+        await page.getByText(/Incomplete or changed file/).waitFor()
+        expect(saves).toBe(0)
+        const retried = page.waitForEvent("download")
+        await page.getByRole("button", { name: "Retry" }).click()
+        expect(await readFile((await (await retried).path())!)).toEqual(Buffer.from([0, 255, 42]))
+        expect(saves).toBe(1)
         const downloading = page.waitForEvent("download")
         await report.click()
         const download = await downloading

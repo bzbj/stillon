@@ -6,7 +6,7 @@ export function getLinkCapabilities(): Promise<LinkCapabilities> {
   const epoch = getResourceEpoch()
   if (cached?.epoch === epoch && cached.expires > Date.now()) return Promise.resolve(cached.value)
   return coalesceResourceRequest("capabilities", "", undefined, async () => {
-    const response = await fetch("/api/link-capabilities", { cache: "no-store" })
+    const response = await fetch("/api/link-capabilities", { signal: AbortSignal.timeout(20_000), cache: "no-store" })
     if (!response.ok) throw new Error("File actions are unavailable. Reconnect or update StillOn.")
     const result = await response.json()
     if (typeof result.local !== "boolean" || typeof result.isMac !== "boolean") throw new Error("Update StillOn to use file actions.")
