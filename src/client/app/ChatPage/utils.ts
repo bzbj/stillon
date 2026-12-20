@@ -25,6 +25,7 @@ export function isInteractiveTranscriptRow(row: ResolvedTranscriptRow) {
 }
 
 export function estimateTranscriptRowHeight(row: ResolvedTranscriptRow) {
+  if (row.kind === "work") return 40
   if (row.kind === "tool-group") {
     return 160
   }

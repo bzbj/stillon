@@ -106,6 +106,7 @@ export function processTranscriptMessages(entries: TranscriptEntry[], cache?: Tr
           ...createBaseMessage(entry),
           kind: "assistant_text",
           text: entry.text,
+          ...(entry.finalAnswer ? { finalAnswer: true } : {}),
           ...(entry.asyncQuestion ? { asyncQuestion: entry.asyncQuestion } : {}),
         })
         break

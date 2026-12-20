@@ -5,6 +5,7 @@ import { CollapsedToolGroup } from "../components/messages/CollapsedToolGroup"
 import type { HydratedTranscriptMessage } from "../../shared/types"
 import {
   buildResolvedTranscriptRows,
+  foldWorkRows,
   computeStableResolvedTranscriptRows,
   StillOnTranscript,
   type StableResolvedTranscriptRowsState,
@@ -618,4 +619,38 @@ test("pending summaries create no empty space while the footer shows progress", 
     id: "pending", timestamp: new Date().toISOString(), kind: "tool_summary",
     toolId: "call", toolKind: "bash", toolName: "Bash", summaryOnly: true, pending: true,
   }], { isLoading: true, latestToolIds: {} })).toEqual([])
+})
+
+describe("work disclosure", () => {
+  const timestamp = new Date().toISOString()
+  const reply = (id: string): HydratedTranscriptMessage => ({ id, kind: "assistant_text", text: id, timestamp })
+  const work = [reply("checking"), createToolMessage("cmd"), reply("verifying")]
+  const result: HydratedTranscriptMessage = { id: "done", kind: "result", success: true, result: "", durationMs: 100, timestamp }
+  function ids(messages: HydratedTranscriptMessage[], loading = false, expanded = {}) {
+    const rows = buildResolvedTranscriptRows(messages, { isLoading: loading, latestToolIds: {} })
+    return foldWorkRows(rows, messages, loading, expanded).map(row => row.id)
+  }
+
+  test("keeps a marked answer visible before completion and restores each step in order", () => {
+    const messages: HydratedTranscriptMessage[] = [...work, { kind: "assistant_text", text: "Delivered", id: "answer", finalAnswer: true, timestamp }]
+    expect(ids(work, true)).toEqual(["work:checking"])
+    expect(ids(messages, true)).toEqual(["work:checking", "answer"])
+    expect(ids(messages, false, { "work:checking": true })).toEqual(["work:checking", "checking", "cmd", "verifying", "answer"])
+    const html = renderTranscript(messages)
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).toContain("Delivered")
+    expect(html).not.toContain("verifying")
+  })
+
+  test("separates legacy replies at invisible results and user prompts", () => {
+    expect(ids([...work, result, reply("next"), reply("second"),
+      { kind: "user_prompt", id: "user", content: "more", timestamp }, reply("third")]))
+      .toEqual(["work:checking", "verifying", "work:next", "second", "user", "third"])
+  })
+
+  test("keeps failed and interrupted work and interactive questions accessible", () => {
+    expect(ids([...work, { ...result, success: false }])).toEqual(["checking", "cmd", "verifying", "done"])
+    expect(ids([...work, { id: "stop", kind: "interrupted", timestamp }])).toEqual(["checking", "cmd", "verifying", "stop"])
+    expect(ids([...work, { id: "ask", timestamp, kind: "tool", toolKind: "ask_user_question", toolName: "AskUserQuestion", toolId: "ask", input: { questions: [] } }], true)).toContain("ask")
+  })
 })

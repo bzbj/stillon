@@ -14,6 +14,7 @@ import { cn } from "../../lib/utils"
 import { getProjectRelativeFilePath, parseProjectRelativeFileLink } from "../../lib/pathUtils"
 import {
   buildResolvedTranscriptRows,
+  foldWorkRows,
   StillOnTranscriptRow,
   type ResolvedTranscriptRow,
   useStableResolvedRows,
@@ -150,7 +151,9 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
     localPath: localPath ?? undefined,
     latestToolIds,
   }), [isProcessing, latestToolIds, localPath, messages])
-  const resolvedRows = useStableResolvedRows(rawRows)
+  const stableRows = useStableResolvedRows(rawRows)
+  const resolvedRows = useMemo(() => foldWorkRows(stableRows, messages, isProcessing, toolGroupExpanded),
+    [stableRows, messages, isProcessing, toolGroupExpanded])
 
   useEffect(() => {
     setToolGroupExpanded({})
@@ -302,7 +305,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px] pb-5" data-transcript-row-id={item.id}>
       <StillOnTranscriptRow
         row={item}
-        toolGroupExpanded={item.kind === "tool-group" ? (toolGroupExpanded[item.id] ?? false) : undefined}
+        toolGroupExpanded={item.kind !== "single" ? (toolGroupExpanded[item.id] ?? false) : undefined}
         onToolGroupExpandedChange={handleToolGroupExpandedChange}
         asyncQuestionResponses={asyncQuestionResponseByKey}
         asyncQuestionsReadOnly={asyncQuestionsReadOnly}

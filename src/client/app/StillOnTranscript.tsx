@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react"
 import React, { memo, useCallback, useMemo, useRef, useState } from "react"
 import type { AskUserQuestionItem, ProcessedToolCall } from "../components/messages/types"
 import type {
@@ -60,6 +61,56 @@ export interface ResolvedToolGroupTranscriptRow {
 }
 
 export type ResolvedTranscriptRow = ResolvedSingleTranscriptRow | ResolvedToolGroupTranscriptRow
+  | { kind: "work"; id: string }
+
+// Project onto the virtual list so collapsed messages cost no DOM or measured height.
+// Inspect the original sequence too: successful result markers are normally invisible.
+export function foldWorkRows(
+  rows: ResolvedTranscriptRow[], messages: HydratedTranscriptMessage[],
+  loading: boolean, expanded: Record<string, boolean>,
+): ResolvedTranscriptRow[] {
+  const visible: ResolvedTranscriptRow[] = []
+  const pending: ResolvedTranscriptRow[] = []
+  function flush(mode: "all" | "work" | "completed") {
+    if (!pending.length) return
+    // Older histories and other providers have no phase. Keep the last reply
+    // visible, and leave the whole sequence alone when there is no reply.
+    const last = pending[pending.length - 1]!
+    const answered = last.kind === "single" && last.message.kind === "assistant_text" && last.message.text.trim()
+    const count = mode === "work" ? pending.length : mode === "completed" && answered ? pending.length - 1 : 0
+    let start = 0
+    if (count && !(count === 1 && pending[0]!.kind === "tool-group")) {
+      const id = "work:" + pending[0]!.id
+      visible.push({ kind: "work", id })
+      if (!expanded[id]) start = count
+    }
+    for (; start < pending.length; start++) visible.push(pending[start]!)
+    pending.length = 0
+  }
+
+  let cursor = 0
+  for (const [index, message] of messages.entries()) {
+    const row = rows[cursor]
+    const matches = row && (row.kind === "single" ? row.index === index
+      : row.kind === "tool-group" && row.startIndex === index)
+    if (message.kind === "result") flush(message.success && !message.cancelled ? "completed" : "all")
+    else if (message.kind === "user_prompt") flush("completed")
+    else if (message.kind === "interrupted") flush("all")
+    if (!matches) continue
+    cursor++
+    if (message.kind === "assistant_text" && message.finalAnswer && !message.asyncQuestion && message.text.trim()) {
+      flush("work")
+    } else if (isCollapsibleToolCall(message) || (message.kind === "assistant_text" && !message.asyncQuestion)) {
+      pending.push(row)
+      continue
+    } else {
+      flush(loading && message.kind === "status" ? "work" : "all")
+    }
+    visible.push(row)
+  }
+  flush(loading ? "work" : "completed")
+  return visible
+}
 
 export interface StableResolvedTranscriptRowsState {
   byId: Map<string, ResolvedTranscriptRow>
@@ -250,6 +301,7 @@ function sameMessage(left: HydratedTranscriptMessage, right: HydratedTranscriptM
       return right.kind === "account_info" && JSON.stringify(left.accountInfo) === JSON.stringify(right.accountInfo)
     case "assistant_text":
       return right.kind === "assistant_text" && left.text === right.text
+        && left.finalAnswer === right.finalAnswer && left.asyncQuestion === right.asyncQuestion
     case "tool":
       return right.kind === "tool"
         && left.toolKind === right.toolKind
@@ -659,6 +711,16 @@ export const StillOnTranscriptRow = memo(function StillOnTranscriptRow({
   onAnswerAsyncQuestion,
   onExitPlanModeConfirm,
 }: StillOnTranscriptRowProps) {
+  if (row.kind === "work") {
+    return (
+      <button type="button" aria-expanded={!!toolGroupExpanded}
+        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        onClick={() => onToolGroupExpandedChange(row.id, !toolGroupExpanded)}>
+        <ChevronRight aria-hidden="true" className={`size-4 transition-transform ${toolGroupExpanded ? "rotate-90" : ""}`} />
+        Activity details
+      </button>
+    )
+  }
   if (row.kind === "tool-group") {
     return (
       <TranscriptToolGroup
@@ -704,6 +766,7 @@ export const StillOnTranscriptRow = memo(function StillOnTranscriptRow({
   if (prev.row.kind !== next.row.kind) return false
   if (prev.row.id !== next.row.id) return false
 
+  if (prev.row.kind === "work") return true
   if (prev.row.kind === "tool-group" && next.row.kind === "tool-group") {
     const previousRow = prev.row
     const nextRow = next.row
@@ -766,14 +829,14 @@ function StillOnTranscriptImpl({
 
   return (
     <OpenLocalLinkProvider onOpenLocalLink={onOpenLocalLink}>
-      {rows.map((row) => (
+      {foldWorkRows(rows, messages, isLoading, toolGroupExpanded).map((row) => (
         <div
           key={row.id}
           className="mx-auto max-w-[800px] pb-5"
         >
           <StillOnTranscriptRow
             row={row}
-            toolGroupExpanded={row.kind === "tool-group" ? (toolGroupExpanded[row.id] ?? false) : undefined}
+            toolGroupExpanded={row.kind !== "single" ? (toolGroupExpanded[row.id] ?? false) : undefined}
             onToolGroupExpandedChange={handleToolGroupExpandedChange}
             asyncQuestionResponses={asyncQuestionResponseByKey}
             asyncQuestionsReadOnly={asyncQuestionsReadOnly}
