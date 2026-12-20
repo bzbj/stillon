@@ -476,6 +476,7 @@ function StillOnSidebarImpl({
   const isConnecting = connectionStatus === "connecting" || !ready
   const showInitialLoading = snapshotStatus === "empty" && data.projectGroups.length === 0 && isConnecting
   const connectionPresentation = getConnectionStatusPresentation(connectionStatus, ready, snapshotStatus)
+  const showSwitcher = guest || isConnectBrowser()
   const connectionDescription = guest
     ? connectionStatus === "connected" && ready ? "Connected to this workspace"
       : connectionStatus === "disconnected" ? "Workspace offline" : "Reconnecting to this workspace"
@@ -728,13 +729,14 @@ function StillOnSidebarImpl({
               <Settings className="h-4 w-4 text-muted-foreground" /> Settings
             </button>
             {!guest && <UsagePopover socket={connectionStatus === "connected" ? socket : undefined} />}
-            {(guest || isConnectBrowser()) ? (
-              <ComputerSwitcher guest={guest} href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"}
-                description={connectionDescription} dot={guest && connectionStatus === "disconnected" ? "bg-slate-400" : connectionPresentation.dotClassName} />
-            ) : (
-              <span title={connectionDescription} className={cn("mx-2 size-2 shrink-0 rounded-full", connectionPresentation.dotClassName)} />
+            {showSwitcher && (
+              <ComputerSwitcher guest={guest} href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"} />
             )}
-            <span role="img" aria-label={connectionDescription} className="sr-only">{connectionPresentation.label}</span>
+            <span role="img" aria-label={connectionDescription} title={connectionDescription}
+              className={cn("flex h-4 shrink-0 items-center px-2", showSwitcher && "border-l border-border pl-3")}>
+              <span className="sr-only">{connectionPresentation.label}</span>
+              <span className={cn("size-2 rounded-full", guest && connectionStatus === "disconnected" ? "bg-slate-400" : connectionPresentation.dotClassName)} />
+            </span>
           </div>
         </div>
 

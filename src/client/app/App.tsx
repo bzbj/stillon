@@ -396,7 +396,7 @@ export function App({ auth }: { auth: ReturnType<typeof useAppAuthState> }) {
       <div className="flex flex-wrap items-center gap-5 text-sm">
         <a className="underline" href={state.loginUrl}>{state.host ? "重试连接" : "邮箱登录"}</a>
         {guest && state.host
-          ? <ComputerSwitcher guest href={href} dot="bg-slate-400" description="Workspace offline" />
+          ? <ComputerSwitcher guest href={href} />
           : <a className="underline" href={href}>{guest ? "打开 StillOn Connect" : "切换电脑"}</a>}
       </div>
       {state.host && <form method="post" action="/_connect/logout"><Button variant="outline" type="submit">Logout · 退出远程登录</Button></form>}

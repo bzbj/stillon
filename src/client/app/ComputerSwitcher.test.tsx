@@ -11,15 +11,15 @@ const entry: SharedWorkspaceEntry = {
 const other = { ...entry, id: "b", hostId: "host-b", machineName: "Office PC", workspaceName: "Research", url: "https://w-b.example.com" }
 const personal = { name: "Personal", online: true, current: false, url: "https://h-c.example.com" }
 function trigger(entries: SharedWorkspaceEntry[], hosts: typeof personal[] | null = [], guest = true) {
-  return renderToStaticMarkup(<SwitcherView guest={guest} href="/_connect/computers" description="Connected"
-    dot="bg-emerald-500" open={false} onOpenChange={() => {}}
+  return renderToStaticMarkup(<SwitcherView guest={guest} href="/_connect/computers" open={false} onOpenChange={() => {}}
     data={{ hosts, shares: sharedChoices(entries, entry.url) }} />)
 }
 
 test("single-share guests return to the portal without listing pending invitations", () => {
   const html = trigger([entry, { ...other, accepted: false }])
   expect(html).not.toContain("<button")
-  expect(html).toContain("Connected")
+  expect(html).toContain("Shared with me")
+  expect(html).not.toContain("rounded-full")
 })
 
 test("accepted shares show their computer even for unique names and offline destinations", () => {
@@ -35,7 +35,9 @@ test("accepted shares show their computer even for unique names and offline dest
 
 test("a personal destination preserves the return path when visiting a share", () => {
   expect(trigger([entry], [personal])).toContain("/_connect/computers#shared-workspaces")
-  expect(trigger([], [], false)).toContain("Switch computer or workspace")
+  const html = trigger([], [], false)
+  expect(html).toContain('title="Switch computer or workspace"')
+  expect(html).not.toContain("rounded-full")
   expect(trigger([entry], null)).not.toContain("Switch")
 })
 
