@@ -1,12 +1,20 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useMemo } from "react"
 import type { TaskCard, TaskQuestion } from "../../../shared/task-followup"
-import { ExternalLink, Network } from "lucide-react"
+import type { WorkspaceProposal } from "../../../shared/workspace-target"
+import type { HydratedTranscriptMessage } from "../../../shared/types"
 import { Button } from "../ui/button"
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover"
+import { TextMessage } from "../messages/TextMessage"
+import { Laptop } from "lucide-react"
 
-type Link = { url: string; label: string; turns: number }
-
-function Answer({ item, send, busy }: { item: TaskQuestion; send: (values: string[]) => void; busy: boolean }) {
+function Answer({
+  item,
+  send,
+  busy,
+}: {
+  item: TaskQuestion
+  send: (values: string[]) => void
+  busy: boolean
+}) {
   const [values, setValues] = useState<string[]>(() => item.questions.map(() => ""))
   return (
     <form
@@ -63,154 +71,218 @@ function statusOf(card: TaskCard) {
   )
 }
 
-export function DelegatedConversations({ chatId, running }: { chatId: string; running: boolean }) {
-  const [links, setLinks] = useState<Link[]>([])
-  const [cards, setCards] = useState<TaskCard[]>([])
-  const [version, setVersion] = useState(0)
+type Link = { task: string; label: string; url: string }
+type Inbox = { cards: TaskCard[]; proposal: WorkspaceProposal | null; links: Link[] }
+type Delivery = { card?: TaskCard; proposal?: WorkspaceProposal; link?: Link }
+
+export const updateWorkspaceReplies = () => window.dispatchEvent(new Event("workspace-replies"))
+
+export function useWorkspaceReplies(
+  chat: string | null,
+  messages: HydratedTranscriptMessage[],
+  running: boolean,
+) {
+  const [current, setCurrent] = useState<{ chat: string; value: Inbox }>()
+  useEffect(() => {
+    if (!chat) return
+    let timer: number | undefined
+    let controller: AbortController | undefined
+    const read = async () => {
+      window.clearTimeout(timer)
+      controller?.abort()
+      const c = (controller = new AbortController())
+      let wait = 5000
+      try {
+        if (document.hidden) return
+        const r = await fetch("/api/chats/" + encodeURIComponent(chat) + "/workspace-dispatch", {
+          cache: "no-store",
+          signal: c.signal,
+        })
+        if (!r.ok) {
+          if (!c.signal.aborted) setCurrent(undefined)
+          return
+        }
+        const value: Inbox = await r.json()
+        if (c.signal.aborted) return
+        setCurrent((old) =>
+          old?.chat === chat && JSON.stringify(old.value) === JSON.stringify(value) ? old : { chat, value },
+        )
+        wait = running || value.proposal || value.cards.some((c) => c.delivery === "waiting") ? 1800 : 30000
+      } catch {
+        /* retry after reconnect */
+      } finally {
+        if (!c.signal.aborted) timer = window.setTimeout(read, wait)
+      }
+    }
+    void read()
+    window.addEventListener("workspace-replies", read)
+    document.addEventListener("visibilitychange", read)
+    return () => {
+      controller?.abort()
+      window.clearTimeout(timer)
+      window.removeEventListener("workspace-replies", read)
+      document.removeEventListener("visibilitychange", read)
+    }
+  }, [chat, running])
+  return useMemo(() => {
+    const deliveries = new Map<string, Delivery>()
+    if (!chat || current?.chat !== chat) return { items: messages, deliveries }
+    const { cards, links, proposal } = current.value
+    const items = messages.slice()
+    const add = (id: string, time: number | undefined, d: Delivery) => {
+      deliveries.set(id, d)
+      items.push({
+        kind: "assistant_text",
+        text: "Workspace",
+        finalAnswer: true,
+        id,
+        timestamp: new Date(time ?? 0).toISOString(),
+      })
+    }
+    for (const c of cards.slice().reverse()) {
+      const key = "workspace:" + c.taskId
+      if (c.prompt)
+        items.push({
+          id: key + ":prompt",
+          kind: "user_prompt",
+          content: "@" + c.label + "\n" + c.prompt,
+          timestamp: new Date(c.sentAt ?? 0).toISOString(),
+        })
+      add(key, c.receivedAt ?? c.sentAt, { card: c })
+    }
+    for (const l of links)
+      if (!cards.some((c) => c.taskId === l.task)) add("legacy:" + l.task, 0, { link: l })
+    if (proposal) add("proposal:" + proposal.id, Date.now(), { proposal })
+    items.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
+    return { items, deliveries }
+  }, [chat, current, messages])
+}
+
+function Source({ url, label }: { url?: string; label: string }) {
+  const safe = url && (/^\/chat\/[\w-]+$/.test(url) || /^https?:\/\/[^/]+\/chat\/[\w-]+$/.test(url))
+  return (
+    <div className="mb-2 flex items-center gap-2 break-all text-sm text-muted-foreground">
+      <Laptop className="size-4 shrink-0" />
+      {safe ? (
+        <a className="hover:underline" href={url} target="_blank" rel="noreferrer">
+          {label}
+        </a>
+      ) : (
+        label
+      )}
+    </div>
+  )
+}
+
+export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const path = "/api/chats/" + encodeURIComponent(chatId) + "/task-deliveries"
-  async function act(taskId: string, action: object) {
+  const { card, proposal, link } = item
+  async function act(data: object) {
     if (busy) return
     setBusy(true)
     setError("")
     try {
-      const r = await fetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ taskId, ...action }),
-      })
-      if (!r.ok) throw Error()
-      setCards(await r.json())
+      const response = await fetch(
+        "/api/chats/" + encodeURIComponent(chat) + (proposal ? "/workspace-dispatch" : "/task-deliveries"),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ taskId: card?.taskId ?? link?.task, ...data }),
+        },
+      )
+      if (!response.ok) throw Error()
+      updateWorkspaceReplies()
     } catch {
-      setError("Could not confirm the change. Check the original task.")
+      setError("Could not confirm the change. Check the original workspace.")
     } finally {
       setBusy(false)
-      setVersion((v) => v + 1)
     }
   }
-  useEffect(() => {
-    const controller = new AbortController()
-    let timer: number | undefined
-    async function refresh() {
-      let pending = true
-      try {
-        const response = await fetch("/api/chats/" + encodeURIComponent(chatId) + "/delegations", {
-          signal: controller.signal,
-          cache: "no-store",
-        })
-        if (!response.ok) {
-          pending = response.status >= 500
-          return
-        }
-        const data: Link[] = await response.json()
-        pending = false
-        if (data.length) {
-          pending = true
-          const inbox = await fetch(path, { signal: controller.signal, cache: "no-store" })
-          if (inbox.ok && inbox.headers.get("content-type")?.includes("json")) {
-            const entries: TaskCard[] = await inbox.json()
-            pending = entries.some((c) => ["waiting", "ready", "starting", "offline"].includes(c.delivery))
-            if (!controller.signal.aborted) setCards(entries)
-          } else pending = inbox.status >= 500
-        }
-        if (!controller.signal.aborted)
-          setLinks(
-            data.filter((link) => {
-              const url = new URL(link.url, window.location.origin)
-              return ["http:", "https:"].includes(url.protocol) && url.pathname.startsWith("/chat/")
-            }),
-          )
-      } catch {
-        // Older hosts may serve the app shell for unknown paths.
-      } finally {
-        if ((running || pending) && !controller.signal.aborted) timer = window.setTimeout(refresh, 8000)
-      }
-    }
-    void refresh()
-    return () => {
-      controller.abort()
-      window.clearTimeout(timer)
-    }
-  }, [chatId, running, version, path])
-  if (!links.length) return null
+  if (link) return <div>
+    <Source {...link} />
+    <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act({ action: "dismiss" })}>
+      Remove from this chat
+    </Button>
+    {error && <p role="alert">{error}</p>}
+  </div>
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="none"
-          className="h-9 shrink-0 gap-1 px-1.5 text-xs"
-          title="Delegated conversations"
-          aria-label={`Delegated conversations (${links.length})`}
-        >
-          <Network className="size-4" />
-          {links.length}
-          {cards.length > 0 && (
-            <span aria-live="polite" className="max-w-36 truncate">
-              {statusOf(cards.find((c) => c.questions.length) ?? cards[0]!)}
+    <div className="space-y-2">
+      {proposal && (
+        <>
+          <Source label={"Send to " + proposal.label + "?"} />
+          <p className="break-all text-xs text-muted-foreground">{proposal.scope}</p>
+          <p className="whitespace-pre-wrap break-words">{proposal.text}</p>
+          <Button size="sm" disabled={busy} onClick={() => void act({ proposal: proposal.id, allow: true })}>
+            Send text
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => void act({ proposal: proposal.id, allow: false })}
+          >
+            Decline
+          </Button>
+        </>
+      )}
+      {card && (
+        <>
+          <Source label={card.label} url={card.url} />
+          {card.receivedAt && card.prompt && (
+            <div className="truncate border-l-2 pl-2 text-xs text-muted-foreground">↳ {card.prompt}</div>
+          )}
+          {card.text && (
+            <TextMessage
+              remote
+              message={{ id: card.taskId, kind: "assistant_text", text: card.text, timestamp: "" }}
+            />
+          )}
+          {card.text.length >= 16000 && <p>Open the source for the full reply.</p>}
+          {(!card.text || card.state !== "completed" || card.questions.length>0 || card.canCancel) && (
+            <span className="text-sm text-muted-foreground" role="status">
+              {card.delivery === "waiting" && !card.questions.length ? "Working…" : statusOf(card)}
             </span>
           )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="max-h-[60vh] max-w-[90vw] overflow-y-auto p-2">
-        <h2 className="px-2 py-1.5 text-xs font-medium text-muted-foreground">Delegated conversations</h2>
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-        {cards.map((card) => (
-          <section key={card.taskId} className="space-y-2 break-words border-b p-2 text-sm">
-            <div className="font-medium">{card.label}</div>
-            <span className="text-xs text-muted-foreground">{statusOf(card)}</span>
-            {card.canCancel && (
-              <button
-                type="button"
-                disabled={busy}
-                className="ml-2 text-xs underline"
-                onClick={() => void act(card.taskId, { action: "stop" })}
-              >
-                Cancel review
-              </button>
-            )}
-            {card.text && <p className="max-h-48 overflow-auto whitespace-pre-wrap">{card.text}</p>}
-            {card.delivery === "waiting" &&
-              card.questions.map((q) => (
-                <Answer
-                  key={q.messageId}
-                  item={q}
-                  busy={busy}
-                  send={(values) =>
-                    void act(card.taskId, {
-                      action: "answer",
-                      messageId: q.messageId,
-                      values,
-                      operationId: Date.now() + "-" + crypto.randomUUID(),
-                    })
-                  }
-                />
-              ))}
-          </section>
-        ))}
-        {links.map(({ url, label, turns }) => (
-          <a
-            key={url}
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 rounded-md p-2 hover:bg-muted"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{label}</span>
-              <span className="block text-xs text-muted-foreground">
-                {turns} {turns === 1 ? "turn" : "turns"} · {url.split("/").at(-1)?.slice(0, 8)}
-              </span>
-            </span>
-            <ExternalLink className="size-4" />
-          </a>
-        ))}
-      </PopoverContent>
-    </Popover>
+          {card.delivery === "waiting" &&
+            card.questions.map((q) => (
+              <Answer
+                key={q.messageId}
+                item={q}
+                busy={busy}
+                send={(values) =>
+                  void act({
+                    action: "answer",
+                    messageId: q.messageId,
+                    values,
+                    operationId: Date.now() + "-" + crypto.randomUUID(),
+                  })
+                }
+              />
+            ))}
+          {card.canCancel && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act({ action: "stop" })}>
+              Cancel review
+            </Button>
+          )}
+          {["waiting", "offline"].includes(card.delivery) && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act({ action: "cancel" })}>
+              Stop
+            </Button>
+          )}
+          {(card.delivery==="received" && !card.questions.length) ||
+          ["check", "manual", "offline"].includes(card.delivery) ? (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act({ action: "dismiss" })}>
+              Remove
+            </Button>
+          ) : null}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
   )
 }

@@ -16,6 +16,11 @@ export type TaskSnapshot = {
   uncertain?: boolean
 }
 export type TaskCard = TaskSnapshot & {
+  sentAt?: number
+  receivedAt?: number
+  prompt?: string
+  url?: string
+  destination?: string
   taskId: string
   label: string
   delivery: string

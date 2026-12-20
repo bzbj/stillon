@@ -1,24 +1,24 @@
 import { test, expect } from "bun:test"
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import path from "node:path"
-import { readWorkspaceDraft } from "./workspace-description"
+import { catalogEntry } from "./workspace-description"
+import type { ProjectRecord } from "./events"
+import { matchesTarget, targetKey } from "../shared/workspace-target"
 
-test("draft preview reads bounded text and rejects linked files", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "introduction-"))
-  const file = path.join(root, "WORKSPACE.md")
-  try {
-    await expect(readWorkspaceDraft(root)).rejects.toThrow("WORKSPACE.md")
-    await writeFile(file, "Research\r\nReports\n")
-    expect(await readWorkspaceDraft(root)).toBe("Research\nReports")
-    await writeFile(file, "x".repeat(4096))
-    await expect(readWorkspaceDraft(root)).rejects.toThrow("too large")
-    if (process.platform !== "win32") {
-      await rm(file)
-      await symlink(import.meta.path, file)
-      await expect(readWorkspaceDraft(root)).rejects.toThrow("regular")
-    }
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+test("discovery uses only the display name and optional published purpose", () => {
+  const p = { id: "one", title: "Folder", sidebarTitle: "Research", localPath: "/private" } as ProjectRecord
+  expect(catalogEntry(p)).toEqual({ id: "one", title: "Research" })
+  expect(catalogEntry({ ...p, description: "Reports" }).description).toBe("Reports")
+})
+
+test("search across 55 destinations distinguishes matching names by computer", () => {
+  const rows = Array.from({ length: 55 }, (_, i) => ({
+    hostId: String(Math.floor(i / 10)),
+    machine: "Mac" + Math.floor(i / 10),
+    workspaceId: String(i),
+    name: i % 10 === 4 ? "Research" : "Other",
+    shared: i >= 50,
+    description: "Reports",
+  }))
+  expect(new Set(rows.map(targetKey)).size).toBe(55)
+  expect(rows.filter((t) => matchesTarget(t, "research"))).toHaveLength(6)
+  expect(rows.filter((t) => matchesTarget(t, "mac5 RESEARCH rep"))).toEqual([rows[54]!])
 })

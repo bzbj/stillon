@@ -1,3 +1,4 @@
+import {updateWorkspaceReplies} from "../../components/chat-ui/DelegatedConversations"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../../stores/workspaceSharingStore"
 import { FileDropOverlay } from "../../components/chat-ui/FileDropOverlay"
 import { usePageFileDrop } from "../../lib/usePageFileDrop"
@@ -12,7 +13,7 @@ import { AsyncQuestionDeliveryContext } from "../asyncQuestionDeliveryContext"
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react"
 import { type LegendListRef } from "@legendapp/list/react"
 import type { GroupImperativeHandle } from "react-resizable-panels"
-import { useLocation, useOutletContext } from "react-router-dom"
+import { useNavigate, useLocation, useOutletContext } from "react-router-dom"
 import type { ChatInputHandle } from "../../components/chat-ui/ChatInput"
 import { ChatNavbar } from "../../components/chat-ui/ChatNavbar"
 import { Card, CardContent } from "../../components/ui/card"
@@ -464,6 +465,10 @@ function ChatWorkspace({
 export function ChatPage() {
   const location = useLocation()
   const state = useOutletContext<StillOnState>()
+  const navigate = useNavigate()
+  const activeLocation = useRef(location.key)
+  activeLocation.current = location.key
+  const draftParent = useRef<{request:string;chat:string}|null>(null)
   const layoutRootRef = useRef<HTMLDivElement>(null)
   const transcriptListRef = useRef<LegendListRef | null>(null)
   const isAtEndRef = useRef(true)
@@ -875,8 +880,6 @@ export function ChatPage() {
     >
       <CardContent className="flex flex-1 min-h-0 flex-col overflow-hidden p-0 relative">
         <ChatNavbar
-          delegationChatId={showSchedules ? state.activeChatId ?? undefined : undefined}
-          running={state.canCancel}
           sidebarCollapsed={state.sidebarCollapsed}
           onOpenSidebar={state.openSidebar}
           onNewChat={state.handleCompose}
@@ -894,6 +897,7 @@ export function ChatPage() {
               projectId={projectId}
               activeChatId={state.activeChatId}
               listRef={transcriptListRef}
+              showWorkspaceReplies={showSchedules}
               messages={state.messages}
               queuedMessages={state.queuedMessages}
               transcriptPaddingBottom={transcriptPaddingBottom}
@@ -949,6 +953,29 @@ export function ChatPage() {
           focusWhenReady={location.state?.focusScheduleDraft === true}
           preferencesReady={state.composerPreferencesReady}
           availableProviders={state.availableProviders}
+          onDispatch={showSchedules && projectId ? async (target,text,requestId)=>{
+            let chat=state.activeChatId
+            if(!chat){
+              if(draftParent.current?.request!==requestId){
+                const created=await state.socket.command<{chatId:string}>({type:"chat.create",projectId})
+                draftParent.current={request:requestId,chat:created.chatId}
+              }
+              chat=draftParent.current.chat
+            }
+            const response=await fetch("/api/chats/"+encodeURIComponent(chat)+"/workspace-dispatch",{
+              method:"POST",headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({requestId,text,hostId:target.hostId,workspaceId:target.workspaceId,label:[target.machine,target.name,target.disambiguator].filter(Boolean).join(" · ")})
+            })
+            const result=await response.json()
+            if(!response.ok||!result.taskId)throw Error(result.error??"Delivery unconfirmed")
+            if(activeLocation.current !== location.key) return
+            if(!state.activeChatId){
+              navigate("/chat/"+chat)
+            }else{
+              updateWorkspaceReplies()
+              await scrollToTranscriptEnd(false)
+            }
+          }:undefined}
           onSubmit={handleChatSubmit}
           onCancel={handleCancel}
         />

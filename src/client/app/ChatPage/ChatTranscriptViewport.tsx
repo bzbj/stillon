@@ -1,3 +1,4 @@
+import { WorkspaceReply,useWorkspaceReplies } from "../../components/chat-ui/DelegatedConversations"
 import { LegendList, type LegendListRef } from "@legendapp/list/react"
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowDown, Ban, Download, Eye } from "lucide-react"
@@ -26,6 +27,7 @@ import {
 } from "./utils"
 
 interface ChatTranscriptViewportProps {
+  showWorkspaceReplies?:boolean
   projectId?: string | null
   activeChatId: string | null
   listRef: React.RefObject<LegendListRef | null>
@@ -103,7 +105,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   projectId,
   activeChatId,
   listRef,
-  messages,
+  messages:originalMessages, showWorkspaceReplies,
   queuedMessages,
   transcriptPaddingBottom,
   localPath,
@@ -136,6 +138,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   platform = "darwin",
   headerOffsetPx = CHAT_NAVBAR_OFFSET_PX,
 }: ChatTranscriptViewportProps) {
+  const {items:messages,deliveries}=useWorkspaceReplies(showWorkspaceReplies?activeChatId:null,originalMessages,isProcessing)
   const previousRowCountRef = useRef(0)
   const historyAutoLoadGateRef = useRef<HistoryAutoLoadGate>({
     previousScrollTop: null,
@@ -303,7 +306,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
 
   const renderItem = useCallback(({ item }: { item: ResolvedTranscriptRow }) => (
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px] pb-5" data-transcript-row-id={item.id}>
-      <StillOnTranscriptRow
+      {deliveries.has(item.id) ? <WorkspaceReply key={item.id} chat={activeChatId!} item={deliveries.get(item.id)!}/> : <StillOnTranscriptRow
         row={item}
         toolGroupExpanded={item.kind !== "single" ? (toolGroupExpanded[item.id] ?? false) : undefined}
         onToolGroupExpandedChange={handleToolGroupExpandedChange}
@@ -312,10 +315,11 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
         onAskUserQuestionSubmit={onAskUserQuestionSubmit}
         onAnswerAsyncQuestion={onAnswerAsyncQuestion}
         onExitPlanModeConfirm={onExitPlanModeConfirm}
-      />
+      />}
     </div>
-  ), [handleToolGroupExpandedChange, asyncQuestionResponseByKey, asyncQuestionsReadOnly, onAskUserQuestionSubmit, onAnswerAsyncQuestion, onExitPlanModeConfirm, toolGroupExpanded])
+  ), [activeChatId,deliveries,handleToolGroupExpandedChange, asyncQuestionResponseByKey, asyncQuestionsReadOnly, onAskUserQuestionSubmit, onAnswerAsyncQuestion, onExitPlanModeConfirm, toolGroupExpanded])
 
+  const rowState = useMemo(() => ({toolGroupExpanded, deliveries}), [toolGroupExpanded, deliveries])
   const listHeader = (
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px]" style={{ paddingTop: `${headerOffsetPx}px` }}>
       {isHistoryLoading ? (
@@ -346,7 +350,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   const listFooter = (
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px]">
       {isProcessing || isStoppingStatus(runtimeStatus ?? undefined) ? (
-        <ProcessingMessage key={activeChatId} latest={messages.at(-1)} status={runtimeStatus ?? undefined} />
+        <ProcessingMessage key={activeChatId} latest={originalMessages.at(-1)} status={runtimeStatus ?? undefined} />
       ) : null}
       {queuedMessages.map((message) => (
         <QueuedUserMessage
@@ -379,7 +383,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
         <LegendList<ResolvedTranscriptRow>
           ref={listRef}
           data={resolvedRows}
-          extraData={toolGroupExpanded}
+          extraData={rowState}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
           estimatedItemSize={96}
@@ -436,7 +440,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
         ) : null}
       </ContextMenu>
 
-      {showEmptyState ? (
+      {showEmptyState && !deliveries.size ? (
         <div
           className="pointer-events-none absolute inset-x-4 animate-fade-in"
           style={{

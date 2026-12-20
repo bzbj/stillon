@@ -1,3 +1,5 @@
+import { WorkspacePicker } from "./WorkspacePicker"
+import type { WorkspaceTarget } from "../../../shared/workspace-target"
 import { useAppSettingsStore } from "../../stores/appSettingsStore"
 import type { SendOptions } from "../../app/useStillOnState"
 import { isChatSendKey } from "../../lib/chatSendShortcut"
@@ -334,6 +336,7 @@ export function getComposerUploadActivityNotice(args: {
 }
 
 interface Props {
+  onDispatch?: (target:WorkspaceTarget,text:string,requestId:string)=>Promise<void>
   onSubmit: (value: string, options: SendOptions) => Promise<void>
   onLayoutChange?: () => void
   onCancel?: () => void
@@ -397,6 +400,7 @@ function getEffectiveComposerState(
 }
 
 const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
+  onDispatch,
   onSubmit,
   onLayoutChange,
   onCancel,
@@ -783,10 +787,38 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
     },
   }), [enqueueFiles, value, chatId, setDraft])
 
+  const [picker,setPicker]=useState(false)
+  const [destination,setDestination]=useState<WorkspaceTarget>()
+  const [dispatching,setDispatching]=useState(false)
+  const [dispatchError,setDispatchError]=useState("")
+  const dispatchId=useRef<{key:string; id:string}|undefined>(undefined)
+  useEffect(()=>{dispatchId.current=undefined;setDispatching(false);setPicker(false);setDestination(undefined);setDispatchError("")},[projectId,chatId,onDispatch===undefined])
+  function closePicker(){setPicker(false);requestAnimationFrame(()=>textareaRef.current?.focus())}
   const newChatSubmittingRef = useRef(false)
 
   async function handleSubmit() {
     if (reconnecting || disabled || (!chatId && newChatSubmittingRef.current) || !canSubmit || hasBlockingUploads || hasBlockingUploadsInFlight()) return
+    if (dispatching || picker) return
+    if (destination) {
+      if (!onDispatch || !value.trim() || attachments.length) {
+        setDispatchError("Send text only. Remove attachments before sending.")
+        return
+      }
+      const key=JSON.stringify([projectId,chatId,destination,value])
+      if(dispatchId.current?.key!==key)dispatchId.current={key,id:crypto.randomUUID()}
+      const request = dispatchId.current
+      setDispatching(true)
+      setDispatchError("")
+      try{
+        await onDispatch(destination,value.trim(),request.id)
+        if(dispatchId.current!==request)return
+        setDestination(undefined)
+        setValue("")
+        if(chatId)clearDraft(chatId)
+      }catch(e){if(dispatchId.current===request)setDispatchError(e instanceof Error?e.message:"Unable to send.")}
+      finally{if(dispatchId.current===request)setDispatching(false)}
+      return
+    }
     if (!chatId) newChatSubmittingRef.current = true
 
     const nextValue = value
@@ -1019,6 +1051,9 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
             </ScrollArea>
           ) : null}
 
+          {picker && onDispatch && projectId && <WorkspacePicker projectId={projectId} close={closePicker} choose={t=>{setDestination(t);closePicker()}}/>}
+          {destination && <div className="mx-auto mb-1 max-w-[840px] px-2 text-sm"><button type="button" disabled={dispatching} className="rounded-xl bg-muted px-3 py-1" onClick={()=>{setDestination(undefined);setDispatchError("")}}>@ {destination.machine} · {destination.name} {destination.disambiguator} ×</button> <small>Text only · this send</small></div>}
+          {dispatchError && <p role="alert" className="px-4 text-sm text-destructive">{dispatchError}</p>}
           <div data-stillon-part="composer" className="flex items-end max-w-[840px] mx-auto border bg-background border-border rounded-[29px] pr-1.5">
             <label
               aria-label="Add attachment"
@@ -1044,6 +1079,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 }}
               />
             </label>
+            {onDispatch && <button className="mb-2 rounded-full px-2 py-1 text-lg text-muted-foreground hover:bg-muted" type="button" aria-label="Choose workspace" disabled={disabled||dispatching} onClick={()=>setPicker(true)}>@</button>}
             <Textarea
               ref={setTextareaRefs}
               placeholder="Build something..."
@@ -1052,13 +1088,17 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               {...{ [CHAT_INPUT_ATTRIBUTE]: "" }}
               rows={1}
               onChange={(event) => {
+                if(onDispatch && event.nativeEvent.isTrusted && event.target.value==="@" && !value && (event.nativeEvent as InputEvent).inputType==="insertText"){
+                  setPicker(true)
+                  return
+                }
                 setValue(event.target.value)
                 if (chatId) setDraft(chatId, event.target.value)
                 autoResize()
               }}
               onPaste={handlePaste}
               onKeyDown={handleKeyDown}
-              disabled={disabled}
+              disabled={disabled||dispatching}
               className="flex-1 text-base p-3 md:p-4 !pr-2 pl-0 md:pl-6 resize-none max-h-[200px] outline-none bg-transparent border-0 shadow-none"
             />
             <Button
