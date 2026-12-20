@@ -252,8 +252,9 @@ Use this release or later to read optimized chats. Running tasks prevent
 optimization. Windows desktop installs on the default C: profile can request
 a move to fixed NTFS D: via the native launcher.
 
-Interactive desktop upgrades offer backup rotation for future successful
-updates only. Each opt-in starts a new batch. Disabling it ends that batch.
+Desktop upgrades check available space without changing backup preferences
+or deleting snapshots during preflight. Settings → Storage offers automatic
+rotation for future successful updates only. Each opt-in starts a new batch. Disabling it ends that batch.
 Keep two verified restore points and preserve unverified data. Review older
 snapshots separately before permanent removal. Maintenance requires the
 worker lease and a consistent successful update journal. Unresolved recovery
