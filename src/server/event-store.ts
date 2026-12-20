@@ -1,3 +1,5 @@
+import { optimizeHistory } from "./storage-history"
+import { readHistoryRecord } from "./storage-history"
 import { profileHome } from "./windows-storage"
 import { workspaceDescription } from "../shared/workspace-description"
 import { createForkSessionStatistics, updateSessionStatistics, type StatisticsInput, type SessionStatistics } from "../shared/session-statistics"
@@ -816,7 +818,7 @@ export class EventStore {
           for await (const rawLine of lines) {
             const line = rawLine.trim()
             if (!line) continue
-            const entry = JSON.parse(line) as TranscriptEntry
+            const entry = readHistoryRecord(line)
             chat.hasMessages = true
             // Old forks have no byte checkpoint. Their inherited prompts
             // predate creation and must not replace the fork's own activity.
@@ -847,6 +849,31 @@ export class EventStore {
       this.applyEvent(event)
     })
     return this.writeChain
+  }
+
+  async saveHistorySpace(days: number, preview: boolean, busy: () => boolean, allowed?: Set<string>) {
+    const cutoff = Date.now() - days * 86400000
+    const ids: string[] = []
+    let bytes = 0, skipped = 0
+    for (const chat of [...this.state.chatsById.values()]) {
+      const { id, updatedAt } = chat
+      if (!(updatedAt <= cutoff) || !/^[a-zA-Z0-9_-]+$/.test(id) || (allowed && !allowed.has(id))) continue
+      if (busy()) break
+      try {
+        const saved = await optimizeHistory(this.transcriptPath(id), replace => {
+          const run = this.writeChain.then(async () => {
+            if (busy() || this.state.chatsById.get(id)?.updatedAt !== updatedAt) return 0
+            const result = await replace()
+            if (result) this.transcriptRevisions.set(id, createTranscriptRevision())
+            return result
+          })
+          this.writeChain = run.then(() => {}, () => {})
+          return run
+        }, preview)
+        if (saved) { ids.push(id); bytes += saved }
+      } catch { skipped++ }
+    }
+    return { bytes, ids, skipped }
   }
 
   private transcriptPath(chatId: string) {
@@ -1676,7 +1703,7 @@ export class EventStore {
       for await (const rawLine of lines) {
         const line = rawLine.trim()
         if (!line) continue
-        yield JSON.parse(line) as TranscriptEntry
+        yield readHistoryRecord(line)
       }
     } catch (error) {
       if (

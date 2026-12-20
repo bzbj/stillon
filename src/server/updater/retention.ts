@@ -1,3 +1,4 @@
+import { manageSnapshots, type Maintenance } from "./backup-policy"
 import { lstat, readdir, rm } from "node:fs/promises"
 import path from "node:path"
 import { bunRelativePath, sha256, verifyBundle, type RuntimeBundle } from "../distribution/bundle"
@@ -47,7 +48,7 @@ async function matchesController(directory: string, bundle: RuntimeBundle) {
 
 // Called only by the lease owner after committing success. Follow actual switches,
 // never version order, directory age or a guessed active version. Keep journals.
-async function collect(root: string, state: UpdateState) {
+export async function collect(root: string, state: UpdateState, mode?: Maintenance) {
   if (state.phase !== "succeeded" || !uuid.test(state.id)) return
   const read = <T>(name: string) => json<T>(path.join(root, name))
   const committed = await read<UpdateState>("state.json")
@@ -113,6 +114,16 @@ async function collect(root: string, state: UpdateState) {
     if (chain.includes(cursor)) return
     chain.push(cursor)
     cursor = history.get(cursor.oldRuntime)
+  }
+  await manageSnapshots(root, chain, protectedPaths, async runtime => {
+    if (!managedRelease(root, runtime)) return false
+    await plain(root, runtime)
+    await verifyBundle(runtime, deployment)
+    return true
+  }, mode)
+  if (mode) {
+    mode.completed = true
+    if (mode.action !== "packages") return
   }
   const pinned = (dir: string) =>
     contains(deployment.dataRoot, dir) || protectedPaths.some((file) => contains(dir, file))

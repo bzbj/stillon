@@ -92,7 +92,14 @@ async function fixture() {
   }
 }
 
-test("successful switches retire verified packages and probes, preserving rollback and recovery data", async () => {
+test("successful switches retire unreferenced verified packages and probes", async () => {
+  const f = await fixture()
+  await f.run()
+  await f.run()
+  for (const file of [f.oldest, f.controller, f.probe]) expect(await exists(file)).toBe(false)
+})
+
+test("unverified recovery data pins its runtime and controller", async () => {
   const f = await fixture()
   const keep = ["data", "after-failed-update", "recovery-prestart-test"].map((name) =>
     path.join(f.tx, name, "file.json"),
@@ -100,8 +107,8 @@ test("successful switches retire verified packages and probes, preserving rollba
   for (const file of keep) await atomicJson(file, {})
   await f.run()
   await f.run()
-  for (const file of [f.oldest, f.controller, f.probe]) expect(await exists(file)).toBe(false)
-  for (const file of [f.active, f.previous, ...keep]) expect(await exists(file)).toBe(true)
+  expect(await exists(f.probe)).toBe(false)
+  for (const file of [f.active, f.previous, f.oldest, f.controller, ...keep]) expect(await exists(file)).toBe(true)
 })
 
 test("failed, pending recovery and mismatched active state prevent retirement", async () => {

@@ -148,7 +148,7 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
       const runner = await ensureDesktopReady(deployment, control, {
         receipt: async () => (await verifyDesktopReceipt(root)).service, progress: desktopProgress,
       })
-      if (upgrade) return transition(incoming, active)
+      if (upgrade || (options.update && process.platform === "win32" && process.env.STILLON_MOVE_PROFILE)) return transition(incoming, active)
       if (!await exists(path.join(root, "desktop-receipt.json")) && (await json<DesktopInstallation>(marker)).phase === "staged") await saveDesktopReceipt(deployment)
       await atomicJson(marker, { schema: 1, runtime: runner.runtime, phase: "installed" } satisfies DesktopInstallation)
       if (options.open !== false) await openBrowser(deployment.port)

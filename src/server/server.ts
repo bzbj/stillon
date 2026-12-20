@@ -1,3 +1,5 @@
+import { browserSocket, directRequest } from "./storage-access"
+import { storageHandler } from "./storage"
 import { catalogEntry } from "./workspace-description"
 import { DelegationTools } from "./delegation-tools"
 import { localAgent } from "./local-agent"
@@ -338,6 +340,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     console.warn("[schedules] Scheduler unavailable; conversations remain available. Check schedules.sqlite compatibility and permissions.")
   }
   store.setStatisticsListener(chatId => router.scheduleChatStateBroadcast(chatId))
+  const storage = storageHandler(store, !!options.dataDir, () => agent.hasActiveWork())
   const disposeStatisticsSettings = appSettings.onChange(() => store.syncStatisticsSettings())
   const localHtmlPreviews = createLocalHtmlPreviewManager()
   const previewFiles = new PreviewFiles(id => store.getProject(id)?.localPath)
@@ -559,6 +562,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             } else if (url.pathname.startsWith("/api/") && !auth.isAuthenticated(req)) {
               return Response.json({ error: "Unauthorized" }, { status: 401 })
             }
+          }
+
+          if (url.pathname === "/api/storage") {
+            const peer = serverInstance.requestIP(req)
+            if (!peer || options.trustProxy || !directRequest(req, ingress.kind, peer.address, serverInstance.port!) ||
+                !await browserSocket(peer.port, serverInstance.port!)) return new Response("Forbidden", { status: 403 })
+            return storage(req)
           }
 
           if (url.pathname === "/ws") {

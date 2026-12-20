@@ -534,6 +534,13 @@ static partial class Launcher {
     bool migration = !File.Exists(marker) && (File.Exists(Path.Combine(root, "deployment.json")) || File.Exists(Path.Combine(root, "service-registration.json")));
     string active = Value(ReadJson(Path.Combine(root, "control.json")), "runtime");
     bool upgrade = File.Exists(marker) && active != null && Newer(Value(ReadJson(Path.Combine(payload, "package.json")), "version"), Value(ReadJson(Path.Combine(active, "package.json")), "version"));
+    bool moveOnly = args.Length == 1 && args[0] == "--move-data";
+    if (moveOnly) {
+      if (!File.Exists(marker) || active == null || !File.Exists(Path.Combine(active, "bin", "desktop")) ||
+          File.Exists(Location) || File.Exists(Path.Combine(UserHome, ".stillon-data-location"))) return 1;
+      payload = active;
+      upgrade = true;
+    }
     bool admin;
     using (var identity = WindowsIdentity.GetCurrent()) {
       admin = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
@@ -549,7 +556,7 @@ static partial class Launcher {
     migration = false;
     upgrade = true;
 #endif
-    if (!uninstall && (migration || upgrade || !File.Exists(marker))) {
+    if (!moveOnly && !uninstall && (migration || upgrade || !File.Exists(marker))) {
       string prompt = migration
         ? "Allow several minutes for a backup and service restart. Large backups may take longer. A trusted source checkout may need Git and a local build. Local code changes will stay in the old checkout."
         : upgrade
@@ -572,6 +579,7 @@ static partial class Launcher {
       start.EnvironmentVariables["STILLON_DESKTOP_SEED_PARENT"] = BaseFolder;
       start.EnvironmentVariables.Remove("STILLON_MOVE_PROFILE");
 #if !UI_TEST
+      if (upgrade) start.EnvironmentVariables["STILLON_INTERACTIVE_STORAGE"] = "1";
       if (upgrade && !uninstall && UserHome.StartsWith(@"C:\", StringComparison.OrdinalIgnoreCase)
           && !File.Exists(Location) && !File.Exists(Path.Combine(UserHome, ".stillon-data-location"))
           && Directory.Exists(Path.Combine(UserHome, ".stillon")) && Directory.Exists(@"D:\")) {
@@ -579,10 +587,12 @@ static partial class Launcher {
         if (drive.IsReady && drive.DriveType == DriveType.Fixed && drive.DriveFormat == "NTFS") {
           var choice = MessageBox.Show("Move StillOn conversations and settings to D: during this upgrade?\n\nYes: keep a verified backup and a working copy on D: and remove the original data from C: after verification. Keep D: connected. The app stays on C:.\n\nNo: upgrade in place.", "StillOn storage", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
           if (choice == DialogResult.Cancel) return 0;
+          if (moveOnly && choice != DialogResult.Yes) return 0;
           if (choice == DialogResult.Yes) start.EnvironmentVariables["STILLON_MOVE_PROFILE"] = PrepareStorage("D", true);
         }
       }
 #endif
+      if (moveOnly && !start.EnvironmentVariables.ContainsKey("STILLON_MOVE_PROFILE")) throw new IOException("A fixed NTFS drive D: is required.");
       using (var form = Window(uninstall ? "Removing StillOn" : upgrade ? "Upgrading StillOn" : migration ? "Migrating StillOn" : "Starting StillOn", 478)) {
         form.ControlBox = false;
         var list = new Checklist((Mark)form.Controls[0], uninstall ? "remove" : upgrade || migration ? "upgrade" : File.Exists(marker) ? "open" : "install") {

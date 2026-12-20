@@ -1,3 +1,4 @@
+import { preflight } from "./storage-preflight"
 import { checkMove, stageProfile, restoreProfile, releaseOriginal } from "./profile-move"
 import { retireSupersededPackages } from "../updater/retention"
 import { profileHome } from "../windows-storage"
@@ -152,6 +153,16 @@ export async function requestDesktopTransition(source: string, root: string, rep
   const id = randomUUID()
   const direct = stagedWindowsRuntime(source, root) && source !== oldRuntime
   const newRuntime = direct ? source : path.join(root, "releases", "desktop-" + bundle.buildId + "-" + id)
+  const moveRoot = active && process.platform === "win32" ? process.env.STILLON_MOVE_PROFILE : undefined
+  if (moveRoot) {
+    const home = oldDeployment.launch.homeDirectory
+    if (profileHome(home) !== home) throw new Error("Only the original profile can be moved.")
+    checkMove(home,moveRoot)
+  }
+  const installedBytes = direct ? 0 : Object.values(bundle.files).reduce((sum,file)=>sum+file.size,0)
+  await preflight(oldDeployment, installedBytes + bundle.files[bunRelativePath(oldDeployment.platform)].size,
+    moveRoot, process.env.STILLON_INTERACTIVE_STORAGE === "1")
+  await assertIdle(oldDeployment)
   if (direct) step?.("direct")
   else {
     step?.("copy")
@@ -175,12 +186,7 @@ export async function requestDesktopTransition(source: string, root: string, rep
   const newDeployment: UpdateDeployment = { ...oldDeployment, controllerUpdates: true, root, controller, launch: { ...oldDeployment.launch, executable,
     responsibleExecutable: oldDeployment.platform === "darwin" ? agentExecutable(oldDeployment.launch.homeDirectory) : undefined,
     workingDirectory: newRuntime, args: oldDeployment.launch.args.map(arg => arg === previousEntry ? path.join(newRuntime, "bin", "stillon") : arg) } }
-  const moveRoot = active && process.platform === "win32" ? process.env.STILLON_MOVE_PROFILE : undefined
-  if (moveRoot) {
-    const home = oldDeployment.launch.homeDirectory
-    if (profileHome(home) !== home) throw new Error("Only the original profile can be moved.")
-    newDeployment.dataRoot = path.join(checkMove(home, moveRoot), ".stillon")
-  }
+  if (moveRoot) newDeployment.dataRoot = path.join(moveRoot, ".stillon")
   const metadata: Record<string, unknown | null> = {}
   for (const name of ["desktop.json", "desktop-receipt.json"]) metadata[name] = await exists(path.join(root, name)) ? await json(path.join(root, name)) : null
   let connectOrigin: string | undefined

@@ -1,3 +1,4 @@
+import { readHistoryRecord } from "./storage-history"
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
 import { open, type FileHandle } from "node:fs/promises"
 import type { TranscriptEntry } from "../shared/types"
@@ -96,7 +97,7 @@ function parseTranscriptRecord(raw: Buffer, startOffset: number, maxRecordBytes:
   if (!text) return null
 
   try {
-    return JSON.parse(text) as TranscriptEntry
+    return readHistoryRecord(text)
   } catch (error) {
     throw new TranscriptCorruptError(startOffset, error)
   }

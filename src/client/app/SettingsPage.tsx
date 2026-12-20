@@ -1,3 +1,4 @@
+import { StorageSettings } from "./StorageSettings"
 import { formatUsagePercent, getRemainingUsagePercent } from "../lib/usagePercent"
 import type { ManagedUpdateStatus } from "../../shared/protocol"
 import { STILLON_UPDATE_PROMPT } from "../../shared/update-instructions"
@@ -144,6 +145,7 @@ const sidebarItems = [
     icon: MonitorSmartphone,
     subtitle: "",
   },
+  { id: "storage", label: "Storage", icon: Gauge, subtitle: "This computer only" },
   { id: "integrations", label: "Integrations", icon: Code, subtitle: "Early access." },
   {
     id: "about",
@@ -155,7 +157,10 @@ const sidebarItems = [
 type SidebarItem = (typeof sidebarItems)[number]
 type SidebarPageId = SidebarItem["id"]
 
+const showStorage = () => typeof window !== "undefined" && window.location?.hostname === "127.0.0.1"
+
 export function resolveSettingsSectionId(sectionId: string | undefined): SidebarPageId | null {
+  if (sectionId === "storage" && !showStorage()) return null
   if (sectionId === "addons") return "integrations"
   if (sectionId === "keybindings" || sectionId === "quick-commands") return "skills"
   if (sectionId === "changelog" || sectionId === "general") return "about"
@@ -1900,7 +1905,7 @@ function OwnerSettingsPage() {
   const [releases, setReleases] = useState<GithubRelease[]>([])
   const [changelogError, setChangelogError] = useState<string | null>(null)
   const setupComplete = useSetupComplete()
-  const visibleSidebarItems = sidebarItems.filter(item => item.id !== "welcome" || !setupComplete)
+  const visibleSidebarItems = sidebarItems.filter(item => item.id === "storage" ? showStorage() : item.id !== "welcome" || !setupComplete)
   const catalog = useCodexModelPolicyStore(store => store.snapshot)
   const [modelSync, setModelSync] = useState<"idle" | "pending" | "failed">("idle")
   const syncingModels = useRef(false)
@@ -2570,6 +2575,8 @@ function OwnerSettingsPage() {
                     </section>
                 ) : selectedPage === "remote" ? (
                   <RemoteAccessSettings onSignOut={state.handleSignOut} />
+                ) : selectedPage === "storage" ? (
+                  <StorageSettings />
                 ) : selectedPage === "network" ? (
                   <NetworkSettingsSection state={state} />
                 ) : selectedPage === "integrations" ? (
