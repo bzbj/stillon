@@ -441,7 +441,7 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
   if (readError) return <p role="status">Reconnecting to the updater…</p>
   if (!status) return <p role="status">Checking update status…</p>
   if (!status.enabled || !status.deferredInstall) {
-    if (status.channel === "package") return <a href="https://stillon.cc/" target="_blank" rel="noreferrer">Get the latest desktop installer</a>
+    if (status.channel === "package") return <a href="https://stillon.cc/" target="_blank" rel="noreferrer">Update locally with the desktop installer</a>
     return release ? <SourceUpgradePrompt release={release} /> : null
   }
   const desktop = status.channel === "package"
@@ -459,7 +459,7 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
   }
   const preference = desktop && status.autoDownload !== undefined && <label className="flex items-center gap-2 py-2 text-sm">
     <input type="checkbox" checked={status.autoDownload} disabled={pending} onChange={event => void savePreference(event.target.checked)} />
-    Automatically download updates on this computer. Installation always requires confirmation.
+    Automatically download updates on this computer. Confirm each version here to install it.
   </label>
   const running = status.runningVersion ?? currentVersion
   const candidate = status.channel === "package"
@@ -506,9 +506,11 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
   return <>{preference}<section className="space-y-3 rounded-xl border border-logo/30 bg-logo/5 px-5 py-4">
     <div className="text-sm font-medium">{status.busy ? status.prepareOnly ? "Preparing" : "Updating" : "Upgrade available:"} {tag}{machineName && desktop ? " on " + machineName : ""}</div>
     {desktop && !failed && <p role="status">{status.phase === "recovery-required" ? "Recovery needs attention. See the details below."
+      : status.phase === "rolling-back" ? "Restoring the previous version. Return to About after reconnection."
+      : status.phase === "backing-up" ? "Backing up your data before restarting."
       : status.phase === "waiting-for-idle" ? "Finish active tasks and close embedded terminals. You can close this page."
-      : status.busy && !status.prepareOnly ? "You can close this page. StillOn will finish the update on this computer."
-      : prepared ? "Ready to install. Confirm below to restart when your work is finished."
+      : status.busy && !status.prepareOnly ? "You can close this page. StillOn will restart automatically. Return to About to check the result."
+      : prepared ? "Confirm here to restart when idle. No one needs to click anything on the computer."
       : "Preparation downloads and verifies the update without restarting StillOn."}</p>}
     {outcome}
     <Button size="sm" disabled={busy} onClick={submit} className="relative overflow-hidden">

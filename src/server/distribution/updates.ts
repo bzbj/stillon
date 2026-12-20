@@ -1,3 +1,4 @@
+import { checkUnpackSpace } from "./storage-preflight"
 import { releaseResponse, updateNetwork } from "./update-network"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
@@ -88,7 +89,8 @@ export async function preparePackage(deployment: UpdateDeployment, state: Update
     }
     const bytes = await effects.download(`${base}/${artifact.name}`, Math.min(artifact.size, MAX_ARCHIVE_BYTES), network, report)
     if (bytes.byteLength !== artifact.size || sha256(bytes) !== artifact.sha256) throw new Error("Downloaded runtime checksum mismatch")
-    const bundle = await unpackBundle(bytes, state.newRuntime, { ...expected, tag: state.targetTag })
+    const bundle = await unpackBundle(bytes, state.newRuntime, { ...expected, tag: state.targetTag },
+      size => checkUnpackSpace(deployment.root, size))
     if (bundle.buildId !== artifact.buildId) throw new Error("Downloaded runtime build identity mismatch")
     await atomicJson(path.join(transaction, "package.json"), { artifact, reused: false })
   }
