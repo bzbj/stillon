@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Loader2, X } from "lucide-react"
+import { ShinyLabel } from "../ui/animated-shiny-text"
 import { MetaRow, MetaContent } from "./shared"
 
 const WORKING_LABELS = [
@@ -31,7 +32,7 @@ export function ProcessingMessage({ status }: ProcessingMessageProps) {
     <MetaRow className="ml-[1px]">
       <MetaContent>
         {!label ? (
-          <span role="status" className="working-label text-sm font-medium">{workingLabel}</span>
+          <ShinyLabel role="status" className="working-label mx-0 text-sm">{workingLabel}</ShinyLabel>
         ) : (
           <>
             {isFailed ? (

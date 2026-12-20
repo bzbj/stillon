@@ -41,3 +41,7 @@ export const AnimatedShinyText: FC<AnimatedShinyTextProps> = ({
     </span>
   )
 }
+
+export function ShinyLabel({ children, ...props }: Omit<AnimatedShinyTextProps, "children" | "shimmerWidth"> & { children: string }) {
+  return <AnimatedShinyText {...props} shimmerWidth={Math.max(20, children.length * 3)}>{children}</AnimatedShinyText>
+}

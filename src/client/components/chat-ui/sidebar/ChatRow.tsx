@@ -1,7 +1,7 @@
 import { memo } from "react"
 import { Archive, Loader2, Pin, PinOff, Split } from "lucide-react"
 import type { SidebarChatRow } from "../../../../shared/types"
-import { AnimatedShinyText } from "../../ui/animated-shiny-text"
+import { ShinyLabel } from "../../ui/animated-shiny-text"
 import { Button } from "../../ui/button"
 import { Kbd } from "../../ui/kbd"
 import { formatSidebarAgeLabel } from "../../../lib/formatters"
@@ -85,12 +85,7 @@ function ChatRowImpl({
       {chat.pinned ? <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned chat" /> : null}
       <span className="text-sm truncate flex-1 translate-y-[-0.5px]">
         {chat.status !== "idle" && chat.status !== "waiting_for_user" ? (
-          <AnimatedShinyText
-            animate={chat.status === "running"}
-            shimmerWidth={Math.max(20, chat.title.length * 3)}
-          >
-            {chat.title}
-          </AnimatedShinyText>
+          <ShinyLabel animate={chat.status === "running"}>{chat.title}</ShinyLabel>
         ) : 
           chat.status !== 'idle' || activeChatId === normalizedChatId || chat.unread ? <span className="">{chat.title}</span> : <span className="text-slate-500 dark:text-slate-400">{chat.title}</span>
         }

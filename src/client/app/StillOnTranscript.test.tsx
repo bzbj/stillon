@@ -606,7 +606,9 @@ test("summary-only tools leave no rows or intermediate failure counts", () => {
 
 test("working copy is reserved for active work and keeps actionable states explicit", () => {
   const render = (status: string) => renderToStaticMarkup(<ProcessingMessage status={status} />)
-  expect(render("running")).toContain("working-label")
+  const running = render("running")
+  expect(running).toContain("working-label")
+  expect(running).toContain("animate-shiny-text")
   expect(render("waiting_for_user")).toContain("Waiting...")
   expect(render("stopping")).toContain("Stopping...")
   expect(render("stop_failed")).toContain("Click Stop to retry")
