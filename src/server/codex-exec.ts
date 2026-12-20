@@ -839,6 +839,7 @@ export class CodexExecManager {
           type: "transcript",
           entry: timestamped({
             kind: "assistant_text",
+            ...(item.phase === "final_answer" ? { finalAnswer: true } : {}),
             text,
             ...(asyncQuestion ? { asyncQuestion } : {}),
           }),
