@@ -579,15 +579,14 @@ static partial class Launcher {
       start.EnvironmentVariables["STILLON_DESKTOP_SEED_PARENT"] = BaseFolder;
       start.EnvironmentVariables.Remove("STILLON_MOVE_PROFILE");
 #if !UI_TEST
-      if (upgrade && !uninstall && UserHome.StartsWith(@"C:\", StringComparison.OrdinalIgnoreCase)
+      if (moveOnly && !uninstall && UserHome.StartsWith(@"C:\", StringComparison.OrdinalIgnoreCase)
           && !File.Exists(Location) && !File.Exists(Path.Combine(UserHome, ".stillon-data-location"))
           && Directory.Exists(Path.Combine(UserHome, ".stillon")) && Directory.Exists(@"D:\")) {
         var drive = new DriveInfo("D");
         if (drive.IsReady && drive.DriveType == DriveType.Fixed && drive.DriveFormat == "NTFS") {
-          var choice = MessageBox.Show("Move StillOn conversations and settings to D: during this upgrade?\n\nYes: keep a verified backup and a working copy on D: and remove the original data from C: after verification. Keep D: connected. The app stays on C:.\n\nNo: upgrade in place.", "StillOn storage", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-          if (choice == DialogResult.Cancel) return 0;
-          if (moveOnly && choice != DialogResult.Yes) return 0;
-          if (choice == DialogResult.Yes) start.EnvironmentVariables["STILLON_MOVE_PROFILE"] = PrepareStorage("D", true);
+          var choice = MessageBox.Show("Move StillOn conversations and settings to D:?\n\nYes: keep a verified backup and a working copy on D: and remove the original data from C: after verification. Keep D: connected. The app stays on C:.\n\nNo: keep your current location.", "StillOn storage", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+          if (choice != DialogResult.Yes) return 0;
+          start.EnvironmentVariables["STILLON_MOVE_PROFILE"] = PrepareStorage("D", true);
         }
       }
 #endif

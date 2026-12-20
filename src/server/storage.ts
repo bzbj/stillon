@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process"
 import path from "node:path"
-import { lstat, readdir } from "node:fs/promises"
 import os from "node:os"
 import { windowsStorageRoot } from "./windows-storage"
 import { randomUUID } from "node:crypto"
@@ -17,60 +16,19 @@ export function storagePath(value: string, platform = process.platform) {
   return platform === "win32" ? value.replaceAll("/", "\\") : value
 }
 
-type Group = "user" | "packages" | "backups"
-
-export async function inventory(profile: string, root?: string, app?: string, signal?: AbortSignal) {
-  const totals = { user: 0, packages: 0, backups: 0, partial: false }
-  const seen = new Set<string>()
-  const incomplete = new Set<Group>()
-  function failed(file: string, group: Group) {
-    totals.partial = true
-    incomplete.add(group)
-    if (root && (file === root || /^transactions([/\\][^/\\]+)?$/.test(path.relative(root, file)))) incomplete.add("backups")
-  }
-  async function walk(file: string, group: Group, optional = false) {
-    signal?.throwIfAborted()
-    try {
-      const stat = await lstat(file, { bigint: true })
-      if (stat.isSymbolicLink()) { failed(file, group); return }
-      const key = stat.dev + ":" + stat.ino
-      if (seen.has(key)) return
-      seen.add(key)
-      if (stat.isFile()) {
-        totals[group] += Number(stat.blocks * 512n)
-      } else if (stat.isDirectory()) {
-        for (const name of await readdir(file)) {
-          const child = path.join(file, name)
-          const backup = root && /^transactions[/\\][^/\\]+[/\\](data|after-failed-update|data-manifest\.json|recovery-prestart-.*|retired-.*)$/.test(path.relative(root, child))
-          await walk(child, backup ? "backups" : group)
-        }
-      }
-    } catch (error) {
-      signal?.throwIfAborted()
-      if (!optional || (error as NodeJS.ErrnoException).code !== "ENOENT") failed(file, group)
-    }
-  }
-  await walk(profile, "user")
-  if (root) {
-    await walk(root, "packages")
-    for (const name of ["Transport", "Agent"]) await walk(path.join(path.dirname(root),name),"packages",true)
-    if (/^StillOn-[a-f0-9]{32}$/.test(path.basename(path.dirname(profile)))) {
-      await walk(path.join(path.dirname(profile),"before-upgrade"),"backups",true)
-    }
-  }
-  if (app) await walk(app, "packages")
-  return { ...totals, incomplete: [...incomplete] }
-}
-
 export function storageHandler(store: EventStore, custom: boolean, busy: () => boolean) {
   let running = false
   let preview: { token: string, action: string, ids: Set<string>, days: number, expires: number } | undefined
   const result = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } })
   return async (req: Request) => {
-    if (running) return result({ error: "Storage is busy. Try again shortly." }, 409)
-    running = true
+    let exclusive = false
     try {
       const { action, days, token, selected } = await req.json() as { action: string, days: number, token: string, selected: string[] }
+      const readOnly = action === "location" || action === "scan"
+      if (!readOnly) {
+        if (running) return result({ error: "Maintenance is busy. Try again shortly." }, 409)
+        running = exclusive = true
+      }
       const profile = storagePath(custom ? store.dataDir : path.dirname(store.dataDir))
       await assertPlainDirectory(profile)
       const root = custom ? undefined : updateRoot()
@@ -92,9 +50,8 @@ export function storageHandler(store: EventStore, custom: boolean, busy: () => b
         child.unref()
         return result({})
       }
-      if (action === "scan") return result({
+      if (readOnly) return result({
         canMove,
-        ...await inventory(profile, managed?.root, app, req.signal),
         profile, managed: !!managed, automatic: !!managed && !!await backupBatch(managed.root),
       })
       const plan = preview
@@ -137,6 +94,6 @@ export function storageHandler(store: EventStore, custom: boolean, busy: () => b
       return response ?? result({error:"Maintenance unavailable. Check the update status and try again."},409)
     } catch {
       return result({error:"Storage changed or could not be verified. Refresh and try again."},409)
-    } finally { running = false }
+    } finally { if (exclusive) running = false }
   }
 }

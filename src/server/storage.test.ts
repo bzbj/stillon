@@ -1,9 +1,9 @@
 import { test, expect, afterEach } from "bun:test"
-import { mkdtemp, rm, link, writeFile, mkdir } from "node:fs/promises"
+import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { EventStore } from "./event-store"
-import { inventory, storagePath } from "./storage"
+import { storageHandler, storagePath } from "./storage"
 import { directRequest } from "./storage-access"
 import { backupBatch, manageSnapshots, setBackupPolicy } from "./updater/backup-policy"
 import { atomicJson, exists, manifest } from "./updater/files"
@@ -23,17 +23,6 @@ test("storage rejects forwarded, cross origin, remote and delegated traffic", ()
   for (const kind of ["remote","external"]) expect(directRequest(request(),kind,"127.0.0.1",3210)).toBe(false)
   for (const h of [{via:"proxy"},{"x-forwarded-for":"127.0.0.1"},{origin:"http://localhost:3210"},{host:"localhost:3210"}])
     expect(directRequest(request(h),"local","127.0.0.1",3210)).toBe(false)
-})
-
-test("allocated blocks count once across links", async () => {
-  const root = await fixture()
-  const user = path.join(root,"user")
-  await mkdir(user)
-  await writeFile(path.join(user,"doc"), "x".repeat(16000))
-  await link(path.join(user,"doc"),path.join(root,"duplicate"))
-  const sizes = await inventory(user,root)
-  expect(sizes.packages).toBe(0)
-  expect(sizes.user).toBeGreaterThan(0)
 })
 
 test("older chats preserve message content, pagination and later writes", async () => {
@@ -119,27 +108,6 @@ test("Windows storage matches native and mixed separators without aliasing other
   expect(storagePath("/Users/Example/.stillon", "darwin")).toBe("/Users/Example/.stillon")
 })
 
-test("storage separates installed files, updates and transaction backups and flags missing app", async () => {
-  const base = await fixture()
-  const user = path.join(base, "user")
-  const root = path.join(base, "ManagedUpdates")
-  const app = path.join(base, "app")
-  const backup = path.join(root, "transactions", "install", "data")
-  for (const dir of [user, app, backup, path.join(root, "controllers")]) {
-    await mkdir(dir, {recursive:true})
-    await writeFile(path.join(dir, "file"), "x".repeat(16384))
-  }
-  const full = await inventory(user, root, app)
-  expect(full.partial).toBe(false)
-  expect(full.backups).toBeGreaterThan(0)
-  expect(full.packages).toBeGreaterThan(0)
-  await rm(app, {recursive:true})
-  const missing = await inventory(user, root, app)
-  expect(missing.incomplete).toEqual(["packages"])
-  expect(missing.backups).toBe(full.backups)
-  expect(missing.packages).toBeLessThan(full.packages)
-})
-
 test.skipIf(process.platform !== "win32")("desktop scan recognizes mixed Windows profile separators and excludes custom installs", async () => {
   const base = await fixture()
   const root = path.join(base, "StillOn", "ManagedUpdates")
@@ -148,7 +116,6 @@ test.skipIf(process.platform !== "win32")("desktop scan recognizes mixed Windows
   const original = process.env.LOCALAPPDATA
   try {
     process.env.LOCALAPPDATA = base
-    const { storageHandler } = await import("./storage")
     const store = new EventStore(base + "/.stillon/data")
     for (const dir of [app, path.join(profile, "data"), path.join(root, "transactions", "tx", "data")]) {
       await mkdir(dir, { recursive: true })
@@ -161,8 +128,8 @@ test.skipIf(process.platform !== "win32")("desktop scan recognizes mixed Windows
       return response.json()
     }
     const stats = await scan(false)
-    expect(stats).toMatchObject({managed:true, profile, canMove:false, partial:false})
-    for (const key of ["packages", "backups", "user"]) expect(stats[key]).toBeGreaterThan(0)
+    expect(stats).toMatchObject({managed:true, profile, canMove:false})
+    expect(stats).not.toHaveProperty("packages")
     expect((await scan(true)).managed).toBe(false)
     await atomicJson(path.join(root, "deployment.json"), { root, dataRoot: path.join(base, "other") })
     expect((await scan(false)).managed).toBe(false)
@@ -170,4 +137,79 @@ test.skipIf(process.platform !== "win32")("desktop scan recognizes mixed Windows
     if (original === undefined) delete process.env.LOCALAPPDATA
     else process.env.LOCALAPPDATA = original
   }
+})
+
+test("reading the location never waits for history estimates or returns capacity", async () => {
+  const dir = await fixture()
+  const store = new EventStore(dir)
+  await store.initialize()
+  await mkdir(path.join(dir, "transcripts"), {recursive:true})
+  const handler = storageHandler(store, true, () => false)
+  const call = (action: string) => handler(new Request("http://127.0.0.1/api/storage", {
+    method:"POST", body: JSON.stringify({ action, days:30 })
+  }))
+  let enter!: () => void, release!: () => void
+  const started = new Promise<void>(resolve => { enter = resolve })
+  const blocked = new Promise<void>(resolve => { release = resolve })
+  store.saveHistorySpace = async () => {
+    enter()
+    await blocked
+    return { bytes:0, ids:[], skipped:0 }
+  }
+  const pending = call("estimate")
+  await started
+  try {
+    for (const result of await Promise.all([call("location"),call("location"),call("scan")])) {
+      expect(await result.json()).toEqual({ profile:dir, managed:false, automatic:false, canMove:false })
+    }
+    expect((await call("estimate")).status).toBe(409)
+  } finally { release(); await pending }
+})
+
+test("idle maintenance gates incompatible rollback, active work, pending updates and recent chats", async () => {
+  const { historyMaintenance, historyReady } = await import("./history-maintenance")
+  const base = await fixture()
+  const root = path.join(base,"ManagedUpdates")
+  const profile = path.join(base,"profile")
+  const oldRuntime = path.join(root,"releases","previous")
+  const runtime = path.join(root,"releases","current")
+  const dir = path.join(profile,"data")
+  const store = new EventStore(dir)
+  await store.initialize()
+  const project = await store.openProject(base)
+  const chats: {id:string}[] = []
+  for (const days of [35, 32, 29]) {
+    const chat = await store.createChat(project.id)
+    const createdAt = Date.now()-days*86400000
+    await store.appendMessage(chat.id,{kind:"assistant_text",_id:"message",text:"work".repeat(1000),createdAt})
+    chat.updatedAt = createdAt
+    chats.push(chat)
+  }
+  const save = (name:string,value:object) => atomicJson(path.join(root,name+".json"),value)
+  await save("deployment",{root,dataRoot:profile})
+  await save("desktop",{phase:"installed",runtime})
+  await save("control",{runtime,paused:false})
+  await save("runner",{runtime,instance:"demo",stopped:false})
+  await save("state",{oldRuntime,newRuntime:runtime,phase:"succeeded"})
+  await atomicJson(path.join(oldRuntime,"package.json"),{version:"0.8.9"})
+  expect(await historyReady(root,dir,"demo")).toBe(false)
+  await atomicJson(path.join(oldRuntime,"package.json"),{version:"0.8.10"})
+  expect(await historyReady(root,dir,"other")).toBe(false)
+  await save("request",{})
+  expect(await historyReady(root,dir,"demo")).toBe(false)
+  await rm(path.join(root,"request.json"))
+  let busy = true
+  const tick = historyMaintenance(store,"demo",()=>busy,()=>root)
+  const packed = async (i:number) => (await Bun.file(path.join(dir,"transcripts",chats[i]!.id+".jsonl")).text()).includes("stillonDeflateV1")
+  await tick()
+  expect(await packed(0)).toBe(false)
+  busy = false
+  await tick()
+  expect(await packed(0)).toBe(true)
+  expect(await packed(1)).toBe(false)
+  await tick()
+  await tick()
+  expect(await packed(1)).toBe(true)
+  expect(await packed(2)).toBe(false)
+  expect((await store.getRecentChatHistory(chats[0]!.id,1)).messages[0]).toMatchObject({text:"work".repeat(1000)})
 })

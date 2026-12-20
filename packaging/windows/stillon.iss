@@ -80,13 +80,8 @@ Filename: "{app}\StillOn.exe"; Flags: nowait skipifsilent runasoriginaluser
 
 [Code]
 var
-  Drives: TNewComboBox;
-  StorageHint: TNewStaticText;
-  Letters, SelectedRoot, DefaultFolder, DefaultLetter: String;
+  SelectedRoot, DefaultFolder, DefaultLetter: String;
   Existing, Locked, HelperReady: Boolean;
-
-function DriveType(Path: String): Integer;
-  external 'GetDriveTypeW@kernel32.dll stdcall';
 
 function PrepareDrive(Letter: String): Boolean;
 var
@@ -107,32 +102,9 @@ begin
   Result := True;
 end;
 
-procedure RefreshStorage(Sender: TObject);
-var
-  Letter: String;
-  Free, Total: Int64;
-begin
-  Letter := Copy(Letters, Drives.ItemIndex + 1, 1);
-  WizardForm.NextButton.Enabled := GetSpaceOnDisk64(Letter + ':\', Free, Total);
-  if not WizardForm.NextButton.Enabled then begin
-    StorageHint.Caption := 'Drive unavailable. Choose another drive.';
-    Exit;
-  end;
-  StorageHint.Caption := IntToStr({#SetupMB}) + ' MB for setup   /   ' +
-    IntToStr(Free div 1048576) + ' MB available' + #13#10 +
-    'Conversation history and updates will use more space over time.';
-  if Free div 1048576 < {#SetupMB} then begin
-    WizardForm.NextButton.Enabled := False;
-    StorageHint.Caption := 'Not enough space. Setup needs ' + IntToStr({#SetupMB}) +
-      ' MB. This drive has ' + IntToStr(Free div 1048576) + ' MB available.';
-  end;
-end;
-
 procedure InitializeWizard();
 var
-  I: Integer;
-  Letter, Home, Requested: String;
-  LabelDrive: TNewStaticText;
+  Home, Requested: String;
 begin
   Home := GetEnv('USERPROFILE');
   DefaultFolder := WizardForm.DirEdit.Text;
@@ -160,61 +132,18 @@ begin
     if not PrepareDrive(Requested) then RaiseException('Cannot prepare the selected StillOn drive.');
     Exit;
   end;
-  if WizardSilent then Exit;
-  Letters := DefaultLetter;
-  Drives := TNewComboBox.Create(WizardForm);
-  Drives.Parent := WizardForm.WelcomePage;
-  Drives.Style := csDropDownList;
-  Drives.Items.Add(DefaultLetter + ':   (default)');
-  for I := 1 to 26 do begin
-    Letter := Copy('ABCDEFGHIJKLMNOPQRSTUVWXYZ', I, 1);
-    if (Letter <> DefaultLetter) and (DriveType(Letter + ':\') = 3) then begin
-      Letters := Letters + Letter;
-      Drives.Items.Add(Letter + ':');
-    end;
-  end;
-  LabelDrive := TNewStaticText.Create(WizardForm);
-  LabelDrive.Parent := WizardForm.WelcomePage;
-  LabelDrive.Caption := 'StillOn app, conversations and updates';
-  LabelDrive.Left := WizardForm.WelcomeLabel2.Left;
-  LabelDrive.Top := WizardForm.WelcomeLabel2.Top + ScaleY(70);
-  WizardForm.WelcomeLabel2.Height := ScaleY(66);
-  Drives.Left := LabelDrive.Left;
-  Drives.Top := LabelDrive.Top + LabelDrive.Height + ScaleY(6);
-  Drives.Width := WizardForm.WelcomeLabel2.Width;
-  Drives.ItemIndex := 0;
-  StorageHint := TNewStaticText.Create(WizardForm);
-  StorageHint.Parent := WizardForm.WelcomePage;
-  StorageHint.AutoSize := False;
-  StorageHint.WordWrap := True;
-  StorageHint.Left := LabelDrive.Left;
-  StorageHint.Top := Drives.Top + Drives.Height + ScaleY(9);
-  StorageHint.Width := Drives.Width;
-  StorageHint.Height := WizardForm.WelcomePage.ClientHeight - StorageHint.Top - ScaleY(4);
-  Drives.OnChange := @RefreshStorage;
-  RefreshStorage(nil);
-end;
-
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if (CurPageID = wpWelcome) and (Drives <> nil) then RefreshStorage(nil);
+  WizardForm.WelcomeLabel2.Caption := 'StillOn will use your Windows user folder.' + #13#10#13#10 +
+    'Allow about {#SetupMB} MB for setup, plus room for conversations and updates.';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
-  Letter: String;
+  Free, Total: Int64;
 begin
   Result := True;
-  if (CurPageID <> wpWelcome) or (Drives = nil) then Exit;
-  RefreshStorage(nil);
-  Result := WizardForm.NextButton.Enabled;
-  if not Result then Exit;
-  Letter := Copy(Letters, Drives.ItemIndex + 1, 1);
-  if Letter = DefaultLetter then WizardForm.DirEdit.Text := DefaultFolder
-  else if Copy(SelectedRoot, 1, 1) <> Letter then begin
-    Result := PrepareDrive(Letter);
-    if not Result then MsgBox('Cannot create a private folder here. Choose a writable local NTFS drive.', mbError, MB_OK);
-  end;
+  if (CurPageID <> wpWelcome) or Locked or (SelectedRoot <> '') then Exit;
+  Result := GetSpaceOnDisk64(DefaultLetter + ':\', Free, Total) and (Free div 1048576 >= {#SetupMB});
+  if not Result then MsgBox('Check available space on the installation drive and try again.', mbError, MB_OK);
 end;
 
 // Only reuse this exact per-user build. The launcher verifies the full runtime,

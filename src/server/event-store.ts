@@ -851,13 +851,23 @@ export class EventStore {
     return this.writeChain
   }
 
+  *inactiveHistoryIds(days: number) {
+    const cutoff = Date.now() - days * 86400000
+    for (const chat of this.state.chatsById.values()) {
+      if (chat.updatedAt <= cutoff) yield chat.id
+    }
+  }
+
   async saveHistorySpace(days: number, preview: boolean, busy: () => boolean, allowed?: Set<string>) {
     const cutoff = Date.now() - days * 86400000
     const ids: string[] = []
     let bytes = 0, skipped = 0
-    for (const chat of [...this.state.chatsById.values()]) {
+    const candidates = allowed ?? this.inactiveHistoryIds(days)
+    for (const key of candidates) {
+      const chat = this.state.chatsById.get(key)
+      if (!chat) continue
       const { id, updatedAt } = chat
-      if (!(updatedAt <= cutoff) || !/^[a-zA-Z0-9_-]+$/.test(id) || (allowed && !allowed.has(id))) continue
+      if (!(updatedAt <= cutoff) || !/^[a-zA-Z0-9_-]+$/.test(id)) continue
       if (busy()) break
       try {
         const saved = await optimizeHistory(this.transcriptPath(id), replace => {
@@ -869,7 +879,7 @@ export class EventStore {
           })
           this.writeChain = run.then(() => {}, () => {})
           return run
-        }, preview)
+        }, preview, busy)
         if (saved) { ids.push(id); bytes += saved }
       } catch { skipped++ }
     }
