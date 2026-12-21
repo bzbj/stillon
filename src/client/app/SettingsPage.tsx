@@ -1496,6 +1496,7 @@ function SettingsRow({
   children,
   bordered = true,
   alignStart = false,
+  wrapControls = false,
   stacked = false,
 }: {
   title: string
@@ -1503,6 +1504,7 @@ function SettingsRow({
   children: ReactNode
   bordered?: boolean
   alignStart?: boolean
+  wrapControls?: boolean
   stacked?: boolean
 }) {
   return (
@@ -1510,15 +1512,16 @@ function SettingsRow({
       <div
         className={cn(
           "flex min-w-0 flex-col gap-4 py-5",
+          wrapControls && "md:flex-wrap",
           !stacked && "md:flex-row md:justify-between md:gap-8",
           !stacked && (alignStart ? "md:items-start" : "md:items-center")
         )}
       >
-        <div className="min-w-0 max-w-xl">
+        <div className={cn("min-w-0 max-w-xl", wrapControls && "md:flex-[1_1_12rem]")}>
           <div className="text-sm font-medium text-foreground">{title}</div>
           <div className="mt-1 text-[13px] text-muted-foreground">{description}</div>
         </div>
-        <div className={stacked ? "min-w-0 w-full" : "flex items-center justify-start md:shrink-0 md:justify-end"}>{children}</div>
+        <div className={stacked ? "min-w-0 w-full" : cn("flex items-center justify-start md:shrink-0 md:justify-end", wrapControls && "min-w-0 max-w-full")}>{children}</div>
       </div>
     </div>
   )
@@ -2670,32 +2673,31 @@ function OwnerSettingsPage() {
                       title="Codex Defaults"
                       description="Saved defaults when using Codex."
                       alignStart
+                      wrapControls
                     >
-                      <div className="max-w-[420px]">
-                        <ChatPreferenceControls
-                          availableProviders={state.availableProviders}
-                          selectedProvider="codex"
-                          showProviderPicker={false}
-                          providerLocked
-                          modelRefresh={{ run: refreshModels, added: catalog?.newModelIds,
-                            pending: modelSync === "pending", failed: modelSync === "failed" }}
-                          model={providerDefaults.codex.model}
-                          modelOptions={providerDefaults.codex.modelOptions}
-                          onModelChange={(_, model) => {
-                            handleProviderDefaultModelChange("codex", model)
-                          }}
-                          onModelOptionChange={(change) => {
-                            if (change.type === "codexReasoningEffort") {
-                              handleProviderDefaultModelOptionsChange("codex", { reasoningEffort: change.effort })
-                            } else if (change.type === "fastMode") {
-                              handleProviderDefaultModelOptionsChange("codex", { fastMode: change.fastMode })
-                            }
-                          }}
-                          permissionMode={providerDefaults.codex.permissionMode}
-                          onPermissionModeChange={handleProviderDefaultPermissionModeChange}
-                          className="justify-start flex-wrap"
-                        />
-                      </div>
+                      <ChatPreferenceControls
+                        availableProviders={state.availableProviders}
+                        selectedProvider="codex"
+                        showProviderPicker={false}
+                        providerLocked
+                        modelRefresh={{ run: refreshModels, added: catalog?.newModelIds,
+                          pending: modelSync === "pending", failed: modelSync === "failed" }}
+                        model={providerDefaults.codex.model}
+                        modelOptions={providerDefaults.codex.modelOptions}
+                        onModelChange={(_, model) => {
+                          handleProviderDefaultModelChange("codex", model)
+                        }}
+                        onModelOptionChange={(change) => {
+                          if (change.type === "codexReasoningEffort") {
+                            handleProviderDefaultModelOptionsChange("codex", { reasoningEffort: change.effort })
+                          } else if (change.type === "fastMode") {
+                            handleProviderDefaultModelOptionsChange("codex", { fastMode: change.fastMode })
+                          }
+                        }}
+                        permissionMode={providerDefaults.codex.permissionMode}
+                        onPermissionModeChange={handleProviderDefaultPermissionModeChange}
+                        className="justify-start flex-wrap"
+                      />
                     </SettingsRow>
 
                     <details className="py-2">
