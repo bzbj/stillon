@@ -42,6 +42,7 @@ const snapshot = z.object({
   chat: z.string(),
   state: z.enum(["running", "completed", "failed", "cancelled"]),
   text: z.string(),
+  takenOver: z.boolean().optional(),
   uncertain: z.boolean().optional(),
   questions: z.array(
     z.object({
@@ -171,6 +172,30 @@ export class TaskFollowups {
       .run(chat)
     if (outgoing.changes || local.changes) this.schedule()
   }
+  userInstruction(chat:string, activeRun:string|null) {
+    if (this.stopped) return
+    const runs = new Set<string>()
+    if (activeRun && !this.db.query(
+      "SELECT 1 FROM event WHERE chat=? AND runId=? AND type LIKE 'run.%'"
+    ).get(chat,activeRun)) runs.add(activeRun)
+    // Async questions may remain actionable even with no active writer.
+    const questions = this.db.query<{key:string;run:string},[string]>(`
+      SELECT q.key,e.runId AS run FROM follow_question q JOIN event e
+        ON e.chat=q.chat AND e.message=q.message
+      WHERE q.chat=? AND e.type='input.required' AND e.runId IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM task_takeover t WHERE t.chat=q.chat AND t.run=e.runId)
+      AND NOT EXISTS (SELECT 1 FROM event f WHERE f.chat=q.chat AND f.runId=e.runId AND f.type IN ('run.cancelled','run.failed'))`).all(chat)
+    const queued = questions.length ? this.store.getQueuedMessages(chat) : []
+    for (const q of questions) {
+      const response = this.store.getAsyncQuestionResponse(chat,q.key)
+      if (!response || response.status==="failed" ||
+        (response.status==="queued" && queued.some(m => m.asyncQuestionSubmissionId===response.submissionId)))
+        runs.add(q.run)
+    }
+    for (const run of runs) this.events.takeOver(chat,run)
+    if (runs.size) this.changed(chat)
+  }
+
   question(chat: string, key: string, message: string) {
     if (this.stopped) return
     this.db.query("INSERT OR IGNORE INTO follow_question VALUES(?,?,?)").run(chat, key, message)
@@ -194,6 +219,7 @@ export class TaskFollowups {
       run,
       this.store.getQueuedMessages(chat).map((m) => m.id),
     )
+    if (progress.takenOver) return {chat,state:"cancelled",takenOver:true,text:"",questions:[]}
     const state = progress.last?.type.startsWith("run.") ? progress.last.type.slice(4) : "running"
     const result: TaskSnapshot = { chat, state: state as TaskSnapshot["state"], text: "", questions: [] }
     const ids = new Set<string>()
@@ -274,10 +300,12 @@ export class TaskFollowups {
             .query("DELETE FROM follow_send WHERE task=? AND device=? AND revision=? AND dirty=0 AND pending IS NULL")
             .run(c.task, device, c.revision)
       }
-      for (const w of data.watch)
+      for (const w of data.watch) {
+        this.db.query("INSERT OR IGNORE INTO incoming_remote(chat,run) VALUES(?,?)").run(w.chat,w.run)
         this.db
           .query("INSERT OR IGNORE INTO follow_send(task,device,workspace,chat,run,expires) VALUES(?,?,?,?,?,?)")
           .run(w.task, device, w.workspace, w.chat, w.run, Date.now() + week)
+      }
       for (const change of data.notices) {
         const row = this.db.query<Intent, [string]>(select + "WHERE d.task=d.destination||':'||?").get(change.task)
         if (row && row.revision < change.revision && ["waiting", "offline", "ready"].includes(row.delivery)) {
@@ -349,7 +377,9 @@ export class TaskFollowups {
           .run(row.parent, row.request)
       throw Error("Unavailable")
     }
-    return snapshot.parse(await r.json())
+    const value = snapshot.parse(await r.json())
+    if (value.takenOver) return {chat:value.chat,state:"cancelled" as const,takenOver:true,text:"",questions:[]}
+    return value
   }
   private async refresh(row: Intent) {
     if (!this.live(row)) return this.update(row, "check")
@@ -376,6 +406,8 @@ export class TaskFollowups {
       !["waiting", "offline", "ready"].includes(fresh.delivery)
     )
       return
+    if (s.takenOver)
+      this.db.query("INSERT OR IGNORE INTO detached_task(parent,task) VALUES(?,?)").run(row.parent,row.task)
     const delivery = s.uncertain
       ? "check"
       : s.questions.length || s.state === "running"
@@ -577,7 +609,7 @@ export class TaskFollowups {
         if(!r.ok)throw Error("Unable to confirm stop")
       }else{
         const t=this.events.taskResult("chat:"+parent,row.task!,()=>[])
-        if(!t)throw Error("Task unavailable")
+        if(!t || t.takenOver)throw Error("Task unavailable")
         const runId=this.events.chain(t.chat,t.run).at(-1) ?? t.run
         if(this.agent.getActiveRunId(t.chat)!==runId)throw Error("Task no longer running")
         await this.agent.cancel(t.chat,{runId})
@@ -619,6 +651,7 @@ export class TaskFollowups {
       )
       if (!response.ok) throw Error("Answer unavailable")
     } else {
+      if (this.events.taskResult("chat:"+parent,row.task!,()=>[])?.takenOver) throw Error("Task ended")
       this.agent.restrictScheduleAccess(s.chat)
       await this.agent.answerConversationQuestion(
         { type: "chat.answerConversationQuestion", chatId: s.chat, messageId, values },

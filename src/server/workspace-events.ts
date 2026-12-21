@@ -44,12 +44,34 @@ export class WorkspaceEvents {
         mode TEXT NOT NULL, prior TEXT, task TEXT, url TEXT, label TEXT NOT NULL,
         PRIMARY KEY(parent,request));
       CREATE INDEX IF NOT EXISTS delegation_destination ON delegation_turn(parent,destination);
+      CREATE INDEX IF NOT EXISTS local_task_chat_run ON local_task(chat,run);
+      CREATE TABLE IF NOT EXISTS task_takeover(chat TEXT,run TEXT,PRIMARY KEY(chat,run));
+      CREATE TABLE IF NOT EXISTS detached_task(parent TEXT,task TEXT,PRIMARY KEY(parent,task));
+      CREATE TABLE IF NOT EXISTS incoming_remote(chat TEXT,run TEXT,PRIMARY KEY(chat,run));
       CREATE TABLE IF NOT EXISTS task_continuation(
         chat TEXT NOT NULL, run TEXT NOT NULL, pending TEXT NOT NULL, nextRun TEXT,
         PRIMARY KEY(chat,run))`)
   }
 
-  // A queued turn may continue a task. Later independent turns in the same chat never do.
+  // Store only the boundary. Never include the new user's message in a task receipt.
+  takeOver(chat: string, run: string) {
+    this.db.query("INSERT OR IGNORE INTO task_takeover(chat,run) VALUES(?,?)").run(chat,run)
+  }
+
+  takenOver(chat: string, run: string) {
+    return !!this.db.query("SELECT 1 FROM task_takeover WHERE chat=? AND run=?").get(chat,run)
+  }
+
+  origins(chat: string) {
+    return this.db.query<{message:string; parent:string|null},[string]>(`
+      SELECT e.message, substr(t.caller,6) AS parent FROM event e
+      LEFT JOIN local_task t ON t.chat=e.chat AND t.run=e.runId AND t.caller LIKE 'chat:%'
+      LEFT JOIN incoming_remote r ON r.chat=e.chat AND r.run=e.runId
+      WHERE e.chat=? AND e.type='message.received' AND (t.id IS NOT NULL OR r.run IS NOT NULL)
+      ORDER BY e.seq DESC LIMIT 100`).all(chat)
+  }
+
+  // Only a structured answer can extend the original task.
   followQueue(chat: string, run: string, pending: string[]) {
     if (!pending.length) return
     this.db.query("INSERT OR IGNORE INTO task_continuation(chat,run,pending) VALUES(?,?,?)")
@@ -73,7 +95,11 @@ export class WorkspaceEvents {
     const latest = this.db.query<{task:string},[string,string]>(
       "SELECT task FROM delegation_turn WHERE parent=? AND destination=? AND task IS NOT NULL ORDER BY rowid DESC LIMIT 1"
     ).get(parent,destination)
-    const prior = mode === "new" || mode.startsWith("chat:") ? null : mode === "auto" ? latest?.task ?? null : mode
+    let prior = mode === "new" || mode.startsWith("chat:") ? null : mode === "auto" ? latest?.task ?? null : mode
+    if (prior && this.db.query("SELECT 1 FROM detached_task WHERE parent=? AND task=?").get(parent,prior)) {
+      if (mode !== "auto") throw Error("The user took over this conversation")
+      prior = null
+    }
     this.db.query("INSERT INTO delegation_turn(parent,destination,request,mode,prior,label) VALUES(?,?,?,?,?,?)")
       .run(parent,destination,request,mode,prior,prior
         ? this.db.query<{label:string},[string,string]>("SELECT label FROM delegation_turn WHERE parent=? AND task=?").get(parent,prior)?.label ?? label
@@ -157,6 +183,8 @@ export class WorkspaceEvents {
     const continuation = this.db.query<{nextRun:string|null;pending:string},[string,string]>(
       "SELECT nextRun,pending FROM task_continuation WHERE chat=? AND run=?")
     for (;;) {
+      if (this.takenOver(chat,run))
+        return {last:{type:"run.cancelled",message:""},answer:null,takenOver:true as const}
       const link = continuation.get(chat, run)
       if (!link) break
       if (!link.nextRun) {

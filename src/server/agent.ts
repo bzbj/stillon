@@ -187,6 +187,7 @@ interface AgentCoordinatorArgs {
   getScheduleBridge?: (chatId: string) => ScheduleBridgeConfig | undefined
   onAnswerChange?: (chat:string)=>void
   onQueuedAnswer?: (chat:string, question:string, queued:string) => void
+  onUserInstruction?: (chat:string, activeRun:string|null) => void
   onQueuedTurn?: (chat: string, queuedId: string, run: string) => void
   onScheduleRunState?: (id: string, state: ScheduleRunState) => void
   store: EventStore
@@ -978,6 +979,7 @@ export class AgentCoordinator {
   private readonly getScheduleBridge?: AgentCoordinatorArgs["getScheduleBridge"]
   private readonly onAnswerChange?: AgentCoordinatorArgs["onAnswerChange"]
   private readonly onQueuedAnswer?: AgentCoordinatorArgs["onQueuedAnswer"]
+  private readonly onUserInstruction?: AgentCoordinatorArgs["onUserInstruction"]
   private readonly onQueuedTurn?: AgentCoordinatorArgs["onQueuedTurn"]
   private readonly onScheduleRunState?: AgentCoordinatorArgs["onScheduleRunState"]
   private readonly workspaceAccess = new Map<string, Delegation | { fileSource: string }>()
@@ -1009,6 +1011,7 @@ export class AgentCoordinator {
     this.getScheduleBridge = args.getScheduleBridge
     this.onAnswerChange = args.onAnswerChange
     this.onQueuedAnswer = args.onQueuedAnswer
+    this.onUserInstruction = args.onUserInstruction
     this.onQueuedTurn = args.onQueuedTurn
     this.onScheduleRunState = args.onScheduleRunState
     this.store = args.store
@@ -1343,6 +1346,7 @@ export class AgentCoordinator {
   }
 
   private async enqueueMessage(chatId: string, content: string, attachments: ChatAttachment[], options?: SendMessageOptions) {
+    const activeRun = this.getActiveRunId(chatId)
     const queued = await this.store.enqueueMessage(chatId, {
       id: options?.queuedMessageId,
       content,
@@ -1355,6 +1359,7 @@ export class AgentCoordinator {
       asyncQuestionKey: options?.asyncQuestionKey,
       scheduleAccess: options?.scheduleAccess,
     })
+    if (!options?.asyncQuestionSubmissionId) this.onUserInstruction?.(chatId,activeRun)
     this.emitStateChange(chatId)
     return queued
   }
@@ -2102,6 +2107,9 @@ export class AgentCoordinator {
       model: settings.model,
     })
 
+    // A non-blocking question can still be open after its model run finished.
+    if (access?.schedules && !access.delegation && !access.fileSource && rawCommand.chatId)
+      this.onUserInstruction?.(chatId,null)
     return { chatId, runId: this.runIds.get(chatId) ?? null }
   }
 

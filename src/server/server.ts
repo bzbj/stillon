@@ -313,6 +313,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     getScheduleBridge: chatId => scheduleBridge?.forChat(chatId),
     onAnswerChange: chat => followups.changed(chat),
     onQueuedAnswer: (chat,key,id)=>followups.queuedAnswer(chat,key,id),
+    onUserInstruction: (chat,run) => followups.userInstruction(chat,run),
     onQueuedTurn: (chat,id,run) => workspaceEvents.startQueuedTurn(chat,id,run),
     onScheduleRunState: (id, state) => schedules?.setState(id, state),
     store,
@@ -343,7 +344,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     const run = recordedRun ?? agent.getActiveRunId(chat)
     if (run && ((entry.kind === "result" && entry.subtype === "success") ||
         (entry.kind === "interrupted" && entry.hidden))) {
-      workspaceEvents.followQueue(chat, run, store.getQueuedMessages(chat).map(message => message.id))
+      workspaceEvents.followQueue(chat, run, store.getQueuedMessages(chat).filter(message => message.asyncQuestionSubmissionId).map(message => message.id))
     }
     workspaceEvents.record(workspace, chat, entry, run)
     if(entry.kind==="assistant_text" && entry.asyncQuestion)followups.question(chat,asyncQuestionKey(entry.asyncQuestion),entry._id)
@@ -658,7 +659,19 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             if(!(ingress.kind==="local" || (ingress.kind==="remote" && !ingress.workspaceId)))return new Response(null,{status:403})
             const source=store.getChat(chat)
             if(!source || source.archivedAt)return new Response(null,{status:404})
-            if(req.method==="GET")return Response.json({proposal:delegation.selection.proposal(chat),cards:followups.cards(chat),links:workspaceEvents.delegationLinks(chat).filter(l=>!followups.tracked(chat,l.task)).map(({url,label,task})=>({url,label,task}))},{headers:{"Cache-Control":"no-store"}})
+            if(req.method==="GET") {
+              // Only the owner endpoint may resolve a local parent. Remote notices
+              // intentionally contain no project name or source conversation URL.
+              const origins=workspaceEvents.origins(chat).map(({message,parent})=>{
+                const source=parent ? store.getChat(parent) : null
+                const project=source && !source.archivedAt ? store.getProject(source.projectId) : null
+                return {message, label:project ? catalogEntry(project).title : (parent ? "Another workspace" : "Remote workspace"),
+                  url:project && parent ? "/chat/"+encodeURIComponent(parent) : undefined}
+              })
+              return Response.json({origins,proposal:delegation.selection.proposal(chat),cards:followups.cards(chat),
+                links:workspaceEvents.delegationLinks(chat).filter(l=>!followups.tracked(chat,l.task)).map(({url,label,task})=>({url,label,task}))},
+                {headers:{"Cache-Control":"no-store"}})
+            }
             if(req.method!=="POST" || !req.headers.has("origin") || !req.headers.get("content-type")?.startsWith("application/json") ||
                Number(req.headers.get("content-length")??Infinity)>65536 || managedUpdate.paused)return new Response(null,{status:403})
             try{

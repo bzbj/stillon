@@ -170,7 +170,7 @@ export async function agentOperation(
     if (task.id === id && (selected || continueTaskId)) {
       const prior = continueTaskId && events.taskResult(caller, continueTaskId, chat => store.getQueuedMessages(chat).map(m => m.id))
       const chat = selected ? store.getChat(selected) : prior && prior.workspace === workspaceId ? store.getChat(prior.chat) : null
-      if (!chat || chat.archivedAt || chat.projectId !== workspaceId) {
+      if (!chat || chat.archivedAt || chat.projectId !== workspaceId || (prior && prior.takenOver)) {
         events.releaseUnstartedTask(id)
         return reply({ error: "CONVERSATION_UNAVAILABLE" }, 409)
       }
@@ -213,7 +213,7 @@ export async function agentOperation(
     if (!last?.type.startsWith("run."))
       return reply({ ...detail, state: last?.type === "input.required" ? "input_required" : "running" })
     const state = last.type.slice(4)
-    if (state === "cancelled") return reply({ ...detail, state, text: "" })
+    if (state === "cancelled") return reply({ ...detail, state, text: "", takenOver:task.takenOver })
     let page = await store.getRecentMessagesPage(task.chat, 20, 256 * 1024)
     let answer: string | undefined, summary: string | undefined
     while (true) {

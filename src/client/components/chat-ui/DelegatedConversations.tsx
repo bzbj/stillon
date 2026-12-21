@@ -65,6 +65,8 @@ const states: Record<string, string> = {
   check: "Check original task",
 }
 function statusOf(card: TaskCard) {
+  if (card.takenOver) return "User took over the conversation. Delegation ended."
+  if (card.state === "cancelled") return "Delegation cancelled"
   return (
     (card.delivery === "check" && card.state === "completed" ? "Automatic review unavailable" : states[card.delivery]) ??
     (card.questions.length ? "Needs your answer" : card.state === "completed" ? "Run finished" : card.state)
@@ -72,7 +74,8 @@ function statusOf(card: TaskCard) {
 }
 
 type Link = { task: string; label: string; url: string }
-type Inbox = { cards: TaskCard[]; proposal: WorkspaceProposal | null; links: Link[] }
+type Origin = {message:string; label:string; url?:string}
+type Inbox = { origins?:Origin[]; cards: TaskCard[]; proposal: WorkspaceProposal | null; links: Link[] }
 type Delivery = { card?: TaskCard; proposal?: WorkspaceProposal; link?: Link }
 
 export const updateWorkspaceReplies = () => window.dispatchEvent(new Event("workspace-replies"))
@@ -126,7 +129,9 @@ export function useWorkspaceReplies(
   }, [chat, running])
   return useMemo(() => {
     const deliveries = new Map<string, Delivery>()
-    if (!chat || current?.chat !== chat) return { items: messages, deliveries }
+    const origins = new Map<string,Origin>()
+    if (!chat || current?.chat !== chat) return { items: messages, deliveries, origins }
+    for (const origin of current.value.origins ?? []) origins.set(origin.message,origin)
     const { cards, links, proposal } = current.value
     const items = messages.slice()
     const add = (id: string, time: number | undefined, d: Delivery) => {
@@ -154,8 +159,20 @@ export function useWorkspaceReplies(
       if (!cards.some((c) => c.taskId === l.task)) add("legacy:" + l.task, 0, { link: l })
     if (proposal) add("proposal:" + proposal.id, Date.now(), { proposal })
     items.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
-    return { items, deliveries }
+    return { items, deliveries, origins }
   }, [chat, current, messages])
+}
+
+export function DelegationOrigin({origin}: {origin?:Origin}) {
+  if (!origin) return null
+  return (
+    <div className="mb-1.5 flex justify-end gap-1 text-xs text-muted-foreground">
+      <span>Delegated by</span>
+      {origin.url && /^\/chat\/[\w-]+$/.test(origin.url)
+        ? <a className="truncate underline underline-offset-2" href={origin.url}>{origin.label}</a>
+        : <span className="truncate">{origin.label}</span>}
+    </div>
+  )
 }
 
 function Source({ url, label }: { url?: string; label: string }) {
