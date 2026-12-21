@@ -3,14 +3,14 @@ import { encodeWindowsPowerShell } from "../service/windows"
 
 // Inspect the registered task from the actual setup worker. An administrator
 // group SID in a filtered token does not grant the worker write access.
-const inspectTask = String.raw`
+const inspectTask = (task: "StillOn" | "StillOn Updater") => String.raw`
 $ErrorActionPreference = 'Stop'
 $stage = 'connect'
 try {
   $scheduler = New-Object -ComObject Schedule.Service
   $null = $scheduler.Connect()
   $stage = 'descriptor'
-  $task = $scheduler.GetFolder('\').GetTask('StillOn')
+  $task = $scheduler.GetFolder('\').GetTask('${task}')
   $sddl = $task.GetSecurityDescriptor(7)
   $stage = 'rules'
   $security = New-Object System.Security.AccessControl.FileSecurity
@@ -42,11 +42,11 @@ try {
 
 export class TaskAccessError extends Error {}
 
-export async function checkTaskAccess(run: ServiceCommandRunner) {
-  const result = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodeWindowsPowerShell(inspectTask)]).catch(() => null)
+export async function checkTaskAccess(run: ServiceCommandRunner, task: "StillOn" | "StillOn Updater" = "StillOn") {
+  const result = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodeWindowsPowerShell(inspectTask(task))]).catch(() => null)
   if (result?.code === 0 && !result.signal && result.stdout.trim() === "allowed") return
   const detail = result?.stdout.trim() ?? ""
   const diagnostic = /^check:[a-z]+:[A-Za-z]+:-?[0-9]+$/.test(detail) ? detail : "exit=" + (result?.code ?? "unavailable")
   const reason = detail === "denied" ? "Windows denied write access to" : "Could not verify write access to"
-  throw new TaskAccessError(reason + " the StillOn scheduled task (" + diagnostic + "). Setup stopped before switching services. Check the task permissions for the signed-in account in Task Scheduler and retry setup.")
+  throw new TaskAccessError(reason + " the " + task + " scheduled task (" + diagnostic + "). Setup stopped before switching services. Check the task permissions for the signed-in account in Task Scheduler and retry setup.")
 }
