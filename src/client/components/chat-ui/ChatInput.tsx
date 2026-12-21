@@ -18,6 +18,7 @@ import {
   type CodexTransport,
   DEFAULT_CLAUDE_PERMISSION_MODE,
   DEFAULT_CODEX_PERMISSION_MODE,
+  type AgentPermissionMode,
   type ModelOptions,
   type ProviderCatalogEntry,
   normalizeClaudeContextWindow,
@@ -336,7 +337,7 @@ export function getComposerUploadActivityNotice(args: {
 }
 
 interface Props {
-  onDispatch?: (target:WorkspaceTarget,text:string,requestId:string)=>Promise<void>
+  onDispatch?: (target:WorkspaceTarget,text:string,requestId:string,options:{provider:string;model:string;permissionMode:AgentPermissionMode;modelOptions:ModelOptions})=>Promise<void>
   onSubmit: (value: string, options: SendOptions) => Promise<void>
   onLayoutChange?: () => void
   onCancel?: () => void
@@ -804,13 +805,21 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
         setDispatchError("Send text only. Remove attachments before sending.")
         return
       }
-      const key=JSON.stringify([projectId,chatId,destination,value])
+      if (selectedProvider !== "claude" && selectedProvider !== "codex") {
+        setDispatchError("Workspace delegation requires Codex or Claude.")
+        return
+      }
+      const options = {
+        provider:selectedProvider, model:providerPrefs.model, permissionMode:providerPrefs.permissionMode,
+        modelOptions:{[selectedProvider]:providerPrefs.modelOptions},
+      }
+      const key=JSON.stringify([projectId,chatId,destination,value,options])
       if(dispatchId.current?.key!==key)dispatchId.current={key,id:crypto.randomUUID()}
       const request = dispatchId.current
       setDispatching(true)
       setDispatchError("")
       try{
-        await onDispatch(destination,value.trim(),request.id)
+        await onDispatch(destination,value.trim(),request.id,options)
         if(dispatchId.current!==request)return
         setDestination(undefined)
         setValue("")
@@ -978,7 +987,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   return (
     <div>
       <div className={cn("px-3 pt-0", isStandalone && "px-5")}>
-        <div data-stillon-part="composer-column" className="max-w-[840px] mx-auto rounded-[32px]">
+        <div data-stillon-part="composer-column" className="relative max-w-[840px] mx-auto rounded-[32px]">
           {reconnecting && <p role="status" className="mb-2 text-sm text-muted-foreground">Reconnecting to your computer…</p>}
           {!providerAvailable && <p role="status" className="mb-3 text-sm text-muted-foreground">This provider is unavailable. Your chat history is preserved. <a href="/settings/integrations" className="underline">Enable its integration</a> to continue.</p>}
           {providerAvailable && !addonModelAvailable && <p role="status" className="mb-3 text-sm text-muted-foreground">This chat's model is no longer enabled. Select a model below, or enable it in <a href="/settings/providers" className="underline">model settings</a>.</p>}
@@ -1052,7 +1061,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
           ) : null}
 
           {picker && onDispatch && projectId && <WorkspacePicker projectId={projectId} close={closePicker} choose={t=>{setDestination(t);closePicker()}}/>}
-          {destination && <div className="mx-auto mb-1 max-w-[840px] px-2 text-sm"><button type="button" disabled={dispatching} className="rounded-xl bg-muted px-3 py-1" onClick={()=>{setDestination(undefined);setDispatchError("")}}>@ {destination.machine} · {destination.name} {destination.disambiguator} ×</button> <small>Text only · this send</small></div>}
+          {destination && <div className="mx-auto mb-1 max-w-[840px] px-2 text-sm"><button type="button" disabled={dispatching} className="rounded-xl bg-muted px-3 py-1" onClick={()=>{setDestination(undefined);setDispatchError("")}}>@ {destination.machine} · {destination.name} {destination.disambiguator} ×</button> <small>Allow this chat to delegate to this workspace</small></div>}
           {dispatchError && <p role="alert" className="px-4 text-sm text-destructive">{dispatchError}</p>}
           <div data-stillon-part="composer" className="flex items-end max-w-[840px] mx-auto border bg-background border-border rounded-[29px] pr-1.5">
             <label
@@ -1079,7 +1088,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 }}
               />
             </label>
-            {onDispatch && <button className="mb-2 rounded-full px-2 py-1 text-lg text-muted-foreground hover:bg-muted" type="button" aria-label="Choose workspace" disabled={disabled||dispatching} onClick={()=>setPicker(true)}>@</button>}
+            {onDispatch && <button className="mb-2 rounded-full px-2 py-1 text-lg text-muted-foreground hover:bg-muted" type="button" aria-label="Choose destination workspace" disabled={disabled||dispatching} onClick={()=>setPicker(true)}>@</button>}
             <Textarea
               ref={setTextareaRefs}
               placeholder="Build something..."

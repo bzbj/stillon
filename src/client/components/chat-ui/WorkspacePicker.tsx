@@ -112,7 +112,7 @@ export function WorkspacePicker({
   return (
     <div
       ref={panel}
-      className="absolute bottom-full left-2 z-50 mb-1 w-[min(360px,90vw)] rounded-2xl border bg-popover p-2 text-sm text-popover-foreground shadow-xl"
+      className="absolute bottom-full left-0 z-50 mb-1 w-full max-w-[360px] rounded-2xl border bg-popover p-2 text-sm text-popover-foreground shadow-xl"
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return
         if (e.key === "Escape") {

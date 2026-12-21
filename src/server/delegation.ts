@@ -1,5 +1,6 @@
 export class DelegationBusyError extends Error {}
 export interface Delegation {
+  ownerSession?: boolean
   chain: string[]
   root: string
   pending: { count: number }

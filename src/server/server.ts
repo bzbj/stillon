@@ -296,6 +296,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   let scheduleBridge: ScheduleToolBridge | undefined
   let schedules: ScheduleService | undefined
   const agent = new AgentCoordinator({
+    workspaceGrant: chat => delegation.selection.grant(chat),
     workspaceReplyContext: async chatId => {
       const text = followups.context(chatId)
       if (!text) return ""
@@ -666,6 +667,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
                 delegation.selection.answer(chat,body.proposal,body.allow)
                 return Response.json({ok:true})
               }
+              if (body?.session === true) return Response.json(await delegation.authorize(chat,body))
               return Response.json(await delegation.sendSelection(chat,body))
             }catch(error){
               const reason=error instanceof Error?error.message:""

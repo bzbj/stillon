@@ -66,7 +66,7 @@ const states: Record<string, string> = {
 }
 function statusOf(card: TaskCard) {
   return (
-    states[card.delivery] ??
+    (card.delivery === "check" && card.state === "completed" ? "Automatic review unavailable" : states[card.delivery]) ??
     (card.questions.length ? "Needs your answer" : card.state === "completed" ? "Run finished" : card.state)
   )
 }
@@ -141,7 +141,7 @@ export function useWorkspaceReplies(
     }
     for (const c of cards.slice().reverse()) {
       const key = "workspace:" + c.taskId
-      if (c.prompt)
+      if (c.prompt && c.mode !== "interpret")
         items.push({
           id: key + ":prompt",
           kind: "user_prompt",
@@ -229,17 +229,26 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
       {card && (
         <>
           <Source label={card.label} url={card.url} />
-          {card.receivedAt && card.prompt && (
-            <div className="truncate border-l-2 pl-2 text-xs text-muted-foreground">↳ {card.prompt}</div>
+          {card.state === "completed" && (
+            <div className="text-sm font-medium" role="status">Task completed</div>
           )}
-          {card.text && (
-            <TextMessage
-              remote
-              message={{ id: card.taskId, kind: "assistant_text", text: card.text, timestamp: "" }}
-            />
-          )}
-          {card.text.length >= 16000 && <p>Open the source for the full reply.</p>}
-          {(!card.text || card.state !== "completed" || card.questions.length>0 || card.canCancel) && (
+          <details className="group text-sm">
+            <summary className="cursor-pointer text-primary underline underline-offset-4">
+              View {card.label} task details
+            </summary>
+            {card.prompt && (
+              <div className="whitespace-pre-wrap break-words border-l-2 pl-2 text-xs text-muted-foreground">↳ {card.prompt}</div>
+            )}
+            {card.text && (
+              <TextMessage
+                remote
+                message={{ id: card.taskId, kind: "assistant_text", text: card.text, timestamp: "" }}
+              />
+            )}
+            {card.text.length >= 16000 && <p>Open the source for the full reply.</p>}
+          </details>
+          {(card.state !== "completed" || card.questions.length > 0 || card.canCancel ||
+            ["starting","check","manual","offline"].includes(card.delivery)) && (
             <span className="text-sm text-muted-foreground" role="status">
               {card.delivery === "waiting" && !card.questions.length ? "Working…" : statusOf(card)}
             </span>
@@ -270,7 +279,7 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
               Stop
             </Button>
           )}
-          {(card.delivery==="received" && !card.questions.length) ||
+          {(["received","started"].includes(card.delivery) && !card.questions.length) ||
           ["check", "manual", "offline"].includes(card.delivery) ? (
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act({ action: "dismiss" })}>
               Remove

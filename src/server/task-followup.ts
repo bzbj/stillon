@@ -107,9 +107,9 @@ export class TaskFollowups {
   }
 
   // Both the intent and delegation_turn exist before dispatch. Never replay a submission here.
-  plan(parent: string, request: string, mode: "notify" | "resume", origin: string) {
+  plan(parent: string, request: string, mode: "notify" | "resume" | "interpret", origin: string) {
     const source = this.store.requireChat(parent)
-    const effective = mode === "resume" && source.provider === "codex" ? "resume" : "notify"
+    const effective = mode === "interpret" ? mode : mode === "resume" && source.provider === "codex" ? "resume" : "notify"
     this.db
       .query(
         "INSERT OR IGNORE INTO follow_intent(parent,request,origin,source,mode,expires,prompt) SELECT ?,?,?,?,?,?,COALESCE(max(seq),0) FROM event WHERE chat=? AND type='message.received'",
@@ -380,13 +380,13 @@ export class TaskFollowups {
       ? "check"
       : s.questions.length || s.state === "running"
         ? "waiting"
-        : s.state === "completed" && fresh.mode === "resume" && s.text
+        : s.state === "completed" && (fresh.mode === "interpret" || (fresh.mode === "resume" && s.text))
           ? "ready"
           : "received"
     this.db
       .query("UPDATE follow_intent SET snapshot=?,delivery=?,failures=0,retry=0 WHERE parent=? AND request=?")
       .run(JSON.stringify(s), delivery, row.parent, row.request)
-    if (delivery==="received") this.db.query("UPDATE workspace_reply SET receivedAt=COALESCE(receivedAt,?) WHERE parent=? AND request=?")
+    if (delivery==="received" || delivery==="ready") this.db.query("UPDATE workspace_reply SET receivedAt=COALESCE(receivedAt,?) WHERE parent=? AND request=?")
       .run(Date.now(),row.parent,row.request)
   }
   private async resume(row: Intent) {
@@ -402,41 +402,40 @@ export class TaskFollowups {
     const run = randomUUID()
     const valid = () => {
       const fresh = this.get(row.parent, row.request)
+      if (!this.live(row) || fresh?.review !== run || fresh.dirty || !this.allowed()) return false
+      // A session-scoped return remains attached to its own request even after
+      // intervening owner turns. One-shot reviews still require the original run.
+      if (fresh.mode === "interpret") return true
       const origin = this.db
-        .query<
-          { runId: string; type: string },
-          [string]
-        >("SELECT runId,type FROM event WHERE chat=? AND (type='message.received' OR type LIKE 'run.%') ORDER BY seq DESC LIMIT 1")
-        .get(row.parent)
-      return (
-        this.live(row) &&
-        fresh?.review === run &&
-        fresh.mode === "resume" &&
-        !fresh.dirty &&
-        !this.db
-          .query(
-            "SELECT 1 FROM event e JOIN follow_intent f ON e.chat=f.parent WHERE f.parent=? AND f.request=? AND e.type='message.received' AND e.seq>f.prompt",
-          )
-          .get(row.parent, row.request) &&
-        origin?.runId === row.origin &&
-        origin.type === "run.completed" &&
-        this.allowed()
-      )
+        .query<{runId:string; type:string},[string]>(
+          "SELECT runId,type FROM event WHERE chat=? AND (type='message.received' OR type LIKE 'run.%') ORDER BY seq DESC LIMIT 1"
+        ).get(row.parent)
+      return fresh.mode === "resume" && origin?.runId === row.origin && origin.type === "run.completed" &&
+        !this.db.query(
+          "SELECT 1 FROM event e JOIN follow_intent f ON e.chat=f.parent WHERE f.parent=? AND f.request=? AND e.type='message.received' AND e.seq>f.prompt",
+        ).get(row.parent, row.request)
     }
     if (
       !this.db
         .query(
-          "UPDATE follow_intent SET delivery='starting',review=? WHERE parent=? AND request=? AND delivery='ready' AND mode='resume' AND dirty=0 AND review IS NULL",
+          "UPDATE follow_intent SET delivery='starting',review=? WHERE parent=? AND request=? AND delivery='ready' AND mode IN ('resume','interpret') AND dirty=0 AND review IS NULL",
         )
         .run(run, row.parent, row.request).changes
     )
       return
     try {
       if (!valid()) throw Error("Superseded")
+      const snapshot = JSON.parse(row.snapshot!) as TaskSnapshot
       await this.agent.reviewDelivery(
         row.parent,
         run,
-        { taskId: row.task!, label: row.label, text: (JSON.parse(row.snapshot!) as TaskSnapshot).text },
+        { taskId: row.task!, label: row.label,
+          request: this.db.query<{prompt:string},[string,string]>(
+            "SELECT prompt FROM workspace_reply WHERE parent=? AND request=?"
+          ).get(row.parent,row.request)?.prompt,
+          text: snapshot.text,
+          possiblyTruncated: snapshot.text.length >= 16000,
+        },
         valid,
       )
       this.update(row, "started")
@@ -541,7 +540,7 @@ export class TaskFollowups {
           "SELECT label,prompt,sentAt,receivedAt FROM workspace_reply WHERE parent=? AND request=?").get(parent,r.request),
         mode: r.mode,
         delivery: r.delivery,
-        canCancel: r.mode === "resume" && ["waiting", "ready", "offline"].includes(r.delivery),
+        canCancel: (r.mode === "resume" || r.mode === "interpret") && ["waiting", "ready", "offline"].includes(r.delivery),
       }))
   }
   context(parent:string) {
