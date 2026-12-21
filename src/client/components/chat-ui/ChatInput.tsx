@@ -1,3 +1,4 @@
+import { WorkspaceMention } from "./WorkspaceMention"
 import { WorkspacePicker } from "./WorkspacePicker"
 import type { WorkspaceTarget } from "../../../shared/workspace-target"
 import { useAppSettingsStore } from "../../stores/appSettingsStore"
@@ -1061,7 +1062,17 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
           ) : null}
 
           {picker && onDispatch && projectId && <WorkspacePicker projectId={projectId} close={closePicker} choose={t=>{setDestination(t);closePicker()}}/>}
-          {destination && <div className="mx-auto mb-1 max-w-[840px] px-2 text-sm"><button type="button" disabled={dispatching} className="rounded-xl bg-muted px-3 py-1" onClick={()=>{setDestination(undefined);setDispatchError("")}}>@ {destination.machine} · {destination.name} {destination.disambiguator} ×</button> <small>Allow this chat to delegate to this workspace</small></div>}
+          {destination && (
+            <WorkspaceMention
+              target={destination}
+              disabled={dispatching}
+              onRemove={() => {
+                setDestination(undefined)
+                setDispatchError("")
+                textareaRef.current?.focus()
+              }}
+            />
+          )}
           {dispatchError && <p role="alert" className="px-4 text-sm text-destructive">{dispatchError}</p>}
           <div data-stillon-part="composer" className="flex items-end max-w-[840px] mx-auto border bg-background border-border rounded-[29px] pr-1.5">
             <label
