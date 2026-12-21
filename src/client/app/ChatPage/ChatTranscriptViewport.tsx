@@ -1,4 +1,4 @@
-import { WorkspaceReply,useWorkspaceReplies } from "../../components/chat-ui/DelegatedConversations"
+import { DelegationOrigin, WorkspaceReply,useWorkspaceReplies } from "../../components/chat-ui/DelegatedConversations"
 import { LegendList, type LegendListRef } from "@legendapp/list/react"
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowDown, Ban, Download, Eye } from "lucide-react"
@@ -138,7 +138,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   platform = "darwin",
   headerOffsetPx = CHAT_NAVBAR_OFFSET_PX,
 }: ChatTranscriptViewportProps) {
-  const {items:messages,deliveries}=useWorkspaceReplies(showWorkspaceReplies?activeChatId:null,originalMessages,isProcessing)
+  const {items:messages,deliveries,origins}=useWorkspaceReplies(showWorkspaceReplies?activeChatId:null,originalMessages,isProcessing)
   const previousRowCountRef = useRef(0)
   const historyAutoLoadGateRef = useRef<HistoryAutoLoadGate>({
     previousScrollTop: null,
@@ -306,6 +306,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
 
   const renderItem = useCallback(({ item }: { item: ResolvedTranscriptRow }) => (
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px] pb-5" data-transcript-row-id={item.id}>
+      {item.kind === "single" && item.message.kind === "user_prompt" && <DelegationOrigin origin={origins.get(item.message.id)} />}
       {deliveries.has(item.id) ? <WorkspaceReply key={item.id} chat={activeChatId!} item={deliveries.get(item.id)!}/> : <StillOnTranscriptRow
         row={item}
         toolGroupExpanded={item.kind !== "single" ? (toolGroupExpanded[item.id] ?? false) : undefined}
@@ -317,9 +318,9 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
         onExitPlanModeConfirm={onExitPlanModeConfirm}
       />}
     </div>
-  ), [activeChatId,deliveries,handleToolGroupExpandedChange, asyncQuestionResponseByKey, asyncQuestionsReadOnly, onAskUserQuestionSubmit, onAnswerAsyncQuestion, onExitPlanModeConfirm, toolGroupExpanded])
+  ), [activeChatId,deliveries,origins,handleToolGroupExpandedChange, asyncQuestionResponseByKey, asyncQuestionsReadOnly, onAskUserQuestionSubmit, onAnswerAsyncQuestion, onExitPlanModeConfirm, toolGroupExpanded])
 
-  const rowState = useMemo(() => ({toolGroupExpanded, deliveries}), [toolGroupExpanded, deliveries])
+  const rowState = useMemo(() => ({toolGroupExpanded, deliveries, origins}), [toolGroupExpanded, deliveries, origins])
   const listHeader = (
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px]" style={{ paddingTop: `${headerOffsetPx}px` }}>
       {isHistoryLoading ? (

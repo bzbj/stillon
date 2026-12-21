@@ -58,7 +58,13 @@ the entry has no dedicated operation. Browser columns assume owner access.
   session grant, proposals require explicit owner confirmation.
   Completion queues one read-only interpretation in the original chat,
   with the remote result collapsed inline. Expired or uncertain deliveries
-  require inspection. Replaying a selection request ID cannot change its text
+  require inspection. In the destination, owners see a source label on each
+  delegated prompt. Local links require an available parent. Remote watches
+  provide no source name or link. Sending a new instruction there ends the
+  delegation without confirmation. The worker queue stays intact, the source
+  receives no further text or questions and no automatic review starts.
+  A later user request defaults to a fresh thread after takeover.
+  Replaying a selection request ID cannot change its text
   or restore a superseded grant.
 - **Built-in tools.** Owner turns can discover destinations. Guests, planning
   turns and delegated children cannot initiate workspace tasks. Sharing a

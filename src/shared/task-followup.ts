@@ -13,6 +13,7 @@ export type TaskSnapshot = {
   state: TaskNotice["state"]
   text: string
   questions: TaskQuestion[]
+  takenOver?: boolean
   uncertain?: boolean
 }
 export type TaskCard = TaskSnapshot & {

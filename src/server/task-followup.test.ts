@@ -83,3 +83,71 @@ test("receipt survives restart, late notices are harmless, revoked review is nev
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("a structured answer continues the task, a human takeover survives restart and a late remote watch", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "takeover-"))
+  const store = {
+    getChat: () => ({projectId:"dest"}), getProject: () => true, getQueuedMessages: () => [],
+    getAsyncQuestionResponse: () => ({status:"delivered"}),
+    async *iterateMessages() {},
+  } as unknown as EventStore
+  let events = new WorkspaceEvents(dir)
+  const open = () => new TaskFollowups(events, store, {} as AgentCoordinator, async () => { throw Error("unused") }, () => true)
+  let follow = open()
+  try {
+    events.db.exec(`
+      INSERT INTO event(workspace,chat,message,type,time,runId) VALUES
+        ('dest','b','prompt','message.received',1,'root'),
+        ('dest','b','question','input.required',2,'root'),
+        ('dest','b','done','run.completed',3,'root')`)
+    follow.question("b","key","question")
+    follow.queuedAnswer("b","key","answer")
+    events.startQueuedTurn("b","answer","response")
+    expect(events.chain("b","root")).toEqual(["root","response"])
+    expect(events.progress("dest","b","root",[]).last).toBeNull()
+    follow.userInstruction("b","response")
+    await follow.stop()
+    events.close()
+    events = new WorkspaceEvents(dir)
+    follow = open()
+    events.db.exec("INSERT INTO event(workspace,chat,message,type,time,runId) VALUES('dest','b','late','run.completed',4,'response')")
+    follow.receive("device",{changes:[],received:[]},{watch:[{task:"t",chat:"b",run:"root",workspace:"dest"}],recorded:[],notices:[]})
+    expect(events.origins("b")).toEqual([{message:"prompt",parent:null}])
+    expect(await follow.read("dest","b","root")).toEqual({chat:"b",state:"cancelled",takenOver:true,text:"",questions:[]})
+    for (let i=0;i<100 && !follow.beat("device").changes.length;i++) await Bun.sleep(10)
+    expect(follow.beat("device").changes[0]).toMatchObject({task:"t",state:"cancelled",pending:false})
+    expect(events.progress("dest","b","new-run",[]).takenOver).toBeUndefined()
+  } finally {
+    await follow.stop()
+    events.close()
+    rmSync(dir,{recursive:true,force:true})
+  }
+})
+
+test("a remote takeover closes the task without importing private content or starting a review", async () => {
+  const dir = mkdtempSync(join(tmpdir(),"takeover-return-"))
+  const events = new WorkspaceEvents(dir)
+  const source = {projectId:"a", provider:"codex"}
+  const store = {getChat:()=>source,requireChat:()=>source,getProject:()=>true} as unknown as EventStore
+  let reviews=0
+  const agent = {canContinueDelegation:()=>true,reviewDelivery:()=>{reviews++}} as unknown as AgentCoordinator
+  const follow = new TaskFollowups(events,store,agent, async()=>Response.json({
+    chat:"child",state:"completed",takenOver:true,text:"private content",questions:[],
+  }),()=>true)
+  try {
+    events.planDelegation("parent","host:b","request","new","B")
+    follow.plan("parent","request","interpret","root")
+    events.recordDelegation("parent","request","host:b:t",null)
+    follow.connection("owner",true)
+    follow.accepted("parent","request",true)
+    for(let i=0;i<100 && follow.cards("parent")[0]?.delivery!=="received";i++) await Bun.sleep(10)
+    expect(follow.cards("parent")[0]).toMatchObject({delivery:"received",state:"cancelled",takenOver:true,text:""})
+    expect(follow.context("parent")).toBe("")
+    expect(reviews).toBe(0)
+    expect(events.planDelegation("parent","host:b","next","auto","B")).toBeNull()
+  } finally {
+    await follow.stop()
+    events.close()
+    rmSync(dir,{recursive:true,force:true})
+  }
+})

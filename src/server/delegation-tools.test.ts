@@ -191,7 +191,10 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect((await call("A", "get_task", { taskId: child.taskId })).state).toBe("cancelled")
     const chatId = app.store.listChatsByProject(b.id)[0]!.id
     const followUp = () => command({ type: "chat.send", chatId, content: "update" })
-    await followUp()
+    const sourceInfo = async () => (await (await fetch(origin+"/api/chats/"+chatId+"/workspace-dispatch")).json()).origins
+    expect(await sourceInfo()).toEqual([{message:expect.any(String),label:"A",url:"/chat/"+owner}])
+    await command({type:"message.enqueue",chatId,content:"private instruction"})
+    expect(await status(task.taskId)).toMatchObject({state:"cancelled",takenOver:true,text:""})
     await followUp()
     const firstExtra = finish.length
     for (const index of [1, firstExtra]) {
@@ -199,14 +202,18 @@ test("owner tools delegate through two workspaces and verify a file without loca
       finish[index]!()
       for (let i = 0; i < 200 && finish.length === count; i++) await Bun.sleep(5)
       expect(finish.length).toBe(count + 1)
-      expect((await status(task.taskId)).state).toBe("running")
+      expect((await status(task.taskId)).state).toBe("cancelled")
     }
     finish[firstExtra + 1]!()
     const completed = await status(task.taskId, 2)
-    expect(completed.state).toBe("completed")
+    expect(completed.state).toBe("cancelled")
     for(let i=0;i<80 && (await cards()).find((c:any)=>c.taskId===task.taskId)?.delivery!=="received";i++)await Bun.sleep(20)
     expect((await cards()).find((c:any)=>c.taskId===task.taskId)).toMatchObject({delivery:"received",mode:"notify",text:completed.text})
-    expect(completed.text).toBe("turn-" + (firstExtra + 1))
+    expect(completed.text).toBe("")
+    expect(await sourceInfo()).toHaveLength(1)
+    await expect(call("A","submit_task",{workspaceId:b.id,requestId:crypto.randomUUID(),
+      text:"stale continuation",continueTaskId:task.taskId})).rejects.toThrow("took over")
+    await Bun.sleep(80)
     await followUp()
     expect(await status(task.taskId)).toEqual(completed)
     finish.at(-1)!()
@@ -227,7 +234,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     }
     const next = await resume()
     expect(next.taskId).not.toBe(task.taskId)
-    expect((await status(next.taskId)).conversationUrl).toBe(completed.conversationUrl)
+    expect((await status(next.taskId)).conversationUrl).not.toBe(completed.conversationUrl)
     expect(await status(task.taskId)).toEqual(completed)
     await expect(submit("A", b.id)).rejects.toThrow("BUSY")
     finish.at(-1)!()
@@ -237,7 +244,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     })
     expect((await status(separate.taskId)).conversationUrl).not.toBe(completed.conversationUrl)
     const links = await call("A","list_delegations",{})
-    expect(links.filter((l:any)=>l.workspaceId===b.id).map((l:any)=>l.turns)).toEqual([1,2])
+    expect(links.filter((l:any)=>l.workspaceId===b.id).map((l:any)=>l.turns)).toEqual([1,1,1])
     finish.at(-1)!()
     await status(separate.taskId,2)
     const historic = await app.store.createChat(b.id)
@@ -252,7 +259,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
     const failedChat = app.store.listChatsByProject(other.id)[0]!.id
     await command({ type: "chat.send", chatId: failedChat, content: "fail launch" })
     finish.at(-1)!()
-    expect((await status(failure.taskId, 2)).state).toBe("failed")
+    expect(await status(failure.taskId, 2)).toMatchObject({state:"cancelled",takenOver:true})
+    await Bun.sleep(100)
     await expect(call("B", "list_workspaces")).rejects.toThrow("workspace access")
     const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")
     await writeFile(path.join(root, "data", "agent-token"), token, { mode: 0o600 })

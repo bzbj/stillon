@@ -158,9 +158,11 @@ matching Origin (scheme, host and port). Use URL-encoded query parameters.
 
 Retry a lost submit response with the same request ID and payload. A conflict
 or unconfirmed result requires checking the conversation before resubmitting.
-When a user queues revisions during a delegated turn, the task stays running
-through those revisions and returns the final reply. Independent messages sent
-after completion have their own results. Stopping the active task returns
+A new human instruction accepted in the destination conversation ends the
+active delegation immediately, including when the instruction is queued.
+The original task reports `cancelled` with empty text. Local status and
+workspace snapshots include `takenOver: true` for this case. Structured
+answers can continue the task. Later independent turns keep separate results. Stopping the active task returns
 cancelled with empty text. For input_required, use the conversation link. Poll running tasks until completed,
 failed or cancelled. Task and file grants are independent of the browser session.
 
