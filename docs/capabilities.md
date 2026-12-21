@@ -310,3 +310,10 @@ desktop installation suppresses About discovery even before the first update.
 On macOS, matching LaunchAgents can retain proxy variables and an existing
 daily updater schedule. Explicit updates wake the updater immediately.
 Unrecognized commands or service ownership changes block replacement.
+
+### Output history
+
+The workspace browser uses conversation access to show delivery sources.
+Only the owner can remove a path from Outputs. File-only callers receive
+available file entries without conversation titles, message IDs or source
+history. Downloads always recheck current file access.

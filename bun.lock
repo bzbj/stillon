@@ -13,6 +13,7 @@
         "default-shell": "^2.2.0",
         "file-type": "^22.0.0",
         "ignore": "^7.0.17",
+        "mdast-util-from-markdown": "2.0.3",
         "openai": "^6.34.0",
         "playwright": "1.62.1",
         "qrcode.react": "4.2.0",

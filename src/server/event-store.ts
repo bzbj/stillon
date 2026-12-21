@@ -1731,7 +1731,15 @@ export class EventStore {
     }
   }
 
-  async *iterateMessages(chatId: string): AsyncGenerator<TranscriptEntry> {
+  // Appends keep a revision. History replacement and compaction invalidate offsets.
+  async transcriptCheckpoint(chatId: string) {
+    this.requireChat(chatId)
+    const revision = this.getTranscriptRevision(chatId)
+    const end = this.legacyMessagesByChatId.has(chatId) ? -1 : await this.captureTranscriptEnd(chatId)
+    return { revision, end }
+  }
+
+  async *iterateMessages(chatId: string, range?: { start: number; end: number }): AsyncGenerator<TranscriptEntry> {
     this.requireChat(chatId)
     const legacyEntries = this.legacyMessagesByChatId.get(chatId)
     if (legacyEntries) {
@@ -1741,10 +1749,11 @@ export class EventStore {
       return
     }
 
-    const snapshotEnd = await this.captureTranscriptEnd(chatId)
-    if (snapshotEnd === 0) return
+    const snapshotEnd = range?.end ?? await this.captureTranscriptEnd(chatId)
+    if (snapshotEnd <= (range?.start ?? 0)) return
     const input = createReadStream(this.transcriptPath(chatId), {
       encoding: "utf8",
+      start: range?.start ?? 0,
       end: snapshotEnd - 1,
     })
     const lines = createInterface({ input, crlfDelay: Infinity })

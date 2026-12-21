@@ -8,7 +8,7 @@ import { buildProjectRenderablePreviewUrl } from "../../shared/project-file-urls
 import { executeResourceAction, openWorkspaceFile } from "../components/ResourceLink"
 import { useWorkspaceDispatch } from "./useWorkspaceDispatch"
 import { resolveHomeProject } from "../lib/defaultProject"
-import { useOutletContext, useSearchParams } from "react-router-dom"
+import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom"
 import { lazy, Suspense } from "react"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
 import { LocalDev } from "../components/LocalDev"
@@ -22,6 +22,7 @@ const SchedulesPanel = lazy(() => import("../components/chat-ui/SchedulesPanel")
 export function LocalProjectsPage() {
   const state = useOutletContext<StillOnState>()
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigateToSource = useNavigate()
 
   const guest = useWorkspaceSharingStore(store => store.view?.mode === "guest") || isSharedWorkspaceBrowser()
 
@@ -95,7 +96,9 @@ export function LocalProjectsPage() {
       onNewConversation={text => state.handleCreateScheduledChat(project.groupKey, text)}
       onEditConversation={state.handleOpenScheduleConversation}
     /> : <FilesPanel projectId={project.groupKey} projectTitle={project.title}
-      running={false} outputsOnly={open === "outputs"} onShowFiles={() => show("files")} onClose={close}
+      running={false} onGoToMessage={source => navigateToSource(`/chat/${encodeURIComponent(source.chatId)}`, { state: { outputSource: source } })}
+      allowRemoval
+      outputsOnly={open === "outputs"} onShowFiles={() => show("files")} onClose={close}
       onOpenFile={async (path, previewable, action) => {
         const url = buildProjectRenderablePreviewUrl(project.groupKey, path)
         if (action && action !== "preview") await executeResourceAction(url, action, project.groupKey)

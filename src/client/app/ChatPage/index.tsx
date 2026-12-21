@@ -14,7 +14,7 @@ import { AsyncQuestionDeliveryContext } from "../asyncQuestionDeliveryContext"
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react"
 import { type LegendListRef } from "@legendapp/list/react"
 import type { GroupImperativeHandle } from "react-resizable-panels"
-import { useLocation, useOutletContext } from "react-router-dom"
+import { useLocation, useNavigate, useOutletContext } from "react-router-dom"
 import type { ChatInputHandle } from "../../components/chat-ui/ChatInput"
 import { ChatNavbar } from "../../components/chat-ui/ChatNavbar"
 import { Card, CardContent } from "../../components/ui/card"
@@ -466,6 +466,7 @@ function ChatWorkspace({
 
 export function ChatPage() {
   const location = useLocation()
+  const navigateToSource = useNavigate()
   const state = useOutletContext<StillOnState>()
   const layoutRootRef = useRef<HTMLDivElement>(null)
   const transcriptListRef = useRef<LegendListRef | null>(null)
@@ -900,6 +901,8 @@ export function ChatPage() {
             <ChatTranscriptViewport
               projectId={projectId}
               activeChatId={state.activeChatId}
+              outputTarget={location.state?.outputSource?.chatId === state.activeChatId ? location.state.outputSource.messageId : undefined}
+              outputNavigationKey={location.key}
               listRef={transcriptListRef}
               showWorkspaceReplies={showSchedules}
               messages={state.messages}
@@ -1011,6 +1014,11 @@ export function ChatPage() {
     : (activeRightPanel === "files" || activeRightPanel === "outputs") && projectId
     ? <Suspense fallback={<PanelLoadingFallback label="Loading files…" />}><FilesPanel
         projectId={projectId} projectTitle={state.sidebarData.projectGroups.find(group => group.groupKey === projectId)?.title ?? "Workspace"}
+        onGoToMessage={source => {
+          handleCloseRightSidebar()
+          navigateToSource(`/chat/${encodeURIComponent(source.chatId)}`, { state: { outputSource: source } })
+        }}
+        allowRemoval={showSchedules}
         outputsOnly={activeRightPanel === "outputs"} onShowFiles={() => sessionKey && toggleRightPanel(sessionKey, "files")}
         onClose={handleCloseRightSidebar} onOpenFile={handleOpenTreeFile}
         running={state.canCancel} conversationId={state.activeChatId ?? undefined}

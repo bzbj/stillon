@@ -32,7 +32,7 @@ import { parseLocalFileContentUrl } from "../shared/local-file-urls"
 import type { ChatAttachment } from "../shared/types"
 import { createAuthManager } from "./auth"
 import { EventStore } from "./event-store"
-import { handleProjectArtifacts } from "./project-artifacts"
+import { handleProjectArtifacts, removeOutput } from "./project-artifacts"
 import { handleProjectTree } from "./project-tree"
 import { AgentCoordinator } from "./agent"
 import { CodexModelPolicyManager, type CodexModelDiscoveryOptions } from "./codex-model-policy-manager"
@@ -964,6 +964,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           const projectTreeResponse = await handleProjectTree(req, url, store)
           if (projectTreeResponse) return projectTreeResponse
 
+          const removal = /^\/api\/projects\/([a-zA-Z0-9_-]+)\/artifacts\/remove$/.exec(url.pathname)
+          if (removal) {
+            if (req.method !== "POST" || sharedWorkspaceId || !req.headers.has("origin") ||
+                (ingress.kind !== "remote" && (auth ? !auth.validateOrigin(req) : req.headers.get("origin") !== url.origin)))
+              return new Response(null, { status: 403 })
+            return removeOutput(req, store, removal[1]!)
+          }
           const projectArtifactsResponse = await handleProjectArtifacts(req, url, store)
           if (projectArtifactsResponse) return projectArtifactsResponse
 

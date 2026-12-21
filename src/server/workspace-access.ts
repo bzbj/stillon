@@ -44,6 +44,7 @@ export function workspaceHttpAllowed(url: URL, method: string, workspaceId: stri
   if (/^\/api\/appearance\/assets\/[a-f0-9]+\.(png|jpg|webp)$/.test(route)) return method === "GET"
   if (["/api/codex/model-policy", "/api/claude/model-policy", "/api/link-capabilities"].includes(route)) return method === "GET"
   if (route.startsWith("/api/preview-targets") || route.startsWith("/api/file-previews")) return true
+  if (/^\/api\/projects\/[^/]+\/artifacts\/remove$/.test(route)) return false
   const project = /^\/api\/projects\/([^/]+)\//.exec(route)
   if (project) { try { return decodeURIComponent(project[1]!) === workspaceId } catch { return false } }
   if (route.startsWith("/api/") || route.startsWith("/_stillon/") || route.startsWith("/_connect/")) return false

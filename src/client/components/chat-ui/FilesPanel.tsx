@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react"
 import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderTree, Layers, RefreshCw, X } from "lucide-react"
-import { DEFAULT_ARTIFACT_LIMIT, type ProjectArtifactsResponse } from "../../../shared/project-artifacts"
+import { DEFAULT_ARTIFACT_LIMIT, type OutputSource, type ProjectArtifactsResponse } from "../../../shared/project-artifacts"
 import { PROJECT_TREE_MAX_ENTRIES, type ProjectTreeEntry, type ProjectTreeResponse } from "../../../shared/project-tree"
 import { copyTextToClipboard } from "../../lib/clipboard"
 import { useLinkCapabilities } from "../../lib/linkCapabilities"
@@ -13,6 +13,8 @@ import { FilesOutputs, openFileContextMenu } from "./FilesOutputs"
 import { ContextMenu, ContextMenuTrigger } from "../ui/context-menu"
 
 type Props = {
+  onGoToMessage?: (source: OutputSource) => void
+  allowRemoval?: boolean
   outputsOnly?: boolean
   onShowFiles?: () => void
   projectId: string
@@ -37,16 +39,19 @@ const noExpanded: string[] = []
 
 export function FilesPanel(props: Props) {
   const epoch = useSyncExternalStore(subscribeResourceScope, getResourceEpoch, getResourceEpoch)
-  return <ProjectFilesPanel key={JSON.stringify([props.projectId, epoch])} {...props} />
+  return <ProjectFilesPanel key={JSON.stringify([props.projectId, props.conversationId, epoch])} {...props} />
 }
 
-function ProjectFilesPanel({ outputsOnly, onShowFiles, projectId, projectTitle, running, conversationId, onClose, onOpenFile }: Props) {
+function ProjectFilesPanel({ onGoToMessage, allowRemoval, outputsOnly, onShowFiles, projectId, projectTitle, running, conversationId, onClose, onOpenFile }: Props) {
   const expanded = useRightSidebarStore(state => state.projectFiles[projectId]?.expanded ?? noExpanded)
   const setExpanded = useRightSidebarStore(state => state.setFileExpanded)
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>(() => Object.create(null))
   const [focusedPath, setFocusedPath] = useState<string>()
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [completedRefresh, setCompletedRefresh] = useState(0)
+  const [workspace, setWorkspace] = useState(!conversationId)
+  const [pages, setPages] = useState<number[]>([])
+  const offset = pages.at(-1) ?? 0
   const [outputs, setOutputs] = useState<ProjectArtifactsResponse>()
   const [scanFailed, setScanFailed] = useState(false)
   const [outputsLoading, setOutputsLoading] = useState(true)
@@ -108,8 +113,11 @@ function ProjectFilesPanel({ outputsOnly, onShowFiles, projectId, projectTitle, 
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const scan = async () => {
+      setOutputsLoading(true)
+      const query = new URLSearchParams({ limit: String(DEFAULT_ARTIFACT_LIMIT), offset: String(offset) })
+      if (!workspace && conversationId) query.set("chatId", conversationId)
       try {
-        const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/artifacts?limit=${DEFAULT_ARTIFACT_LIMIT}`, {
+        const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/artifacts?${query}`, {
           cache: "no-store", signal: controller.signal,
         })
         if (!response.ok) throw new Error()
@@ -138,7 +146,7 @@ function ProjectFilesPanel({ outputsOnly, onShowFiles, projectId, projectTitle, 
       controller.abort()
       clearTimeout(timer)
     }
-  }, [load, outputsOnly, projectId, refreshVersion])
+  }, [load, outputsOnly, projectId, refreshVersion, conversationId, workspace, offset])
 
   useEffect(() => {
     const pending = requests.current
@@ -275,12 +283,30 @@ function ProjectFilesPanel({ outputsOnly, onShowFiles, projectId, projectTitle, 
     </div>
     {actionError && <p role="alert" className="px-3 py-2 text-xs text-destructive">{actionError}</p>}
     {outputsOnly ? <>
-      <p className="px-4 py-3 text-xs text-muted-foreground">Up to {DEFAULT_ARTIFACT_LIMIT} recently modified documents, spreadsheets, presentations, PDFs and web pages in this workspace. Includes source files.</p>
-      {scanFailed && <p role="alert" className="px-4 text-sm text-destructive">Scan failed. Refresh to retry.</p>}
-      {!scanFailed && !outputsLoading && !outputs?.items.length && <p className="px-4 text-sm text-muted-foreground">No matching files found.</p>}
-      <FilesOutputs projectId={projectId} projectTitle={projectTitle} data={outputs} loading={outputsLoading} capabilities={capabilities}
+      <div className="flex gap-1 border-b p-2 text-sm">
+        {conversationId && <button className="rounded-lg px-3 py-1.5 aria-pressed:bg-muted" aria-pressed={!workspace}
+          onClick={() => { if (workspace) { setWorkspace(false); setPages([]); setOutputs(undefined) } }}>This Chat</button>}
+        <button className="rounded-lg px-3 py-1.5 aria-pressed:bg-muted" aria-pressed={workspace}
+          onClick={() => { if (!workspace) { setWorkspace(true); setPages([]); setOutputs(undefined) } }}>Workspace</button>
+      </div>
+      {scanFailed && <p role="alert" className="px-4 text-sm text-destructive">Couldn’t load deliveries. Refresh to retry.</p>}
+      {!scanFailed && !outputsLoading && !outputs?.items.length && <p className="px-4 text-sm text-muted-foreground">No files linked in final replies yet.</p>}
+      <FilesOutputs onGoToMessage={onGoToMessage} onRemove={allowRemoval ? item => void runAction(async () => {
+        if (!window.confirm("Remove this file from Outputs across this workspace? The file and messages will stay in place.")) return
+        const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/artifacts/remove`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: item.path }),
+        })
+        if (!response.ok) throw new Error("Couldn’t remove this output.")
+        setPages([])
+        refresh()
+      }) : undefined} projectTitle={projectTitle} data={outputs} loading={outputsLoading} capabilities={capabilities}
       onActivate={(item, action) => void runAction(() => onOpenFile(item.path, item.previewable, action))}
       onCopy={copyPath} onShowInTree={reveal} />
+      {(offset > 0 || outputs?.nextOffset !== undefined) && <div className="flex justify-between border-t p-3 text-sm">
+        <button disabled={outputsLoading || !offset} className="disabled:opacity-40" onClick={() => { setPages(pages.slice(0, -1)); setOutputs(undefined) }}>Newer</button>
+        <button disabled={outputsLoading || outputs?.nextOffset === undefined} className="disabled:opacity-40" onClick={() => { setPages([...pages, outputs!.nextOffset!]); setOutputs(undefined) }}>Older</button>
+      </div>}
     </> :
     <div role="tree" aria-label="Workspace files" className="min-h-0 flex-1 overflow-y-auto p-2">
       {items.map(item => {
