@@ -32,11 +32,12 @@ visible to authorized users and agents, including accepted members. Clear
 and unpublish to remove it from discovery. No workspace file is required.
 
 In an owner chat, type @ at the start or use the @ button. Search by computer,
-workspace or purpose. Choose one destination for this message. The destination
-receives only the submitted text. Remove attachments before sending. Shared
-memberships appear for discovery only. A built-in tool submission requires
-confirmation in that chat and expires after 45 seconds. If the target changes,
-choose it again. A delegated turn cannot delegate onward.
+workspace or purpose. Sending with a selection authorizes that destination for
+this owner conversation on Codex or Claude. A new selection replaces it.
+The source agent receives the prompt and composes a task from relevant context.
+Remove attachments before sending. Shared memberships are discovery only.
+Without a selection a built-in proposal needs explicit confirmation within
+45 seconds. A delegated turn cannot delegate onward.
 
 1. Use `list_workspaces` to resolve the target and `submit_task` to send
    an instruction there. Include a fresh request UUID. Ask for the relative
@@ -92,7 +93,11 @@ the built-in `submit_task` tool. External HTTP grants keep their existing contra
   the current turn. The host collects the result without a waiting model.
   Updates and questions appear inline in the source chat.
   A finished run alone cannot establish that a deployment or file is correct.
-- `notify` delivers an inline reply. Choose `resume` only for an explicitly requested
+- For an active @ selection the host returns `interpret` for async delivery.
+  Once idle, the source agent reads the task and result and answers in the
+  original conversation. Expand details there to inspect the worker reply.
+  This consumes a model turn. The review has no delegation privileges.
+- Outside that flow, `notify` delivers an inline reply. Choose `resume` only for an explicitly requested
   read-only review. Check the returned effective mode. Non-Codex parents get
   `notify`. A review can consume model tokens once the parent becomes idle.
   Cancel review keeps result delivery and leaves the worker running.

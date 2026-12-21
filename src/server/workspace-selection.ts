@@ -39,7 +39,22 @@ export class WorkspaceSelection {
     private store: EventStore,
     private events: WorkspaceEvents,
     private remote: (payload: Record<string, unknown>, valid: () => boolean) => Promise<Response>,
-  ) {}
+  ) {
+    events.db.exec(`CREATE TABLE IF NOT EXISTS workspace_grant(
+      parent TEXT, source TEXT, request TEXT, fingerprint TEXT, target TEXT, label TEXT,
+      PRIMARY KEY(parent, request))`)
+  }
+
+  grant(chat: string) {
+    const source = this.store.requireChat(chat)
+    if (source.archivedAt) return
+    const row = this.events.db.query<{target:string;label:string},[string,string]>(
+      "SELECT target,label FROM workspace_grant WHERE parent=? AND source=? ORDER BY rowid DESC LIMIT 1"
+    ).get(chat,source.projectId)
+    if (!row) return
+    const [hostId,workspaceId] = row.target.split(":")
+    return {workspaceId:workspaceId!, ...(hostId ? {hostId} : {}), label:row.label}
+  }
 
   async targets(connected: boolean, valid: () => boolean) {
     const targets: WorkspaceTarget[] = []

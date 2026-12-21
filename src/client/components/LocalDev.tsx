@@ -25,7 +25,6 @@ import type { StillOnState } from "../app/useStillOnState"
 import { PageHeader } from "../app/PageHeader"
 import { StartupPart } from "../app/StartupReadiness"
 import { loadHomeComposer } from "../lib/homeComposer"
-import { resolveHomeProject } from "../lib/defaultProject"
 import { WorkspaceAvatar } from "./WorkspaceAvatar"
 import { Button } from "./ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover"
@@ -40,7 +39,8 @@ interface LocalDevProps {
   ready: boolean
   projectGroups: SidebarProjectGroup[]
   sidebarReady: boolean
-  selectedProjectId: string | null
+  selectedProject: SidebarProjectGroup | null
+  onDispatch?: React.ComponentProps<typeof ChatInput>["onDispatch"]
   onSelectedProjectChange: (projectId: string) => void
   defaultProjectId: string | null
   onDefaultProjectChange: (projectId: string | null) => void
@@ -157,7 +157,8 @@ export function LocalDev({
   ready,
   projectGroups,
   sidebarReady,
-  selectedProjectId,
+  selectedProject,
+  onDispatch,
   onSelectedProjectChange,
   defaultProjectId,
   onDefaultProjectChange,
@@ -175,7 +176,6 @@ export function LocalDev({
 }: LocalDevProps) {
   const guest = useWorkspaceSharingStore(s => s.view?.mode === "guest") || isSharedWorkspaceBrowser()
   const [projectMenuOpen, setProjectMenuOpen] = useState(false)
-  const selectedProject = resolveHomeProject(projectGroups, selectedProjectId, defaultProjectId)
   const chatInputRef = useRef<ChatInputHandle | null>(null)
   const {
     isPageFileDragActive,
@@ -349,6 +349,7 @@ export function LocalDev({
               <ChatInput
                 ref={chatInputRef}
                 reconnecting={requiresLiveConnection && connectionStatus !== "connected"}
+                onDispatch={onDispatch}
                 onSubmit={(content, options) => onSend(content, options, selectedProject?.groupKey)}
                 disabled={!sidebarReady || !selectedProject || !preferencesReady || isStartingConversation}
                 projectId={selectedProject?.groupKey ?? null}

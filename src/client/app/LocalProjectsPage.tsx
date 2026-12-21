@@ -1,3 +1,5 @@
+import { useWorkspaceDispatch } from "./useWorkspaceDispatch"
+import { resolveHomeProject } from "../lib/defaultProject"
 import { useOutletContext, useSearchParams } from "react-router-dom"
 import { lazy, Suspense } from "react"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
@@ -13,6 +15,8 @@ export function LocalProjectsPage() {
 
   const guest = useWorkspaceSharingStore(store => store.view?.mode === "guest") || isSharedWorkspaceBrowser()
   const project = state.sidebarData.projectGroups.find(group => group.groupKey === searchParams.get("workspace"))
+  const selectedProject = resolveHomeProject(state.sidebarData.projectGroups, searchParams.get("workspace"), state.defaultProjectId)
+  const dispatchWorkspace = useWorkspaceDispatch(state.socket, guest ? null : selectedProject?.groupKey)
   const open = !guest && Boolean(project) && searchParams.get("schedules") === "1"
   const close = () => { const next = new URLSearchParams(searchParams); next.delete("schedules"); setSearchParams(next, { replace: true }) }
 
@@ -27,7 +31,8 @@ export function LocalProjectsPage() {
         ready={state.localProjectsReady}
         projectGroups={state.sidebarData.projectGroups}
         sidebarReady={state.sidebarReady}
-        selectedProjectId={searchParams.get("workspace")}
+        selectedProject={selectedProject}
+        onDispatch={dispatchWorkspace}
         onSelectedProjectChange={(projectId) => setSearchParams({ workspace: projectId }, { replace: true })}
         defaultProjectId={state.defaultProjectId}
         onDefaultProjectChange={state.setDefaultProjectId}

@@ -50,8 +50,16 @@ the entry has no dedicated operation. Browser columns assume owner access.
   Guests return to Shared with me on the account portal to choose another
   authorized workspace. Neither the sidebar nor settings load destination
   lists in a guest session. Local and remote owners retain their switcher.
-  Send text with @ from an owner chat. A built-in tool proposal requires
-  explicit confirmation in the source chat before dispatch.
+  Selecting @ and sending in an owner chat grants the source agent the selected
+  host and workspace for that chat only. The next explicit selection replaces
+  the target. A typed name, model output, scheduled turn or child cannot grant
+  access. The source composes a self-contained task. The server checks the
+  target on each submission and rejects unrelated conversations. Without a
+  session grant, proposals require explicit owner confirmation.
+  Completion queues one read-only interpretation in the original chat,
+  with the remote result collapsed inline. Expired or uncertain deliveries
+  require inspection. Replaying a selection request ID cannot change its text
+  or restore a superseded grant.
 - **Built-in tools.** Owner turns can discover destinations. Guests, planning
   turns and delegated children cannot initiate workspace tasks. Sharing a
   workspace does not grant permission to dispatch to it.

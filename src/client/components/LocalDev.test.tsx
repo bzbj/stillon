@@ -5,7 +5,7 @@ import { LocalDev } from "./LocalDev"
 
 const props: ComponentProps<typeof LocalDev> = {
   connectionStatus: "connected", ready: true, sidebarReady: true,
-  projectGroups: [], selectedProjectId: null, defaultProjectId: null,
+  projectGroups: [], selectedProject: null, defaultProjectId: null,
   onSelectedProjectChange: () => {}, onDefaultProjectChange: () => {},
   onSend: async () => {}, availableProviders: [], preferencesReady: true,
   codexTransport: "app-server", commandError: null, newProjectOpen: false,

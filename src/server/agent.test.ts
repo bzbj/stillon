@@ -1774,6 +1774,38 @@ describe("AgentCoordinator stop and queued-message override (#126)", () => {
 })
 
 describe("AgentCoordinator claude integration", () => {
+  test("isolates an automatic workspace interpretation from normal Claude sessions", async () => {
+    const store = createFakeStore()
+    const modes:boolean[] = []
+    const prompts:string[] = []
+    const coordinator = new AgentCoordinator({
+      store:store as never, onStateChange:()=>{},
+      startClaudeSession: async args => {
+        modes.push(!!args.reviewOnly)
+        const events = new AsyncEventQueue<any>()
+        return {provider:"claude",stream:events,getAccountInfo:async()=>null,
+          interrupt:async()=>{},close:()=>events.close(),setModel:async()=>{},setPermissionMode:async()=>{},
+          sendPrompt:async text=>{
+            prompts.push(text)
+            events.push({type:"transcript",entry:timestamped({kind:"result",subtype:"success",isError:false,durationMs:0,result:"done"})})
+          },
+        }
+      },
+    })
+    const send=()=>coordinator.send({type:"chat.send",chatId:"chat-1",provider:"claude",content:"Example"})
+    try {
+      await send()
+      await waitFor(()=>store.turnFinishedCount===1)
+      await coordinator.reviewDelivery("chat-1",crypto.randomUUID(),{taskId:"worker",label:"B",text:"Missing index"},()=>true)
+      await waitFor(()=>store.turnFinishedCount===2)
+      await send()
+      await waitFor(()=>store.turnFinishedCount===3)
+      expect(modes).toEqual([false,true,false])
+      expect(prompts[1]).toContain("Missing index")
+      expect(prompts[1]).not.toContain("<stillon-workspaces>")
+    } finally { await coordinator.shutdown() }
+  })
+
   test("passes a newly configured Claude model to the session instead of falling back to a bundled model", async () => {
     applyServerClaudeModelPolicy({ models: [{ id: "claude-new-model", label: "New model", supportsEffort: false }], defaultModel: "claude-new-model" })
     const store = createFakeStore()
