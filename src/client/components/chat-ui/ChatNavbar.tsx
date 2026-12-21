@@ -1,4 +1,4 @@
-import { Clock3, FolderTree, Globe, Menu, MessageCirclePlus } from "lucide-react"
+import { Clock3, Layers, FolderTree, Globe, Menu, MessageCirclePlus } from "lucide-react"
 import { Button } from "../ui/button"
 import { CardHeader } from "../ui/card"
 import type { ProjectRightSidebarVisibilityState } from "../../stores/rightSidebarStore"
@@ -10,6 +10,7 @@ interface Props {
   onNewChat: () => void
   localPath?: string
   rightPanel?: ProjectRightSidebarVisibilityState["rightPanel"]
+  onToggleOutputs?: () => void
   onToggleFiles?: () => void
   onToggleSchedules?: () => void
   onToggleBrowserPanel?: () => void
@@ -23,6 +24,7 @@ export function ChatNavbar({
   rightPanel = "hidden",
   onToggleBrowserPanel,
   onToggleSchedules,
+  onToggleOutputs,
   onToggleFiles,
 }: Props) {
   const browserPanelVisible = rightPanel === "browser"
@@ -59,8 +61,7 @@ export function ChatNavbar({
 
         <div className="flex-1 min-w-0" />
 
-        {localPath && onToggleSchedules ? <Button variant="ghost" size="none" onClick={onToggleSchedules} title="Schedules" aria-label="Schedules" aria-pressed={rightPanel === "schedules"} className="h-9 shrink-0 border-0 px-1.5 hover:!bg-transparent"><Clock3 className="h-4" /></Button> : null}
-        {localPath && onToggleFiles ? <Button variant="ghost" size="none" onClick={onToggleFiles} title="Files" aria-label="Files" aria-pressed={rightPanel === "files"} className="h-9 shrink-0 border-0 px-1.5 hover:!bg-transparent"><FolderTree className="h-4" /></Button> : null}
+        {localPath && <WorkspaceTools {...{ rightPanel, onToggleSchedules, onToggleOutputs, onToggleFiles }} />}
         {localPath && onToggleBrowserPanel ? (
           <div className="flex items-center flex-shrink-0 rounded-[9px] h-[30px]">
             <Button
@@ -82,4 +83,17 @@ export function ChatNavbar({
       </div>
     </CardHeader>
   )
+}
+
+export function WorkspaceTools({ rightPanel, onToggleSchedules, onToggleOutputs, onToggleFiles }: Pick<Props, "rightPanel" | "onToggleSchedules" | "onToggleOutputs" | "onToggleFiles">) {
+  return <>
+    {([
+      ["schedules", "Automations", Clock3, onToggleSchedules],
+      ["outputs", "Outputs", Layers, onToggleOutputs],
+      ["files", "Files", FolderTree, onToggleFiles],
+    ] as const).map(([panel, label, Icon, toggle]) => toggle && (
+      <Button key={panel} variant="ghost" size="none" onClick={toggle} title={label} aria-label={label}
+        aria-pressed={rightPanel === panel} className="h-9 shrink-0 border-0 px-1.5 aria-pressed:bg-muted"><Icon className="h-4" /></Button>
+    ))}
+  </>
 }

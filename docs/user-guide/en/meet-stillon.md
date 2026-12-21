@@ -8,7 +8,7 @@ Suppose you ask Codex to review a project on your office computer. With StillOn,
 - The **provider** is the agent you choose for a conversation, such as Codex or Claude Code. Each request uses the subscription or API billing of the account configured for that agent on your host. StillOn provides the chat interface. The provider supplies the AI capabilities and the agent harness that runs tools under your configured permissions. Content used in a request may be sent to the model provider.
 - **StillOn Connect** is the remote access service that lets you open workspaces and continue conversations on your host from a browser on another device. Your files stay on the host, where your agent runs. Visit [stillon.cc](https://stillon.cc/).
 
-As you work, ask your agent to save each task’s decisions, results, and next steps in the workspace. (You can also use the “Dreaming” preset prompt to organize those records.) The next time you return, start a fresh conversation and ask, “Read the workspace notes. Where did we leave off?”
+As you work, ask your agent to save each task’s decisions, results, and next steps in the workspace. (You can also use the “Update Knowledge Base” workspace action to organize those records.) The next time you return, start a fresh conversation and ask, “Read the workspace notes. Where did we leave off?”
 
 You can use StillOn on the host without a Connect account. When you want access from another device, link the host to your email.
 

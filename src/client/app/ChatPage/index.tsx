@@ -889,6 +889,7 @@ export function ChatPage() {
           localPath={state.navbarLocalPath}
           rightPanel={activeRightPanel}
           onToggleBrowserPanel={projectId ? handleToggleBrowserPanel : undefined}
+          onToggleOutputs={sessionKey ? () => toggleRightPanel(sessionKey, "outputs") : undefined}
           onToggleFiles={sessionKey ? () => toggleRightPanel(sessionKey, "files") : undefined}
           onToggleSchedules={sessionKey && showSchedules ? () => toggleRightPanel(sessionKey, "schedules") : undefined}
         />
@@ -1000,16 +1001,17 @@ export function ChatPage() {
   )
 
   const rightPanelContent = activeRightPanel === "schedules" && projectId && showSchedules
-    ? <Suspense fallback={<PanelLoadingFallback label="Loading schedules…" />}><SchedulesPanel
+    ? <Suspense fallback={<PanelLoadingFallback label="Loading automations…" />}><SchedulesPanel
         projectId={projectId} projectTitle={state.sidebarData.projectGroups.find(group => group.groupKey === projectId)?.title ?? "Workspace"}
         socket={state.socket} status={state.connectionStatus} onClose={handleCloseRightSidebar}
         currentChatTitle={state.runtime?.title ?? "Current conversation"}
         onNewConversation={text => { if (isMobileRightSidebarOverlay) handleCloseRightSidebar(); return state.handleCreateScheduledChat(projectId, text) }}
         onPrefill={text => { if (isMobileRightSidebarOverlay) handleCloseRightSidebar(); chatInputRef.current?.prefillDraft(text) }}
       /></Suspense>
-    : activeRightPanel === "files" && projectId
+    : (activeRightPanel === "files" || activeRightPanel === "outputs") && projectId
     ? <Suspense fallback={<PanelLoadingFallback label="Loading files…" />}><FilesPanel
         projectId={projectId} projectTitle={state.sidebarData.projectGroups.find(group => group.groupKey === projectId)?.title ?? "Workspace"}
+        outputsOnly={activeRightPanel === "outputs"} onShowFiles={() => sessionKey && toggleRightPanel(sessionKey, "files")}
         onClose={handleCloseRightSidebar} onOpenFile={handleOpenTreeFile}
         running={state.canCancel} conversationId={state.activeChatId ?? undefined}
       /></Suspense>

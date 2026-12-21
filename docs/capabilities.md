@@ -40,7 +40,7 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | Stop work | Cancel in the target chat | cancel_run | POST /control with runId |
 | Answer a question | Respond in the target chat | answer_question | POST /control with messageId and values |
 | List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access |
-| Manage schedules | Workspace schedules | list_schedules, set_schedule and delete_schedule when authorized | — |
+| Manage schedules | Automations on Home and in chats | list_schedules, set_schedule and delete_schedule when authorized | — |
 
 ## Identity and access
 

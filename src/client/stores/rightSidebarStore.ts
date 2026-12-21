@@ -4,7 +4,7 @@ import { createJSONStorage, persist } from "zustand/middleware"
 import { isConnectBrowser, privateBrowserStorage } from "../lib/remoteSession"
 
 export interface ProjectRightSidebarVisibilityState {
-  rightPanel: "hidden" | "browser" | "schedules" | "files"
+  rightPanel: "hidden" | "browser" | "schedules" | "files" | "outputs"
 }
 
 export interface ProjectBrowserPanelState {
@@ -20,8 +20,7 @@ interface RightSidebarState {
   // Keep persisted field names. Both maps use sidebarSessionKey, files stay workspace-wide.
   projects: Record<string, ProjectRightSidebarVisibilityState>
   projectBrowser: Record<string, ProjectBrowserPanelState>
-  projectFiles: Record<string, { expanded: string[]; outputsCollapsed?: boolean }>
-  setOutputsCollapsed: (projectId: string, collapsed: boolean) => void
+  projectFiles: Record<string, { expanded: string[] }>
   setFileExpanded: (projectId: string, path: string, open: boolean) => void
   togglePanel: (sessionKey: string, panel: Exclude<ProjectRightSidebarVisibilityState["rightPanel"], "hidden">) => void
   hidePanel: (sessionKey: string) => void
@@ -101,14 +100,14 @@ export function migrateRightSidebarStore(persistedState: unknown, version = 0) {
   const state = persistedState as {
     size?: number
     projects?: Record<string, Partial<{ rightPanel: string }>>
-    projectFiles?: Record<string, { expanded?: unknown; outputsCollapsed?: unknown }>
+    projectFiles?: Record<string, { expanded?: unknown }>
     projectBrowser?: Record<string, Partial<ProjectBrowserPanelState>>
   }
   const projects = Object.fromEntries(
     Object.entries(state.projects ?? {}).map(([projectId, layout]) => [
       projectId,
       {
-        rightPanel: layout.rightPanel === "browser" || layout.rightPanel === "schedules" || layout.rightPanel === "files" ? layout.rightPanel : "hidden" as const,
+        rightPanel: layout.rightPanel === "browser" || layout.rightPanel === "schedules" || layout.rightPanel === "files" || layout.rightPanel === "outputs" ? layout.rightPanel : "hidden" as const,
       },
     ])
   )
@@ -135,7 +134,7 @@ export function migrateRightSidebarStore(persistedState: unknown, version = 0) {
     projectId,
     { expanded: Array.isArray(files?.expanded) ? [...new Set(files.expanded.filter(
       (path): path is string => typeof path === "string" && Boolean(path) && !isHiddenTreePath(path)
-    ))] : [], ...(typeof files?.outputsCollapsed === "boolean" ? { outputsCollapsed: files.outputsCollapsed } : {}) },
+    ))] : [] },
   ]))
   return { size, projects, projectBrowser, projectFiles }
 }
@@ -166,11 +165,6 @@ export const useRightSidebarStore = create<RightSidebarState>()(
       projects: {},
       projectBrowser: {},
       projectFiles: {},
-      setOutputsCollapsed: (projectId, outputsCollapsed) => set(state => ({
-        projectFiles: { ...state.projectFiles, [projectId]: {
-          ...(state.projectFiles[projectId] ?? { expanded: [] }), outputsCollapsed,
-        } },
-      })),
       setFileExpanded: (projectId, path, open) =>
         set(state => {
           if (!path || isHiddenTreePath(path)) return state
@@ -307,7 +301,7 @@ export const useRightSidebarStore = create<RightSidebarState>()(
         if (!isConnectBrowser()) return { size, projects, projectBrowser, projectFiles }
         return {
           size: DEFAULT_RIGHT_SIDEBAR_SIZE,
-          projects: Object.fromEntries(Object.entries(projects).filter(([, value]) => value.rightPanel === "files")),
+          projects: Object.fromEntries(Object.entries(projects).filter(([, value]) => value.rightPanel === "files" || value.rightPanel === "outputs")),
           projectBrowser: {},
           projectFiles,
         }

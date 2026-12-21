@@ -25,11 +25,31 @@ const LEGACY_PROMPTS: Readonly<Record<string, readonly string[]>> = {
 
 export function migrateQuickCommandDefaults(value: unknown) {
   const settings = normalizeQuickCommands(value)
-  settings.global = settings.global.map(command => {
+  // Only replace untouched shipped actions. A custom label, description or body
+  // is an explicit edit. Never restore a deleted list or mutate workspace copies.
+  const stock = [
+    ["organize-workspace", "Organize Workspace", "Set up or tidy this folder for ongoing work with agents.", "218bb252c7a78e95d77c7bacc12832d84b9c14511daab4c2e243ca219dbe32bb"],
+    ["prepare-handoff", "Prepare Handoff", "Organize the context someone needs to take over.", "1905fd8c763490fca0335507e0ed7feea059cb2158378f57246f2df14a506191"],
+    ["dreaming", "Dreaming", "Build linked, source-backed knowledge from this workspace's materials.", "52a7076b0d5495f1c0ecc590d5f2af466ca3485a9ad47da92a77be6e9c06c73d"],
+  ] as const
+  let setup = settings.global.some(item => item.id === "setup-workspace")
+  const upgraded = settings.global.flatMap(command => {
+    const hash = createHash("sha256").update(command.prompt).digest("hex")
+    if (stock.some(([id, name, description, digest]) => command.id === id && command.name === name &&
+        command.description === description && (hash === digest || LEGACY_PROMPTS[id]?.includes(hash)))) {
+      if (command.id === "prepare-handoff") return []
+      const replacement = { ...DEFAULT_QUICK_COMMANDS.find(item => item.id === command.id)! }
+      if (command.id === "organize-workspace" && !setup) {
+        setup = true
+        return [{ ...DEFAULT_QUICK_COMMANDS[0]! }, replacement]
+      }
+      return [replacement]
+    }
     const fingerprints = Object.hasOwn(LEGACY_PROMPTS, command.id) ? LEGACY_PROMPTS[command.id] : undefined
-    if (!fingerprints?.includes(createHash("sha256").update(command.prompt).digest("hex"))) return command
+    if (!fingerprints?.includes(hash)) return command
     const current = DEFAULT_QUICK_COMMANDS.find(item => item.id === command.id)
     return current ? { ...command, prompt: current.prompt } : command
   })
+  if (upgraded.length <= 100) settings.global = upgraded
   return settings
 }

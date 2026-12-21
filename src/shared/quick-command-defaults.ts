@@ -5,15 +5,13 @@ const WORKSPACE_ENTRY_GUIDANCE = `Use AGENTS.md as the workspace entry point. Re
 
 export const DEFAULT_QUICK_COMMANDS: readonly QuickCommand[] = [
   {
-    id: "organize-workspace",
-    name: "Organize Workspace",
-    description: "Set up or tidy this folder for ongoing work with agents.",
-    prompt: `Organize this workspace so people can find and use its materials and agents can understand how to work here. Set up missing essentials on a first visit and maintain the existing organization on later visits.
-
+    id: "setup-workspace",
+    name: "Set Up Workspace",
+    description: "Define this workspace’s purpose, instructions and working preferences.",
+    prompt: `Set up or review this workspace's instructions. Use the user's language.
 ${WORKSPACE_ENTRY_GUIDANCE}
 
-Inspect the actual materials, purpose, existing entry points, indexes, and folder conventions first. Briefly explain what is already in place and what would help. Infer the appropriate scope from the workspace and the user's request; do not require a setup-versus-maintenance or quick-versus-deep choice. Ask a focused question only when the purpose, ownership, or a necessary decision cannot be established from the available context.
-
+Read existing guidance, available purpose and relevant materials first. If the purpose is unclear, especially for an empty workspace, ask one short question about what the user wants to do here and wait before writing. Reuse known answers. Never invent preferences or treat a one-off task as a lasting rule.
 Follow the user's established language, filenames, storage habits, and directory structure. Reuse existing knowledge and support locations, including research wikis and task records. Keep directories shallow and organize by actual function or responsibility, adding other dimensions only when useful. Do not impose a fixed template, prebuild empty folders, or create child workspaces automatically. Reference shared and external material in place rather than duplicating it.
 
 Establish missing essentials
@@ -21,10 +19,15 @@ Create AGENTS.md only when no canonical or legacy entry exists. Keep the entry c
 
 When a legacy entry needs migration, propose its exact rename or merge into AGENTS.md, a recoverable backup under .agent/, and the affected links. Execute only an already authorized concrete migration. Preserve originals until the approved merge and links have been verified; do not create a second root entry or a redirect file.
 
-Maintain organization and navigation
-Improve clearly agent-maintained indexes, directory maps, links, and continuation sections. Check that they lead to the actual materials and outputs and reflect validated task status. Preserve useful history, pending decisions, approvals, and pauses. Reuse existing topic records rather than creating parallel summaries. Leave substantive synthesis, cross-session memory correction, and experience extraction to Dreaming; this command establishes and maintains the structure in which that knowledge lives.
+Keep changes minimal. Update only agent-maintained instructions. Do not move business files, create empty folders, publish a purpose, send messages or schedule tasks. Suggest a short public purpose separately only when useful. Report changes and unresolved decisions.`,
+  },
+  {
+    id: "organize-workspace",
+    name: "Organize Files",
+    description: "Organize files and folders and archive earlier versions after approval.",
+    prompt: `Review this workspace's files and propose a concrete plan with current and proposed paths. Wait for confirmation before moving, renaming, replacing or archiving human files. Execute only a confirmed plan, preserving recoverable originals. This action alone is not confirmation. Honor prior explicit approval covering the same plan. Preserve established conventions.
+${WORKSPACE_ENTRY_GUIDANCE}
 
-Deep organization
 When someone opens a task folder, they should see the current deliverable and everything they need to use it. Keep all agent-only materials in the hidden .agent/ folder, out of the user’s everyday view. Place the latest deliverable directly in the task folder. When it replaces a previous edition, keep that edition under old_versions/YYMMDD/ with the files it needs to open.
 
 Task/
@@ -58,24 +61,8 @@ Verify the resulting entry points and links. Record substantive organization cha
 Use the user's established language preference or the workspace's usual language for replies, new documents, filenames, and folder names. Preserve established language conventions and fixed structural names.`,
   },
   {
-    id: "prepare-handoff",
-    name: "Prepare Handoff",
-    description: "Organize the context someone needs to take over.",
-    prompt: `Prepare a handoff that lets a colleague or another agent continue the work in this workspace.
-
-${WORKSPACE_ENTRY_GUIDANCE}
-
-Read the workspace guide, task records, and existing outputs. Explain the goal and background, confirmed decisions, current progress, locations of key materials and outputs, outstanding tasks, unresolved questions, and where to start next. Distinguish work that can proceed from matters requiring the user's confirmation, and preserve the existing boundaries and authorized scope.
-
-Use clear headings and directly usable references so the recipient can understand and continue the work. Preserve source locations and provenance. Identify missing or outdated information without inventing unconfirmed facts.
-
-Save a new handoff file in an appropriate existing task/category location within this workspace, following its storage conventions. Use an unused filename and preserve earlier handoffs. Keep source materials and their paths unchanged. Update only clearly agent-maintained indexes or task entry points, preserving user-authored content; if ownership is unclear, leave the existing file untouched and include the proposed update in the new handoff. Tell me where it is and what the recipient most needs to know. Prepare the handoff without automatically carrying out the subsequent work.
-
-Use the user's established language preference or the workspace's usual language for the handoff and reply.`,
-  },
-  {
     id: "dreaming",
-    name: "Dreaming",
+    name: "Update Knowledge Base",
     description: "Build linked, source-backed knowledge from this workspace's materials.",
     prompt: `Turn this workspace's accumulated information and experience into a useful, source-backed knowledge base for future work. Read substantive materials, connect information across documents, and create or improve linked topic pages. Treat the workspace as a living knowledge wiki, using its existing organization and the user's habits.
 

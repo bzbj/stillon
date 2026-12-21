@@ -32,14 +32,29 @@ describe("workspace entry preset migration", () => {
     const commands = [
       { id: "__proto__", name: "Custom", prompt: original.prompt },
       { id: "custom", name: "Custom copy", prompt: original.prompt },
-      { ...defaults.find(item => item.id === "prepare-handoff")!, prompt: "My handoff rules" },
-      { ...defaults[0]!, prompt: original.prompt },
+      { id: "prepare-handoff", name: "Custom handoff", prompt: "My handoff rules" },
+      { ...defaults[1]!, prompt: original.prompt },
     ]
     const migrated = migrateQuickCommandDefaults({ global: commands })
     expect(migrated.global.slice(0, 3)).toEqual(commands.slice(0, 3))
     expect(migrated.global.map(item => item.id)).toEqual(commands.map(item => item.id))
-    expect(migrated.global[3]).toEqual(defaults[0])
+    expect(migrated.global[3]).toEqual(defaults[1])
     expect(migrateQuickCommandDefaults({ global: [] }).global).toEqual([])
     expect(migrateQuickCommandDefaults(undefined)).toEqual(defaultQuickCommands())
   })
+})
+
+test("replaces the shipped workspace actions once and leaves local copies and overrides alone", () => {
+  const shipped = {
+    id: "organize-workspace", name: "Organize Workspace",
+    description: "Set up or tidy this folder for ongoing work with agents.",
+    prompt: legacyPrompts.find(item => item.id === "organize-workspace")!.prompt,
+  }
+  const custom = { ...shipped, id: "custom" }
+  const migrated = migrateQuickCommandDefaults({ global: [shipped, custom], workspaces: { mine: [shipped] } })
+  expect(migrated.global).toEqual([defaults[0]!, defaults[1]!, custom])
+  expect(migrated.workspaces.mine).toEqual([shipped])
+  expect(migrateQuickCommandDefaults(migrated)).toEqual(migrated)
+  expect(migrateQuickCommandDefaults({ global: [defaults[0]!, shipped] }).global).toEqual(defaults.slice(0, 2))
+  expect(defaults.map(item => item.name)).toEqual(["Set Up Workspace", "Organize Files", "Update Knowledge Base"])
 })

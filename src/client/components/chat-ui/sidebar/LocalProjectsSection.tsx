@@ -46,7 +46,6 @@ interface Props {
   renderChatRow: (chat: SidebarChatRow) => ReactNode
   onShowArchivedProject?: (projectId: string) => void
   onRunQuickCommand?: (projectId: string, command: QuickCommand) => void
-  onOpenSchedules?: (projectId: string) => void
   onIntroduction?: (projectId: string) => void
   onManageWorkspaceCommands?: (projectId: string) => void
   onNewLocalChat?: (localPath: string) => void
@@ -72,7 +71,6 @@ interface SortableProjectGroupProps {
   renderChatRow: (chat: SidebarChatRow) => ReactNode
   onShowArchivedProject?: (projectId: string) => void
   onRunQuickCommand?: (projectId: string, command: QuickCommand) => void
-  onOpenSchedules?: (projectId: string) => void
   onIntroduction?: (projectId: string) => void
   onManageWorkspaceCommands?: (projectId: string) => void
   onNewLocalChat?: (localPath: string) => void
@@ -239,7 +237,6 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
   renderChatRow,
   onShowArchivedProject,
   onRunQuickCommand,
-  onOpenSchedules,
   onIntroduction,
   onManageWorkspaceCommands,
   onNewLocalChat,
@@ -328,7 +325,6 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
           onShowArchived={() => onShowArchivedProject?.(groupKey)}
           workspaceId={groupKey}
           onRunQuickCommand={onRunQuickCommand ? command => onRunQuickCommand(groupKey, command) : undefined}
-          onOpenSchedules={onOpenSchedules ? () => onOpenSchedules(groupKey) : undefined}
           onManageCommands={onManageWorkspaceCommands ? () => onManageWorkspaceCommands(groupKey) : undefined}
           onHide={() => onHideProject?.(groupKey)}
           onIntroduction={onIntroduction ? () => onIntroduction(groupKey) : undefined}
@@ -388,7 +384,6 @@ const LocalProjectsSectionImpl = function LocalProjectsSection({
   renderChatRow,
   onShowArchivedProject,
   onRunQuickCommand,
-  onOpenSchedules,
   onIntroduction,
   onManageWorkspaceCommands,
   onNewLocalChat,
@@ -507,7 +502,6 @@ const LocalProjectsSectionImpl = function LocalProjectsSection({
           renderChatRow={renderChatRow}
           onShowArchivedProject={onShowArchivedProject}
           onRunQuickCommand={onRunQuickCommand}
-          onOpenSchedules={onOpenSchedules}
           onIntroduction={onIntroduction}
           onManageWorkspaceCommands={onManageWorkspaceCommands}
           onNewLocalChat={onNewLocalChat}

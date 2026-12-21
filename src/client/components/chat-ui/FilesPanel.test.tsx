@@ -37,7 +37,8 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
         const panel = useRightSidebarStore(state => state.projects[projectId]?.rightPanel)
         const address = useRightSidebarStore(state => state.projectBrowser[projectId]?.address)
         window.finishTurn = () => setRunning(false)
-        return panel === "files" ? createElement(FilesPanel, {
+        return panel === "files" || panel === "outputs" ? createElement(FilesPanel, {
+          outputsOnly: panel === "outputs", onShowFiles: () => store.togglePanel(projectId, "files"),
           projectId, projectTitle: "Example workspace", running, conversationId: "chat",
           onClose: () => store.hidePanel(projectId),
           onOpenFile: (path, previewable) => openWorkspaceFile(buildProjectRenderablePreviewUrl(projectId, path), previewable, projectId, address => {
@@ -149,39 +150,29 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
       await spin.waitFor()
       expect(await readme.isVisible()).toBe(true)
       const reportOutput = outputs.getByRole("button", { name: "report", exact: true })
-      await reportOutput.waitFor()
+
       await busyRefresh.waitFor({ state: "hidden" })
       expect(await refresh.isEnabled()).toBe(true)
       expect(await refresh.getAttribute("aria-busy")).toBe("false")
       expect(await spin.count()).toBe(0)
       expect(Number(await refresh.getAttribute("data-refresh-duration"))).toBeGreaterThanOrEqual(495)
-      expect(await outputs.getByRole("listitem").count()).toBe(6)
-      await outputs.getByRole("button", { name: "Show all (7)" }).click()
+      expect(await outputs.count()).toBe(0)
+      const openOutputs = () => page.evaluate(() => (window as any).filesStore.getState().togglePanel("workspace", "outputs"))
+      await openOutputs()
+      await reportOutput.waitFor()
+      expect(await page.getByRole("tree").count()).toBe(0)
       expect(await outputs.getByRole("listitem").count()).toBe(7)
       await reportOutput.click({ button: "right" })
       await page.getByRole("menuitem", { name: "Show in tree" }).click()
       const indexRow = page.getByRole("treeitem", { name: "index.html" })
       await page.waitForFunction(() => document.activeElement?.getAttribute("title") === "index.html")
       expect(await indexRow.getAttribute("aria-selected")).toBe("true")
-      const toggleOutputs = outputs.getByRole("button", { name: /Outputs/ })
-      await toggleOutputs.click()
       await page.reload()
-      await toggleOutputs.waitFor()
-      expect(await toggleOutputs.getAttribute("aria-expanded")).toBe("false")
       await readme.waitFor()
       updated = true
-      const scan = Promise.withResolvers<void>()
-      scanGate = scan.promise
-      const nextScan = page.waitForResponse("**/api/projects/*/artifacts?*")
       await page.evaluate(() => (window as any).finishTurn())
       await page.getByRole("treeitem", { name: "new.txt" }).waitFor()
-      await busyRefresh.waitFor()
-      await Bun.sleep(500)
-      expect(await busyRefresh.isVisible()).toBe(true)
-      scan.resolve()
-      await nextScan
       await busyRefresh.waitFor({ state: "hidden" })
-
       const report = page.getByRole("treeitem", { name: "report.pdf" })
       if (local) {
         const opened = page.waitForRequest("**/api/preview-targets/test/action")
@@ -206,7 +197,11 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
         expect(download.suggestedFilename()).toBe("report.pdf")
         expect(await readFile((await download.path())!)).toEqual(Buffer.from([0, 255, 42]))
       }
-      await toggleOutputs.click()
+      const scan = Promise.withResolvers<void>()
+      scanGate = scan.promise
+      await openOutputs()
+      await page.getByRole("status", { name: "Loading outputs" }).waitFor({ state: "attached" })
+      scan.resolve()
       await reportOutput.click()
       await page.getByLabel("Browser address").waitFor()
       expect(await page.getByLabel("Browser address").textContent()).toBe("/api/projects/workspace/preview/output/report/index.html")
