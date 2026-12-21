@@ -35,6 +35,8 @@ test("API success with a stuck tunnel switches the complete route, then recovers
   expect(await compiler.exited, compileError).toBe(0)
   const keys = newDeviceKeys(), gateway = newDeviceKeys()
   let clock = Date.now(), heartbeats = 0, connections = 0
+  let unavailable = false
+  const connectivity: boolean[] = []
   const versions: unknown[] = []
   const cloud = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request): Promise<Response> {
     if (new URL(request.url).pathname === "/health") return Response.json({ ok: true })
@@ -46,6 +48,7 @@ test("API success with a stuck tunnel switches the complete route, then recovers
     if (input.action === "heartbeat") {
       versions.push(input.payload.clientVersion)
       heartbeats++
+      if (unavailable) return Response.json({ error: "SERVICE_UNAVAILABLE" }, { status: 503 })
       const snapshot = await Bun.file(output).json()
       return Response.json({ state: snapshot.config.transport.proxyURL ? "online" : "connecting", leases: [] })
     }
@@ -69,7 +72,11 @@ test("API success with a stuck tunnel switches the complete route, then recovers
     throw new Error("Timed out waiting for connector routing fixture")
   }
   try {
-    connector = await createConnector({ dataDir, targetOrigin: "http://127.0.0.1:9", localSecret: randomToken(), name: () => "Fixture", frpcPath: binary, environment, now: () => clock })
+    connector = await createConnector({ followups: {
+      connection: (_, online) => { connectivity.push(online) },
+      beat: () => ({ changes: [], received: [] }),
+      receive: () => {},
+    }, dataDir, targetOrigin: "http://127.0.0.1:9", localSecret: randomToken(), name: () => "Fixture", frpcPath: binary, environment, now: () => clock })
     const initial = await until(() => Bun.file(output).json(), value => value.config.transport.proxyURL === "")
     for (const name of ["http_proxy", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "no_proxy"]) expect(initial.environment[name]).toBeUndefined()
     expect(connector.diagnostics().routing?.route).toBe("direct")
@@ -87,6 +94,17 @@ test("API success with a stuck tunnel switches the complete route, then recovers
     clock += 3_000
     await until(async () => connector!.diagnostics(), value => value.state === "online")
     expect(versions.at(-1)).toBe(APP_VERSION)
+    // A transient control-plane outage need not tear down the tunnel.
+    expect(connectivity.at(-1)).toBe(true)
+    unavailable = true
+    clock += 16_000
+    await until(async () => connector!.diagnostics(), value => value.state === "offline")
+    expect(connectivity.at(-1)).toBe(false)
+    unavailable = false
+    clock += 60_000
+    await until(async () => connector!.diagnostics(), value => value.state === "online")
+    expect(connectivity.at(-1)).toBe(true)
+    expect(connections).toBe(2)
     // A healthy direct probe during an idle interval moves the entire route
     // back to direct without changing the binding or provider environment.
     clock += 300_001

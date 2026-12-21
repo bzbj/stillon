@@ -390,9 +390,11 @@ export class TaskFollowups {
     } catch (error) {
       if (error instanceof Error && error.message === "Target unavailable") return this.update(row, "check")
       if (this.stopped) return
+      // Reconnection or a newer notice may already have queued an immediate
+      // refresh while this request was in flight. Keep that retry deadline.
       this.db
         .query(
-          "UPDATE follow_intent SET delivery='offline',dirty=1,failures=failures+1,retry=? WHERE parent=? AND request=? AND delivery IN ('waiting','offline','ready')",
+          "UPDATE follow_intent SET delivery='offline',dirty=1,failures=failures+1,retry=? WHERE parent=? AND request=? AND dirty=0 AND delivery IN ('waiting','offline','ready')",
         )
         .run(Date.now() + Math.min(300000, 5000 * 2 ** Math.min(6, row.failures)), row.parent, row.request)
       return

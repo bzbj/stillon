@@ -151,3 +151,47 @@ test("a remote takeover closes the task without importing private content or sta
     rmSync(dir,{recursive:true,force:true})
   }
 })
+
+test("a lost reply cannot postpone a reconnect or cause a duplicate interpretation", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "follow-reconnect-"))
+  const events = new WorkspaceEvents(dir)
+  const source = { projectId: "a", provider: "codex" }
+  const store = { getChat: () => source, requireChat: () => source, getProject: () => true } as unknown as EventStore
+  const started = Promise.withResolvers<void>()
+  const pending = Promise.withResolvers<Response>()
+  let reviews = 0, reads = 0
+  const agent = {
+    canContinueDelegation: () => true,
+    reviewDelivery: () => { reviews++ },
+  } as unknown as AgentCoordinator
+  const follow = new TaskFollowups(events, store, agent, async () => {
+    if (++reads === 1) {
+      started.resolve()
+      return pending.promise
+    }
+    return Response.json({ chat: "child", state: "completed", text: "done", questions: [] })
+  }, () => true)
+  try {
+    events.planDelegation("parent", "host:b", "request", "new", "B")
+    follow.plan("parent", "request", "interpret", "root")
+    events.recordDelegation("parent", "request", "host:b:t", null)
+    follow.connection("owner", true)
+    follow.accepted("parent", "request", true)
+    await started.promise
+    follow.connection("owner", false)
+    follow.connection("owner", true)
+    pending.resolve(new Response(null, { status: 503 }))
+    for (let i = 0; i < 100 && !reviews; i++) await Bun.sleep(10)
+    expect(reviews).toBe(1)
+    follow.connection("owner", false)
+    follow.connection("owner", true)
+    await Bun.sleep(100)
+    expect(follow.cards("parent")[0].delivery).toBe("started")
+    expect(reviews).toBe(1)
+  } finally {
+    pending.resolve(new Response(null, { status: 503 }))
+    await follow.stop()
+    events.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
