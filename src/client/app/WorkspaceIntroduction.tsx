@@ -1,3 +1,6 @@
+import { WorkspaceAvatarPicker } from "../components/WorkspaceAvatarPicker"
+import { WorkspaceAvatar } from "../components/WorkspaceAvatar"
+import { Copy } from "lucide-react"
 import { useState } from "react"
 import { WORKSPACE_DESCRIPTION_LIMIT } from "../../shared/workspace-description"
 import type { SidebarProjectGroup } from "../../shared/types"
@@ -15,9 +18,11 @@ import type { StillOnSocket } from "./socket"
 
 export function WorkspaceIntroduction({
   project,
+  onCopyPath,
   socket,
   close,
 }: {
+  onCopyPath?: (path: string) => void
   project: SidebarProjectGroup
   socket: StillOnSocket
   close: () => void
@@ -29,6 +34,7 @@ export function WorkspaceIntroduction({
   const length = Array.from(text).length
   const projectId = project.groupKey
 
+  const [avatar, setAvatar] = useState(false)
   const [name, setName] = useState(project.sidebarTitle ?? "")
   const [saved, setSaved] = useState(name)
   async function rename() {
@@ -67,10 +73,18 @@ export function WorkspaceIntroduction({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Edit workspace</DialogTitle>
+          <DialogTitle>Workspace Settings</DialogTitle>
           <DialogDescription className="break-all">{project.realTitle}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
+          <Button variant="ghost" onClick={() => setAvatar(true)}>
+            <WorkspaceAvatar workspaceId={project.groupKey} className="size-8" /> Change avatar
+          </Button>
+          <WorkspaceAvatarPicker workspaceId={project.groupKey} title={project.title} open={avatar} onOpenChange={setAvatar} />
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={project.localPath}>{project.localPath}</span>
+            <Button variant="ghost" size="icon" title="Copy Path" aria-label="Copy Path" onClick={() => onCopyPath?.(project.localPath)}><Copy className="size-4" /></Button>
+          </div>
           <form
             className="flex items-center gap-2"
             onSubmit={(e) => {

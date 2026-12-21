@@ -55,7 +55,7 @@ interface BrowserPanelProps {
   canOpenHostFiles?: boolean
   onOpenHostFile?: (filePath: string, action: "open_default") => void
   onClose: () => void
-  onRunQuickAction: (command: string) => void
+  onRunQuickAction?: (command: string) => void
 }
 
 function BrowserToolbarButton({
@@ -193,7 +193,7 @@ function BrowserPanelImpl({
   }, [])
 
   const runQuickAction = useCallback((command: string) => {
-    onRunQuickAction(command)
+    onRunQuickAction?.(command)
     postRunRefreshTimeoutsRef.current.forEach((timeoutId) => window.clearTimeout(timeoutId))
     postRunRefreshTimeoutsRef.current = [1_000, 2_000].map((delay) => window.setTimeout(() => {
       refreshLocalServers({ silent: true })
@@ -247,7 +247,7 @@ function BrowserPanelImpl({
     }
   }, [])
 
-  const quickActionsSection = (
+  const quickActionsSection = onRunQuickAction && (
     <div className="space-y-1.5">
       <div className="flex items-center gap-2 pl-1 text-sm font-medium mb-3">
         <Zap className="h-4 w-4 text-muted-foreground" />

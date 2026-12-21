@@ -1,3 +1,11 @@
+import { Globe } from "lucide-react"
+import { WorkspaceSetup } from "../components/WorkspaceSetup"
+import { WorkspaceTools } from "../components/chat-ui/ChatNavbar"
+import { normalizeQuickCommands } from "../../shared/quick-commands"
+import { DEFAULT_QUICK_COMMANDS } from "../../shared/quick-command-defaults"
+import { sidebarSessionKey, useRightSidebarStore } from "../stores/rightSidebarStore"
+import { buildProjectRenderablePreviewUrl } from "../../shared/project-file-urls"
+import { executeResourceAction, openWorkspaceFile } from "../components/ResourceLink"
 import { useWorkspaceDispatch } from "./useWorkspaceDispatch"
 import { resolveHomeProject } from "../lib/defaultProject"
 import { useOutletContext, useSearchParams } from "react-router-dom"
@@ -7,6 +15,8 @@ import { LocalDev } from "../components/LocalDev"
 import type { StillOnState } from "./useStillOnState"
 import { StartupPart } from "./StartupReadiness"
 
+const FilesPanel = lazy(() => import("../components/chat-ui/FilesPanel").then(module => ({ default: module.FilesPanel })))
+const BrowserPanel = lazy(() => import("../components/chat-ui/BrowserPanel").then(module => ({ default: module.BrowserPanel })))
 const SchedulesPanel = lazy(() => import("../components/chat-ui/SchedulesPanel").then(module => ({ default: module.SchedulesPanel })))
 
 export function LocalProjectsPage() {
@@ -14,15 +24,34 @@ export function LocalProjectsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const guest = useWorkspaceSharingStore(store => store.view?.mode === "guest") || isSharedWorkspaceBrowser()
-  const project = state.sidebarData.projectGroups.find(group => group.groupKey === searchParams.get("workspace"))
+
   const selectedProject = resolveHomeProject(state.sidebarData.projectGroups, searchParams.get("workspace"), state.defaultProjectId)
   const dispatchWorkspace = useWorkspaceDispatch(state.socket, guest ? null : selectedProject?.groupKey)
-  const open = !guest && Boolean(project) && searchParams.get("schedules") === "1"
-  const close = () => { const next = new URLSearchParams(searchParams); next.delete("schedules"); setSearchParams(next, { replace: true }) }
+  const project = selectedProject
+  const sessionKey = sidebarSessionKey(project?.groupKey ?? "", null)
+  const navigateBrowser = useRightSidebarStore(store => store.navigateBrowser)
+  const panel = searchParams.get("schedules") === "1" ? "schedules" : searchParams.get("panel")
+  const open = !guest && project && (panel === "schedules" || panel === "outputs" || panel === "files" || panel === "browser") ? panel : undefined
+  function show(next?: string) {
+    if (!project) return
+    const params = new URLSearchParams({ workspace: project.groupKey })
+    if (next) params.set("panel", next)
+    setSearchParams(params, { replace: true })
+  }
+  const close = () => show()
+  const toggle = (next: string) => show(open === next ? undefined : next)
+  const setup = normalizeQuickCommands(state.appSettings?.quickCommands).global.find(action =>
+    action.id === "setup-workspace" && action.name === "Set Up Workspace" && action.prompt === DEFAULT_QUICK_COMMANDS[0]?.prompt)
 
   return (
     <div className="flex flex-1 min-w-0 min-h-0 relative">
-    <div className="flex flex-1 min-w-0 flex-col">
+    <div className="relative flex flex-1 min-w-0 flex-col">
+      {!guest && project && <div className="absolute right-3 top-3 z-10 flex items-center">
+        <WorkspaceTools rightPanel={open} onToggleSchedules={() => toggle("schedules")}
+          onToggleOutputs={() => toggle("outputs")} onToggleFiles={() => toggle("files")} />
+        <button type="button" className="rounded-lg px-1.5 py-2 aria-pressed:bg-muted" aria-label="Browser"
+          title="Browser" aria-pressed={open === "browser"} onClick={() => toggle("browser")}><Globe className="size-4" /></button>
+      </div>}
       <StartupPart name="route" />
       <LocalDev
         machineName={state.machineName ?? undefined}
@@ -32,6 +61,9 @@ export function LocalProjectsPage() {
         projectGroups={state.sidebarData.projectGroups}
         sidebarReady={state.sidebarReady}
         selectedProject={selectedProject}
+        setupAction={!guest && project && setup && state.appSettings && state.sidebarReady &&
+          <WorkspaceSetup key={project.groupKey} project={project} action={setup} onRun={state.handleRunQuickCommand}
+            disabled={state.quickCommandStarting || state.isStartingNewConversation || !state.composerPreferencesReady} />}
         onDispatch={dispatchWorkspace}
         onSelectedProjectChange={(projectId) => setSearchParams({ workspace: projectId }, { replace: true })}
         defaultProjectId={state.defaultProjectId}
@@ -55,11 +87,24 @@ export function LocalProjectsPage() {
         onResolveLocalPath={state.handleResolveLocalPath}
       />
     </div>
-    {open && project && <aside aria-label="Workspace schedules" className="absolute inset-0 z-30 bg-background md:static md:w-[400px] md:shrink-0"><Suspense fallback={<p role="status" className="p-4">Loading schedules…</p>}><SchedulesPanel
+    {open && project && <aside key={project.groupKey} aria-label="Workspace tools" className="absolute inset-0 z-30 bg-background lg:static lg:w-[400px] md:shrink-0"><Suspense fallback={<p role="status" className="p-4">Loading…</p>}>
+    {open === "browser" ? <BrowserPanel projectId={project.groupKey} sessionKey={sessionKey}
+      socket={state.socket} localPath={project.localPath} onClose={close} />
+    : open === "schedules" ? <SchedulesPanel
       projectId={project.groupKey} projectTitle={project.title} socket={state.socket} status={state.connectionStatus} onClose={close}
       onNewConversation={text => state.handleCreateScheduledChat(project.groupKey, text)}
       onEditConversation={state.handleOpenScheduleConversation}
-    /></Suspense></aside>}
+    /> : <FilesPanel projectId={project.groupKey} projectTitle={project.title}
+      running={false} outputsOnly={open === "outputs"} onShowFiles={() => show("files")} onClose={close}
+      onOpenFile={async (path, previewable, action) => {
+        const url = buildProjectRenderablePreviewUrl(project.groupKey, path)
+        if (action && action !== "preview") await executeResourceAction(url, action, project.groupKey)
+        else await openWorkspaceFile(url, previewable, project.groupKey, address => {
+          navigateBrowser(sessionKey, address)
+          show("browser")
+        })
+      }} />}
+    </Suspense></aside>}
     </div>
   )
 }

@@ -117,7 +117,7 @@ const sidebarItems = [
   },
   {
     id: "skills",
-    label: "Skills & Prompts",
+    label: "Skills & Actions",
     icon: BookText,
     subtitle: "Manage globally installed agent skills from the active skill lock file.",
   },
@@ -2798,7 +2798,7 @@ function OwnerSettingsPage() {
                   /></div>
                 ) : selectedPage === "skills" ? (
                   <div className="space-y-5">
-                    <SegmentedControl value={commandsTab} onValueChange={setCommandsTab} options={[{ value: "skills", label: "Skills" }, { value: "prompts", label: "Preset Prompts" }, { value: "shortcuts", label: "Keyboard Shortcuts" }]} />
+                    <SegmentedControl value={commandsTab} onValueChange={setCommandsTab} options={[{ value: "skills", label: "Skills" }, { value: "prompts", label: "Global Actions" }, { value: "shortcuts", label: "Keyboard Shortcuts" }]} />
                     {commandsTab === "skills" ? <SkillsSection state={state} /> : commandsTab === "prompts" ? <QuickCommandsEditor global commands={normalizeQuickCommands(appSettings?.quickCommands).global} disabled={!appSettings || state.connectionStatus !== "connected"} onSave={global => state.handleWriteAppSettings({ quickCommands: { global } })} /> : <div className="border-b border-border">
                     <SettingsRow title="Send message" description="Shift+Enter always inserts a new line. On touch devices, Enter inserts a new line.">
                       <Select value={appSettings?.chatSendShortcut ?? "enter"}

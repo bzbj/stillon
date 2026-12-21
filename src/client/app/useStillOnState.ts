@@ -1633,14 +1633,18 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
       }
 
       const { projectId } = await resolveProjectIdForStartChat(intent)
-      await createChatForProject(projectId)
+      if (intent.kind === "project_request") {
+        navigate(`/?${new URLSearchParams({ workspace: projectId })}`)
+        setSidebarOpen(false)
+        setCommandError(null)
+      } else await createChatForProject(projectId)
     } catch (error) {
       setCommandError(error instanceof Error ? error.message : String(error))
       if (propagateError) throw error
     } finally {
       setStartingLocalPath(null)
     }
-  }, [createChatForProject, resolveProjectIdForStartChat])
+  }, [createChatForProject, navigate, resolveProjectIdForStartChat])
 
   const handleOpenScheduleConversation = useCallback((chatId: string, draft: string) => {
     const drafts = useChatInputStore.getState()

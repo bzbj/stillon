@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react"
-import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderTree, RefreshCw, X } from "lucide-react"
+import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderTree, Layers, RefreshCw, X } from "lucide-react"
 import { DEFAULT_ARTIFACT_LIMIT, type ProjectArtifactsResponse } from "../../../shared/project-artifacts"
 import { PROJECT_TREE_MAX_ENTRIES, type ProjectTreeEntry, type ProjectTreeResponse } from "../../../shared/project-tree"
 import { copyTextToClipboard } from "../../lib/clipboard"
@@ -13,6 +13,8 @@ import { FilesOutputs, openFileContextMenu } from "./FilesOutputs"
 import { ContextMenu, ContextMenuTrigger } from "../ui/context-menu"
 
 type Props = {
+  outputsOnly?: boolean
+  onShowFiles?: () => void
   projectId: string
   projectTitle: string
   running: boolean
@@ -38,7 +40,7 @@ export function FilesPanel(props: Props) {
   return <ProjectFilesPanel key={JSON.stringify([props.projectId, epoch])} {...props} />
 }
 
-function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, onClose, onOpenFile }: Props) {
+function ProjectFilesPanel({ outputsOnly, onShowFiles, projectId, projectTitle, running, conversationId, onClose, onOpenFile }: Props) {
   const expanded = useRightSidebarStore(state => state.projectFiles[projectId]?.expanded ?? noExpanded)
   const setExpanded = useRightSidebarStore(state => state.setFileExpanded)
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>(() => Object.create(null))
@@ -46,6 +48,7 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [completedRefresh, setCompletedRefresh] = useState(0)
   const [outputs, setOutputs] = useState<ProjectArtifactsResponse>()
+  const [scanFailed, setScanFailed] = useState(false)
   const [outputsLoading, setOutputsLoading] = useState(true)
   const refreshing = refreshVersion !== completedRefresh
   const [revealPath, setRevealPath] = useState<string>()
@@ -109,20 +112,20 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
         const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/artifacts?limit=${DEFAULT_ARTIFACT_LIMIT}`, {
           cache: "no-store", signal: controller.signal,
         })
-        if (!response.ok) return
+        if (!response.ok) throw new Error()
         const result = await response.json() as ProjectArtifactsResponse
-        if (!controller.signal.aborted) setOutputs(result)
+        if (!controller.signal.aborted) { setOutputs(result); setScanFailed(false) }
       } catch {
-        // The directory tree stays usable if the optional scan fails.
+        if (!controller.signal.aborted) setScanFailed(true)
       } finally {
         if (!controller.signal.aborted) setOutputsLoading(false)
       }
     }
 
-    const scanning = scan()
+    const scanning = outputsOnly ? scan() : Promise.resolve()
     if (refreshVersion > 0) {
       const paths = useRightSidebarStore.getState().projectFiles[projectId]?.expanded ?? noExpanded
-      const loadingDirectories = Promise.all(["", ...paths].map(directory => load(directory, true)))
+      const loadingDirectories = outputsOnly ? Promise.resolve() : Promise.all(["", ...paths].map(directory => load(directory, true)))
       const minimumDuration = new Promise<void>(resolve => {
         timer = setTimeout(resolve, 500)
       })
@@ -135,7 +138,7 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
       controller.abort()
       clearTimeout(timer)
     }
-  }, [load, projectId, refreshVersion])
+  }, [load, outputsOnly, projectId, refreshVersion])
 
   useEffect(() => {
     const pending = requests.current
@@ -146,8 +149,8 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
   }, [])
 
   useEffect(() => {
-    for (const directory of ["", ...expanded]) load(directory)
-  }, [expanded, load])
+    if (!outputsOnly) for (const directory of ["", ...expanded]) load(directory)
+  }, [expanded, load, outputsOnly])
 
   useEffect(() => {
     const previous = previousRun.current
@@ -196,6 +199,7 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
     if (!await copyTextToClipboard(path)) throw new Error("Couldn’t copy the relative path.")
   })
   const reveal = (path: string) => {
+    onShowFiles?.()
     setActionError(undefined)
     const parts = path.split("/")
     for (let index = 1; index < parts.length; index++) {
@@ -261,18 +265,23 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
 
   return <div className="flex h-full min-h-0 flex-col border-l border-border bg-background md:min-w-[370px]">
     <div className="flex h-[49px] shrink-0 items-center gap-2 border-b border-border px-3">
-      <FolderTree className="size-4 shrink-0" />
-      <span className="flex-1 truncate text-sm font-medium" title={projectTitle}>{projectTitle}</span>
-      <Button variant="ghost" size="icon" className="size-8" aria-label="Refresh files" title="Refresh files"
+      {outputsOnly ? <Layers className="size-4 shrink-0" /> : <FolderTree className="size-4 shrink-0" />}
+      <span className="flex-1 truncate text-sm font-medium" title={projectTitle}>{outputsOnly ? "Outputs · " : ""}{projectTitle}</span>
+      <Button variant="ghost" size="icon" className="size-8" aria-label={outputsOnly ? "Refresh outputs" : "Refresh files"} title={outputsOnly ? "Refresh outputs" : "Refresh files"}
         disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
         <RefreshCw className={refreshing ? "size-4 animate-spin" : "size-4"} />
       </Button>
-      <Button variant="ghost" size="icon" className="size-8" aria-label="Close files" title="Close files" onClick={onClose}><X className="size-4" /></Button>
+      <Button variant="ghost" size="icon" className="size-8" aria-label={outputsOnly ? "Close outputs" : "Close files"} title={outputsOnly ? "Close outputs" : "Close files"} onClick={onClose}><X className="size-4" /></Button>
     </div>
     {actionError && <p role="alert" className="px-3 py-2 text-xs text-destructive">{actionError}</p>}
-    <FilesOutputs projectId={projectId} projectTitle={projectTitle} data={outputs} loading={refreshVersion === 0 && outputsLoading} capabilities={capabilities}
+    {outputsOnly ? <>
+      <p className="px-4 py-3 text-xs text-muted-foreground">Up to {DEFAULT_ARTIFACT_LIMIT} recently modified documents, spreadsheets, presentations, PDFs and web pages in this workspace. Includes source files.</p>
+      {scanFailed && <p role="alert" className="px-4 text-sm text-destructive">Scan failed. Refresh to retry.</p>}
+      {!scanFailed && !outputsLoading && !outputs?.items.length && <p className="px-4 text-sm text-muted-foreground">No matching files found.</p>}
+      <FilesOutputs projectId={projectId} projectTitle={projectTitle} data={outputs} loading={outputsLoading} capabilities={capabilities}
       onActivate={(item, action) => void runAction(() => onOpenFile(item.path, item.previewable, action))}
       onCopy={copyPath} onShowInTree={reveal} />
+    </> :
     <div role="tree" aria-label="Workspace files" className="min-h-0 flex-1 overflow-y-auto p-2">
       {items.map(item => {
         if ("row" in item) {
@@ -322,6 +331,6 @@ function ProjectFilesPanel({ projectId, projectTitle, running, conversationId, o
           </div>}
         </div>
       })}
-    </div>
+    </div>}
   </div>
 }

@@ -428,14 +428,14 @@ test("saved stock presets migrate to AGENTS.md on startup and remain migrated af
   const filePath = await createTempFilePath()
   const defaults = defaultQuickCommands().global
   const legacy = legacyWorkspacePresets.find(item => item.id === "organize-workspace" && item.revision === "1509a26")!
-  const saved = { ...defaults[0]!, prompt: legacy.prompt }
+  const saved = { ...defaults[1]!, prompt: legacy.prompt }
   const edited = { ...defaults[2]!, prompt: "Use agent.md for my custom brief." }
   const commands = { global: [edited, saved], workspaces: { workspace: [saved] } }
   await writeFile(filePath, JSON.stringify({ theme: "dark", quickCommands: commands }))
   const manager = new AppSettingsManager(filePath)
   try {
     await manager.initialize()
-    const expected = { global: [edited, defaults[0]!], workspaces: commands.workspaces }
+    const expected = { global: [edited, defaults[1]!], workspaces: commands.workspaces }
     expect(manager.getSnapshot().quickCommands).toEqual(expected)
     expect(JSON.parse(await readFile(filePath, "utf8")).quickCommands).toEqual(expected)
     await manager.writePatch({ machineName: "Test computer" })

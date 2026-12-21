@@ -1,13 +1,10 @@
-import { useId, useState, type KeyboardEvent } from "react"
-import { ChevronDown, ChevronRight } from "lucide-react"
-import { DEFAULT_ARTIFACT_LIMIT, type ProjectArtifact, type ProjectArtifactsResponse } from "../../../shared/project-artifacts"
+import { type KeyboardEvent } from "react"
+import { type ProjectArtifact, type ProjectArtifactsResponse } from "../../../shared/project-artifacts"
 import type { LinkCapabilities } from "../../lib/linkCapabilities"
-import { useRightSidebarStore } from "../../stores/rightSidebarStore"
 import { getTreeFileAppearance } from "../file-prominence-icons"
 import { OpenExternalContextMenuContent, type FileAction } from "../open-external-menu"
 import { ContextMenu, ContextMenuTrigger } from "../ui/context-menu"
 
-const visibleCount = 6
 const relativeTime = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "short" })
 
 function modifiedLabel(timestamp: number) {
@@ -40,11 +37,6 @@ type Props = {
 }
 
 export function FilesOutputs({ projectId, projectTitle, data, loading, capabilities, onActivate, onCopy, onShowInTree }: Props) {
-  const [all, setAll] = useState(false)
-  const collapsed = useRightSidebarStore(state => state.projectFiles[projectId]?.outputsCollapsed ?? false)
-  const setCollapsed = useRightSidebarStore(state => state.setOutputsCollapsed)
-  const listId = useId()
-
   if (!data?.items.length && !data?.partial) {
     if (!loading) return null
     return <div role="status" aria-label="Loading outputs" className="space-y-2 border-b border-border px-4 py-3">
@@ -53,18 +45,9 @@ export function FilesOutputs({ projectId, projectTitle, data, loading, capabilit
     </div>
   }
 
-  const items = data.items.slice(0, all ? DEFAULT_ARTIFACT_LIMIT : visibleCount)
-  const Chevron = collapsed ? ChevronRight : ChevronDown
-  return <section aria-label="Workspace outputs" className="flex max-h-[40%] min-h-0 shrink-0 flex-col border-b border-border">
-    <button type="button" aria-controls={listId} aria-expanded={!collapsed} onClick={() => setCollapsed(projectId, !collapsed)}
-      className="flex shrink-0 items-center gap-2 px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-      <Chevron aria-hidden="true" className="size-4 text-muted-foreground" />
-      <span className="font-medium">Outputs</span>
-      <span className="text-xs text-muted-foreground">{data.items.length}</span>
-    </button>
-    <div id={listId} hidden={collapsed} className="min-h-0 overflow-y-auto px-2 pb-2">
+  return <section aria-label="Workspace outputs" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
       <ul role="list" aria-label="Outputs">
-        {items.map(item => {
+        {data.items.map(item => {
           const slash = item.path.lastIndexOf("/")
           const parent = slash < 0 ? "" : item.path.slice(0, slash)
           const title = /^index\.html?$/i.test(item.name) ? parent.split("/").at(-1) || projectTitle : item.name
@@ -91,9 +74,6 @@ export function FilesOutputs({ projectId, projectTitle, data, loading, capabilit
           </li>
         })}
       </ul>
-      {!all && data.items.length > visibleCount && <button type="button" className="px-2 py-1 text-xs underline"
-        onClick={() => setAll(true)}>Show all ({data.items.length})</button>}
       {data.partial && <p className="px-2 pt-1 text-xs text-muted-foreground">Some folders were skipped</p>}
-    </div>
   </section>
 }

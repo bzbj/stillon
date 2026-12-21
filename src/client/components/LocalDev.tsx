@@ -40,6 +40,7 @@ interface LocalDevProps {
   projectGroups: SidebarProjectGroup[]
   sidebarReady: boolean
   selectedProject: SidebarProjectGroup | null
+  setupAction?: ReactNode
   onDispatch?: React.ComponentProps<typeof ChatInput>["onDispatch"]
   onSelectedProjectChange: (projectId: string) => void
   defaultProjectId: string | null
@@ -158,6 +159,7 @@ export function LocalDev({
   projectGroups,
   sidebarReady,
   selectedProject,
+  setupAction,
   onDispatch,
   onSelectedProjectChange,
   defaultProjectId,
@@ -291,7 +293,7 @@ export function LocalDev({
                     type="button"
                     aria-label="Choose workspace"
                     disabled={!sidebarReady || guest || isStartingConversation}
-                    className="inline-flex h-8 max-w-full items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted/70 disabled:opacity-50"
+                    className="inline-flex h-8 min-w-0 max-w-full items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted/70 disabled:opacity-50"
                   >
                     {selectedProject ? <WorkspaceAvatar workspaceId={selectedProject.groupKey} className="size-6 shrink-0" /> : <FolderOpen className="h-4 w-4 shrink-0" />}
                     <span className="max-w-[240px] truncate">{selectedProject?.sidebarTitle ?? selectedProject?.title ?? (sidebarReady ? "Choose a workspace" : "Loading workspaces")}</span>
@@ -340,6 +342,7 @@ export function LocalDev({
                   </button>
                 </PopoverContent>
               </Popover>
+              {setupAction}
             </div>
 
             {sidebarReady && projectGroups.length === 0 ? (

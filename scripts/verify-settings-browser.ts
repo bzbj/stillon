@@ -273,7 +273,7 @@ try {
     stage = entries[i]!.name + ": settings entry"
     await p.goto(entries[i]!.origin + "/settings")
     await p.locator("#machine-name").waitFor()
-    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Agent Engines", "Usage", "Skills & Prompts", "Appearance", "Sound", "Network", "Remote access", ...(i === 0 ? ["Storage"] : []), "Integrations", "About"])
+    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Agent Engines", "Usage", "Skills & Actions", "Appearance", "Sound", "Network", "Remote access", ...(i === 0 ? ["Storage"] : []), "Integrations", "About"])
     if (i === 0 && process.platform === "darwin") {
       await settings(p, i, "storage")
       await p.getByRole("button", { name: "Save space…" }).waitFor()
@@ -304,7 +304,7 @@ try {
     await settings(p, i, "keybindings")
     assert.equal(await p.getByRole("button", { name: "Keyboard Shortcuts", exact: true }).getAttribute("aria-pressed"), "true")
     await settings(p, i, "quick-commands")
-    assert.equal(await p.getByRole("button", { name: "Preset Prompts", exact: true }).getAttribute("aria-pressed"), "true")
+    assert.equal(await p.getByRole("button", { name: "Global Actions", exact: true }).getAttribute("aria-pressed"), "true")
     await p.screenshot({ path: path.join(output, entries[i]!.name + ".png"), fullPage: true })
     checks.push(entries[i]!.name + ": original controls, navigation, onboarding, provider tabs, upgrade prompt, collapsed notes and saves")
   }
