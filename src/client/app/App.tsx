@@ -1,3 +1,4 @@
+import { resolveHomeProject } from "../lib/defaultProject"
 import { CloudOff } from "lucide-react"
 import { ComputerSwitcher } from "./ComputerSwitcher"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
@@ -177,6 +178,9 @@ function StillOnLayout({ cacheScope, sidebarView, startupCheckId }: { cacheScope
   }, [location.pathname])
   const chatSoundPreference = useChatSoundPreferencesStore((store) => store.chatSoundPreference)
   const chatSoundId = useChatSoundPreferencesStore((store) => store.chatSoundId)
+  const sidebarProjectId = location.pathname === "/"
+    ? resolveHomeProject(state.sidebarData.projectGroups, new URLSearchParams(location.search).get("workspace"), state.defaultProjectId)?.groupKey ?? null
+    : state.activeProjectId
   const showMobileOpenButton = location.pathname === "/"
   const machineName = state.machineName
   const appPageTitle = getAppPageTitle(isSharedWorkspaceBrowser() ? state.sidebarData.projectGroups[0]?.title : machineName, getNotificationTitleCount(state.sidebarData))
@@ -250,7 +254,7 @@ function StillOnLayout({ cacheScope, sidebarView, startupCheckId }: { cacheScope
       workspaceCollapseVersions={state.workspaceCollapseVersions}
       onWriteWorkspaceCollapsed={state.appSettings && state.connectionStatus === "connected" ? state.handleWriteWorkspaceCollapsed : undefined}
       onForkChat={handleSidebarForkChat}
-      currentProjectId={state.activeProjectId}
+      currentProjectId={sidebarProjectId}
       keybindings={state.keybindings}
       onRenameChat={handleSidebarRenameChat}
       onShareChat={handleSidebarShareChat}
@@ -288,7 +292,7 @@ function StillOnLayout({ cacheScope, sidebarView, startupCheckId }: { cacheScope
     machineName,
     showMobileOpenButton,
     state.activeChatId,
-    state.activeProjectId,
+    sidebarProjectId,
     state.quickCommandStarting,
     state.composerPreferencesReady,
     state.appSettings,

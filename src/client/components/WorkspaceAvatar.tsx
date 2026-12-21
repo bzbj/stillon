@@ -20,6 +20,12 @@ export interface WorkspaceActivity {
   attention: boolean
 }
 
+export function useWorkspaceColor(id?: string) {
+  const config = useWorkspaceAvatarsStore(state => state.config)
+  const safe = useOptionalAppearance()?.safeMode
+  return id ? workspaceAvatarChoice(safe ? defaultWorkspaceAvatars() : config, id).color : undefined
+}
+
 export function WorkspaceAvatar({ workspaceId, className, activity, label = "Workspace" }: {
   workspaceId: string; className?: string; activity?: WorkspaceActivity; label?: string
 }) {

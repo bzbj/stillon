@@ -873,9 +873,9 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
   const historyPaginationRef = useRef<HistoryPaginationState | null>(null)
   const historyRequestTokenRef = useRef(0)
   const historyLoadInFlightRef = useRef(false)
-  const draftChatIds = useChatInputStore(useShallow((state) => Object.keys(state.drafts).sort()))
+  const draftChatIds = useChatInputStore(useShallow((state) => Object.keys(state.drafts).filter(id => !id.startsWith("home:")).sort()))
   const attachmentDraftChatIds = useChatInputStore(
-    useShallow((state) => Object.keys(state.attachmentDrafts).sort())
+    useShallow((state) => Object.keys(state.attachmentDrafts).filter(id => !id.startsWith("home:")).sort())
   )
   const chatSubscriptionDebugRef = useRef(0)
   const lastStartingRenderedTraceIdRef = useRef<string | null>(null)
@@ -2226,10 +2226,14 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
   }, [standaloneShareUrl])
 
   const handleCompose = useCallback(() => {
+    if (activeProjectId) {
+      void handleCreateChat(activeProjectId)
+      return
+    }
     navigate("/")
     setSidebarOpen(false)
     setCommandError(null)
-  }, [navigate])
+  }, [activeProjectId, handleCreateChat, navigate])
 
   const openSidebar = useCallback(() => setSidebarOpen(true), [])
   const closeSidebar = useCallback(() => setSidebarOpen(false), [])

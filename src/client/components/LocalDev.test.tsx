@@ -17,9 +17,22 @@ const props: ComponentProps<typeof LocalDev> = {
 test("starting a new conversation preserves the home heading and has no intermediate transcript", () => {
   for (const isStartingConversation of [false, true]) {
     const html = renderToStaticMarkup(createElement(LocalDev, { ...props, isStartingConversation }))
-    expect(html).toContain("What would you like to build?")
+    expect(html).toContain("Choose a workspace")
     expect(html).not.toContain("Starting conversation…")
     expect(html).not.toContain('aria-label="Starting conversation"')
     expect(html).toContain(`aria-busy="${isStartingConversation}"`)
   }
+})
+
+test("the selected workspace is the home identity, including its custom title and description", () => {
+  const selectedProject = {
+    groupKey: "research", title: "Project", realTitle: "Project", sidebarTitle: "Research",
+    description: "Company reports", localPath: "/tmp/research", chats: [], previewChats: [],
+    olderChats: [], defaultCollapsed: false,
+  }
+  const html = renderToStaticMarkup(createElement(LocalDev, { ...props, selectedProject, projectGroups: [selectedProject] }))
+  expect(html).toContain("Research")
+  expect(html).toContain("Company reports")
+  expect(html).toContain('aria-label="Choose workspace"')
+  expect(html).not.toContain("What would you like to build?")
 })
