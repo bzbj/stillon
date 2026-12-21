@@ -6,7 +6,7 @@ import path from "node:path"
 import { buildWindowsServicePowerShell, encodeWindowsPowerShell, getWindowsServicePaths } from "../service/windows"
 import { waitUntil } from "./control"
 import { exists } from "./files"
-import { stopWindowsEncodedProcesses, stopWindowsServiceProcesses } from "./processes"
+import { requireVisibleWatchdog, stopWindowsEncodedProcesses, stopWindowsServiceProcesses } from "./processes"
 
 test.skipIf(process.platform !== "win32")("long registered command identities do not exceed the cleanup helper command-line limit", async () => {
   const encoded = encodeWindowsPowerShell(`#${"x".repeat(9_500)}\r\nStart-Sleep -Seconds 120`)
@@ -15,8 +15,10 @@ test.skipIf(process.platform !== "win32")("long registered command identities do
   const exited = new Promise<void>((resolve, reject) => { child.once("exit", () => resolve()); child.once("error", reject) })
   try {
     await new Promise<void>((resolve, reject) => { child.once("spawn", () => resolve()); child.once("error", reject) })
+    await requireVisibleWatchdog(encoded)
     await stopWindowsEncodedProcesses(encoded)
     await exited
+    await expect(requireVisibleWatchdog(encoded)).rejects.toThrow("Verify running")
   } finally { child.kill(); await exited }
 }, 30_000)
 

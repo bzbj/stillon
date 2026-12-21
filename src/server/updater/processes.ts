@@ -8,26 +8,40 @@ import os from "node:os"
 import path from "node:path"
 
 /** Task Scheduler can leave conhost's PowerShell/Bun children alive after /End. */
-export async function stopWindowsEncodedProcesses(encoded: string) {
+export function stopWindowsEncodedProcesses(encoded: string) {
+  return inspectWatchdog(encoded, "stop")
+}
+
+export function requireVisibleWatchdog(encoded: string) {
+  return inspectWatchdog(encoded, "check")
+}
+
+async function inspectWatchdog(encoded: string, mode: "stop" | "check") {
   if (!/^[A-Za-z0-9+/=]{32,}$/.test(encoded)) throw new Error("Missing native task command identity")
   const script = [
     "$ErrorActionPreference = 'Stop'",
     "$expected = [IO.File]::ReadAllText($env:STILLON_WATCHDOG_IDENTITY_FILE)",
-    "function Find-Owned { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('conhost.exe','powershell.exe') -and $_.CommandLine -and [regex]::Match($_.CommandLine, '(?i)(?:^|\\s)-EncodedCommand\\s+([A-Za-z0-9+/=]+)(?:\\s|$)').Groups[1].Value -eq $expected }) }",
-    "$deadline = [DateTime]::UtcNow.AddSeconds(10)",
-    "do {",
-    "  $owned = Find-Owned",
-    "  if ($owned.Count -eq 0) { exit 0 }",
-    "  foreach ($candidate in $owned) {",
-    "    $current = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $candidate.ProcessId)",
-    "    if ($null -eq $current -or $current.CreationDate -ne $candidate.CreationDate -or $current.CommandLine -ne $candidate.CommandLine) { continue }",
-    "    $ErrorActionPreference = 'Continue'",
-    "    & \"$env:SystemRoot\\System32\\taskkill.exe\" /PID ([string]$current.ProcessId) /T /F 2>$null | Out-Null",
-    "    $ErrorActionPreference = 'Stop'",
-    "  }",
-    "  Start-Sleep -Milliseconds 100",
-    "} while ([DateTime]::UtcNow -lt $deadline)",
-    "if ((Find-Owned).Count -gt 0) { throw 'An owned native service process did not exit' }",
+    "function Find-Owned { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('conhost.exe','powershell.exe') -and $_.CommandLine -and [regex]::Match($_.CommandLine, '(?i)(?:^|\\s)-EncodedCommand\\s+([A-Za-z0-9+/=]+)(?:\\s|$)').Groups[1].Value -ceq $expected }) }",
+    ...(mode === "check" ? [
+      "$visible = @(Find-Owned | Where-Object { $_.Name -eq 'powershell.exe' })",
+      "if ($visible.Count -ne 1) { throw 'Cannot identify a single running StillOn watchdog. Restart Windows and retry before switching services.' }",
+      "exit 0",
+    ] : [
+      "$deadline = [DateTime]::UtcNow.AddSeconds(10)",
+      "do {",
+      "  $owned = Find-Owned",
+      "  if ($owned.Count -eq 0) { exit 0 }",
+      "  foreach ($candidate in $owned) {",
+      "    $current = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $candidate.ProcessId)",
+      "    if ($null -eq $current -or $current.CreationDate -ne $candidate.CreationDate -or $current.CommandLine -ne $candidate.CommandLine) { continue }",
+      "    $ErrorActionPreference = 'Continue'",
+      "    & \"$env:SystemRoot\\System32\\taskkill.exe\" /PID ([string]$current.ProcessId) /T /F 2>$null | Out-Null",
+      "    $ErrorActionPreference = 'Stop'",
+      "  }",
+      "  Start-Sleep -Milliseconds 100",
+      "} while ([DateTime]::UtcNow -lt $deadline)",
+      "if ((Find-Owned).Count -gt 0) { throw 'An owned native service process did not exit' }",
+    ]),
   ].join("\r\n")
   // Re-encoding a long PATH-bearing launch command can exceed CreateProcess's
   // command-line limit. Keep the helper command fixed-size and the payload local.
@@ -35,7 +49,7 @@ export async function stopWindowsEncodedProcesses(encoded: string) {
   const file = path.join(directory, "command.txt")
   try {
     await writeFile(file, encoded, { mode: 0o600 })
-    assertCommandSucceeded("Stop owned native service process tree", await runServiceCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodeWindowsPowerShell(script)], {
+    assertCommandSucceeded(mode === "check" ? "Verify running StillOn watchdog before upgrade" : "Stop owned native service process tree", await runServiceCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodeWindowsPowerShell(script)], {
       env: { ...process.env, STILLON_WATCHDOG_IDENTITY_FILE: file },
     }))
   } finally {

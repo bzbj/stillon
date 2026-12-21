@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, CornerDownLeft, Ellipsis, ExternalLink, Globe, Home, Minus, Play, Plus, RefreshCw, SquareArrowOutUpRight, Trash2, Zap } from "lucide-react"
+import { ArrowLeft, ArrowRight, CornerDownLeft, Ellipsis, ExternalLink, Globe, Home, Minus, Play, Plus, RefreshCw, SquareArrowOutUpRight, Trash2, X, Zap } from "lucide-react"
 import { memo, useCallback, useEffect, useRef, useState, type FocusEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react"
 import { normalizeProjectPreviewAddress } from "../../../shared/project-file-urls"
 import type { LocalHttpServerInfo, ProjectQuickAction } from "../../../shared/protocol"
@@ -92,6 +92,7 @@ function BrowserPanelImpl({
   localPath,
   canOpenHostFiles = false,
   onOpenHostFile,
+  onClose,
   onRunQuickAction,
 }: BrowserPanelProps) {
   const browserState = useRightSidebarStore((store) => store.projectBrowser[sessionKey])
@@ -428,6 +429,9 @@ function BrowserPanelImpl({
               {Math.round(zoom * 100)}%
             </TooltipContent>
           </Tooltip>
+          <BrowserToolbarButton label="Close preview" onClick={onClose}>
+            <X className="h-4 w-4" />
+          </BrowserToolbarButton>
         </div>
         <div className="min-h-0 flex-1 overflow-hidden">
           {!address ? (

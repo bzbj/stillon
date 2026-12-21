@@ -1,3 +1,4 @@
+import { checkTransitionAccess, disableCompletedSetup, waitForLogs } from "./windows-transition"
 import { execFileSync } from "node:child_process"
 import { isDeepStrictEqual } from "node:util"
 import { preflight } from "./storage-preflight"
@@ -17,8 +18,8 @@ import { UpdateEngine, probeRuntime, verifyRuntime } from "../updater/engine"
 import { withWorkerLease } from "../updater/lease"
 import { atomicJson, exists, json, manifest, sameManifest, type Manifest } from "../updater/files"
 import { FINISHED_PHASES, newerRelease, releaseTag, type UpdateControl, type UpdateDeployment, type UpdateRunnerStatus, type UpdateState } from "../updater/model"
-import { DEFAULT_WORKER, retireInstaller, installUpdateWorker, macosUpdaterPlist, wakeUpdateWorker, windowsUpdaterXml, type WorkerIdentity } from "../updater/native"
-import { stopWindowsEncodedProcesses } from "../updater/processes"
+import { DEFAULT_WORKER, SETUP_WORKER, retireInstaller, installUpdateWorker, macosUpdaterPlist, wakeUpdateWorker, windowsUpdaterXml, type WorkerIdentity } from "../updater/native"
+import { requireVisibleWatchdog, stopWindowsEncodedProcesses } from "../updater/processes"
 import { captureServiceRegistration, verifyServiceRegistration, windowsServiceCommand, windowsServiceHash, type ServiceRegistration } from "../updater/registration"
 import { BUNDLE_FILE, installerSource, stagedWindowsRuntime, bunRelativePath, copyBundle, sha256, verifyBundle, validateBundle, type RuntimeBundle } from "./bundle"
 import { prepareRuntimeTransport } from "../connect/transport"
@@ -189,6 +190,14 @@ export async function requestDesktopTransition(source: string, root: string, rep
   if (newerRelease(version, bundle.version)) throw new Error("This installer is older than the running StillOn. Download a newer installer.")
   report?.("Checking registered services before the upgrade...")
   const snapshots = await captureKnownServices(oldDeployment)
+  if (oldDeployment.platform === "win32") await checkTransitionAccess(runServiceCommand, snapshots.app.nativeXml!, snapshots.updater?.nativeXml)
+  if (oldDeployment.platform === "win32" && await exists(path.join(root, "setup.json")) &&
+      (await json<{ phase: string }>(path.join(root, "setup.json"))).phase === "enabled") {
+    const user = await runServiceCommand("whoami.exe", [])
+    assertCommandSucceeded("Inspect setup owner", user)
+    const command = windowsUpdaterXml(oldDeployment, user.stdout.trim(), new Date(), SETUP_WORKER).match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)?.[1]
+    if (command) await disableCompletedSetup(runServiceCommand, command)
+  }
   const id = randomUUID()
   const direct = stagedWindowsRuntime(source, root) && source !== oldRuntime
   const newRuntime = direct ? source : path.join(root, "releases", "desktop-" + bundle.buildId + "-" + id)
@@ -305,6 +314,10 @@ export function nativeTransitionEffects(t: DesktopTransition): TransitionNativeE
   return {
     async check() {
       await verifyServiceRegistration(t.app.registration!)
+      if (old.platform === "win32") {
+        await checkTransitionAccess(runServiceCommand, t.app.nativeXml!, t.updater?.nativeXml)
+        await requireVisibleWatchdog(t.app.registration!.windowsCommand!)
+      }
       if (!t.updater) {
         if (!old.controllerUpdates) throw new Error("Missing legacy updater snapshot")
         return
@@ -320,6 +333,7 @@ export function nativeTransitionEffects(t: DesktopTransition): TransitionNativeE
     },
     async install() {
       if (old.platform === "win32") await stopNative(old, false, t.app.registration?.windowsCommand)
+      if (old.platform === "win32") await waitForLogs(runServiceCommand, managedLaunch(old))
       const launch = managedLaunch(next)
       if (next.platform === "darwin") launch.macosProxy = macServiceProxy(Buffer.from(t.app.bytes, "base64"), generateLaunchAgentPlist(managedLaunch(old)))
       await resolveServiceBackend(next.platform).install({ launch, run: runServiceCommand, log: console.log, warn: console.warn })
