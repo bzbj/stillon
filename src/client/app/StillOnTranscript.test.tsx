@@ -631,6 +631,8 @@ test("working copy is reserved for active work and keeps actionable states expli
   const render = (status: string) => renderToStaticMarkup(<ProcessingMessage status={status} />)
   const running = render("running")
   expect(running).toContain("working-label")
+  expect(running).not.toContain("-top-2")
+  expect(renderToStaticMarkup(<ProcessingMessage beforeQueue />)).toContain("-top-2")
   expect(running).toContain("animate-shiny-text")
   expect(render("waiting_for_user")).toContain("Waiting...")
   expect(render("stopping")).toContain("Stopping...")
