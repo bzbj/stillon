@@ -370,6 +370,18 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
   async function releaseReservation() {
     if (await exists(request) && (await json<UpdateState>(request)).id === t.id) await unlink(request)
   }
+  // The engine has no journal yet. A failed timer restore must leave a
+  // retryable transition, even when the original app never stopped.
+  async function restoreBeforeSwitch(reason: string) {
+    try {
+      await native.restoreUpdater()
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      await save("recovery-required", "Could not restore the update schedule. Reopen the installer to retry. " + detail)
+      throw error
+    }
+    await save("failed", reason)
+  }
   let checked: RuntimeBundle | undefined
   if (t.phase === "queued") {
     try {
@@ -391,7 +403,7 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       await releaseReservation()
-      if ((await json<DesktopTransition>(file)).phase === "switching") await native.restoreUpdater()
+      if ((await json<DesktopTransition>(file)).phase === "switching") return restoreBeforeSwitch(reason)
       await save("failed", reason)
       return
     }
@@ -399,9 +411,7 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
   // Interruption between disabling the timer and publishing the update request.
   if (!await exists(stateFile) || (await json<UpdateState>(stateFile)).id !== t.id) {
     await releaseReservation()
-    await native.restoreUpdater()
-    await save("failed", "Migration was interrupted before switching. The original installation was kept.")
-    return
+    return restoreBeforeSwitch("Migration was interrupted before switching. The original installation was kept.")
   }
   const engine = new UpdateEngine(old, {
     async prepare(state) {

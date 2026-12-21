@@ -302,3 +302,27 @@ test.skipIf(process.platform !== "darwin")("proxy and daily schedule survive whi
   expect(macosUpdaterPlist(d)).toContain("<false/><key>StartInterval</key><integer>86400")
   expect(macosUpdaterPlist(d, TRANSITION_WORKER)).toContain("<true/><key>StartInterval</key><integer>60")
 })
+
+desktopTest("failed updater restoration before switching records recovery and retries without replacing the app", async () => {
+  const f = await fixture()
+  const file = path.join(f.root, TRANSITION_FILE)
+  const blocked = {
+    ...f.native,
+    stopUpdater: async () => { throw Error("timer stop failed") },
+    restoreUpdater: async () => { throw Error("timer restore denied") },
+  }
+  await expect(withWorkerLease(f.t.oldDeployment, () => executeDesktopTransition(f.t, blocked))).rejects.toThrow("timer restore denied")
+  const pending = await json<DesktopTransition>(file)
+  expect(pending.phase).toBe("recovery-required")
+  expect(pending.error).toContain("timer restore denied")
+  expect(await exists(path.join(f.root, "request.json"))).toBe(false)
+  await expect(withWorkerLease(f.t.oldDeployment, () => executeDesktopTransition(pending, blocked))).rejects.toThrow("timer restore denied")
+  expect((await json<DesktopTransition>(file)).phase).toBe("recovery-required")
+  await withWorkerLease(f.t.oldDeployment, () => executeDesktopTransition(pending, f.native))
+  expect((await json<DesktopTransition>(file)).phase).toBe("failed")
+  expect(f.counts.updaterRestore).toBe(1)
+  expect(f.counts.install).toBe(0)
+  expect(f.counts.restore).toBe(0)
+  expect((await appStatus(f.t.oldDeployment))?.version).toBe("1.0.0")
+  expect(await readFile(path.join(f.dataRoot, "history.json"), "utf8")).toBe("original chat history")
+}, 30_000)
