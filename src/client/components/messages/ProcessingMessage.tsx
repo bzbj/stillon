@@ -44,16 +44,18 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 interface ProcessingMessageProps {
+  beforeQueue?: boolean
   status?: string
   latest?: HydratedTranscriptMessage
 }
 
-export function ProcessingMessage({ status, latest }: ProcessingMessageProps) {
+export function ProcessingMessage({ status, latest, beforeQueue }: ProcessingMessageProps) {
   const label = status && STATUS_LABELS[status]
   const isFailed = status === "failed" || status === "stop_failed"
 
   return (
-    <MetaRow className="ml-[1px]">
+    // Move 8px of the preceding row’s padding below the status without resizing the list footer.
+    <MetaRow className={beforeQueue ? "ml-[1px] relative -top-2" : "ml-[1px]"}>
       <MetaContent>
         {!label ? (
           <WorkingLabel latest={latest} />
