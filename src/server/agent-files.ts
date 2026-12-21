@@ -60,7 +60,7 @@ export async function agentFiles(
   if (!response?.ok) return response ?? reply({ error: "UNAVAILABLE" }, 404)
   if (outputs) {
     const data: ProjectArtifactsResponse = await response.json()
-    return reply({ ...data, items: data.items.map((item) => ({ ...item, fileRef: ref(item.path) })) })
+    return reply({ ...data, items: data.items.filter(item => !item.missing).map(({ sources: _sources, ...item }) => ({ ...item, fileRef: ref(item.path) })) })
   }
   const data: ProjectTreeResponse = await response.json()
   return reply({

@@ -7,7 +7,7 @@ Open Workspace Actions from the workspace menu. Desktop menus support hover and 
 - Update Knowledge Base synthesizes linked topics from original materials.
 - Prepare Handoff is retired from the stock list. Customized copies remain available.
 
-The top toolbar opens Automations, Outputs, Files and Browser. Outputs lists up to 50 matching workspace files ordered by modification time. The scan can include source materials. Show in tree switches to Files and reveals the path.
+The top toolbar opens Automations, Outputs, Files and Browser. Check This Chat and Workspace in Outputs, follow a final reply link with Go to Message, then use Show in Files to reveal the current file.
 
 Command definitions are persisted with the user's app settings, not inside business workspaces. Workspace commands use the stable workspace ID, so changing the sidebar name keeps them. Updates patch one scope at a time; serialized, atomic settings writes keep concurrent scope edits and existing settings intact.
 

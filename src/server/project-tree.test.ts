@@ -212,6 +212,8 @@ test("a signed Connect adapter request lists only the shared workspace", async (
   const response = await request(route)
   expect(response.status).toBe(200)
   expect((await response.json() as ProjectTreeResponse).entries.map(entry => entry.name)).toEqual(["example.md", "report.pdf"])
+  const chat = await server.store.createChat(project.id)
+  await server.store.appendMessage(chat.id, { _id: "delivery", createdAt: Date.now(), kind: "assistant_text", finalAnswer: true, text: "[Report](report.pdf)" })
   const outputs = await request(`/api/projects/${project.id}/artifacts`)
   expect(outputs.status).toBe(200)
   expect((await outputs.json()).items.map((item: { name: string }) => item.name)).toEqual(["report.pdf"])

@@ -1,100 +1,76 @@
 import { afterEach, expect, test } from "bun:test"
-import { execFileSync } from "node:child_process"
-import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import type { ProjectArtifactsResponse } from "../shared/project-artifacts"
-import { hasCommand } from "./process-utils"
-import { scanProjectArtifacts } from "./project-artifacts"
 import { startStillOnServer } from "./server"
 
 const cleanups: Array<() => Promise<unknown>> = []
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
-})
+afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
 
 async function fixture() {
   const temp = await mkdtemp(path.join(tmpdir(), "stillon-artifacts-"))
   cleanups.push(() => rm(temp, { recursive: true, force: true }))
   const root = path.join(temp, "workspace")
   await mkdir(root)
-  const put = async (name: string, time = 10) => {
-    const file = path.join(root, name)
-    await mkdir(path.dirname(file), { recursive: true })
-    await writeFile(file, "example")
-    await utimes(file, time, time)
-  }
-  const git = (directory: string, ...args: string[]) => execFileSync("git", ["-C", path.join(root, directory), ...args])
-  const scan = () => scanProjectArtifacts(root, new AbortController().signal)
-  return { root, temp, put, git, scan }
-}
-
-async function populate(put: Awaited<ReturnType<typeof fixture>>["put"]) {
-  for (const file of ["output/report/index.html", "docs/合同.docx", "notes.md", "build.config.html",
-    ".agent/report.html", "dist/index.html", "node_modules/x/index.html"]) await put(file)
-  await put("REPORT.PDF", 30)
-  await put("docs/合同.docx", 20)
-}
-
-for (const git of [false, true]) {
-  test.skipIf(git && !hasCommand("git"))(`scans and sorts outputs with ${git ? "Git" : "fallback ignore rules"}`, async () => {
-    const { root, temp, put, git: runGit, scan } = await fixture()
-    if (git) {
-      runGit("", "init", "-q")
-      await put("tracked.pdf", 5)
-      runGit("", "add", "tracked.pdf")
-    }
-    await populate(put)
-    await writeFile(path.join(root, ".gitignore"), "dist/\nnode_modules/\ntracked.pdf\n")
-    if (process.platform !== "win32") {
-      const outside = path.join(temp, "outside.pdf")
-      await writeFile(outside, "outside")
-      await symlink(outside, path.join(root, "outside.pdf"))
-    }
-    const result = await scan()
-    expect(result.partial).toBe(false)
-    expect(result.items.map(item => item.path)).toEqual([
-      "REPORT.PDF", "docs/合同.docx", "output/report/index.html", ...(git ? ["tracked.pdf"] : []),
-    ])
-    expect(result.items.at(2)).toMatchObject({ kind: "web", size: 7, previewable: true })
-  })
-}
-
-test.skipIf(!hasCommand("git"))("discovers repositories beneath Git and non-Git workspaces", async () => {
-  const { root, put, git, scan } = await fixture()
-  await put("container/nested/tracked.pdf")
-  await put("container/nested/hidden/output.html")
-  await writeFile(path.join(root, "container/nested/.gitignore"), "hidden/\n*.pdf\n")
-  git("container/nested", "init", "-q")
-  git("container/nested", "add", "-f", "tracked.pdf")
-  expect((await scan()).items.map(item => item.path)).toEqual(["container/nested/tracked.pdf"])
-  git("", "init", "-q")
-  await put("container/secret/nested/report.pdf")
-  git("container/secret/nested", "init", "-q")
-  await writeFile(path.join(root, ".git/info/exclude"), "secret/\n")
-  expect((await scan()).items.map(item => item.path)).toEqual(["container/nested/tracked.pdf"])
-})
-
-test("reports partial scans and serves bounded GET and HEAD responses", async () => {
-  const { root, temp, put } = await fixture()
-  await put("one.pdf", 10)
-  await put("two.pdf", 20)
-  const partial = await scanProjectArtifacts(root, new AbortController().signal, { candidates: 1, directories: 5, timeMs: 1500 })
-  expect(partial.partial).toBe(true)
-  expect(partial.items).toHaveLength(1)
-
   const server = await startStillOnServer({ dataDir: path.join(temp, "data"), port: 0, openBrowser: false, discoveryHome: temp })
   cleanups.push(() => server.stop())
-  const project = await server.store.openProject(root, "Example")
-  const origin = `http://127.0.0.1:${server.port}`
-  const route = `${origin}/api/projects/${project.id}/artifacts`
-  const response = await fetch(route + "?limit=1")
-  expect(response.status).toBe(200)
-  expect(response.headers.get("cache-control")).toBe("no-store")
-  expect((await response.json() as ProjectArtifactsResponse).items.map(item => item.name)).toEqual(["two.pdf"])
-  expect((await fetch(`${origin}/api/projects/missing/artifacts`)).status).toBe(404)
-  expect((await fetch(route, { method: "HEAD" })).headers.get("x-content-type-options")).toBe("nosniff")
-  const post = await fetch(route, { method: "POST", headers: { Origin: origin } })
-  expect(post.status).toBe(405)
-  expect(post.headers.get("allow")).toBe("GET, HEAD")
+  const store = server.store
+  const project = await store.openProject(root, "Example")
+  const chat = await store.createChat(project.id)
+  const origin = "http://127.0.0.1:" + server.port
+  const route = origin + "/api/projects/" + project.id + "/artifacts"
+  const list = async (query = ""): Promise<ProjectArtifactsResponse> => (await fetch(route + query)).json()
+  const answer = (text: string, time: number, id = chat.id, finalAnswer = true) => store.appendMessage(id, {
+    kind: "assistant_text", _id: "answer-" + time, createdAt: time, text, finalAnswer,
+  })
+  return { root, temp, store, project, chat, route, origin, list, answer }
+}
+
+test("indexes final replies, inline images and references, including previously saved deliveries", async () => {
+  const { root, temp, store, project, chat, route, list, answer } = await fixture()
+  await writeFile(path.join(root, "unused.pdf"), "input")
+  await writeFile(path.join(root, "a b.png"), "image")
+  await writeFile(path.join(root, "page.md"), "doc")
+  await writeFile(path.join(root, ".gitignore"), "ignored.pdf\n")
+  await symlink(path.join(temp, "data"), path.join(root, "outside"), process.platform === "win32" ? "junction" : "dir")
+  await answer("[working](unused.pdf)", 1, chat.id, false)
+  await answer("![pic](a%20b.png) [again](a%20b.png) [file][1]\n\n[1]: " + path.join(root,"page.md").replaceAll("\\","/"), 2)
+  await answer("[web](https://example.com) [external](../private.pdf) [hidden](.agent/private.pdf) [ignored](ignored.pdf) [escape](outside/a.pdf) `[code](unused.pdf)`",3)
+  const data = await list()
+  expect(data.items.map(item => item.path)).toEqual(["a b.png", "page.md"])
+  expect(data.items[0]?.sources?.length).toBe(1)
+  const other = await store.createChat(project.id)
+  await answer("[updated](page.md)", 5, other.id)
+  const latest = await list("?limit=1")
+  expect(latest.items[0]?.sources?.map(source => source.messageId)).toEqual(["answer-5","answer-2"])
+  expect((await list("?chatId=" + chat.id)).items[1]?.sources?.length).toBe(1)
+  expect((await list("?offset=" + latest.nextOffset)).items[0]?.path).toBe("a b.png")
+  const privateProject = await store.openProject(temp)
+  const foreign = await store.createChat(privateProject.id)
+  expect((await fetch(route + "?chatId=" + foreign.id)).status).toBe(404)
+  expect((await fetch(route,{method:"HEAD"})).headers.get("x-content-type-options")).toBe("nosniff")
+})
+
+test("older providers require a successful result, removal preserves files and later delivery restores the path", async () => {
+  const { root, chat, store, answer, route, origin, list } = await fixture()
+  const file = path.join(root,"model.csv")
+  await writeFile(file,"original")
+  await answer("[intermediate](old.csv)",1,chat.id,false)
+  await answer("[data](model.csv)",2,chat.id,false)
+  expect((await list()).items.length).toBe(0)
+  await store.appendMessage(chat.id,{kind:"result",_id:"done",createdAt:3,subtype:"success",isError:false,result:"",durationMs:10})
+  expect((await list()).items.map(item=>item.path)).toEqual(["model.csv"])
+  const request = { method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({path:"model.csv"}) }
+  expect((await fetch(route + "/remove", { ...request, headers: { Origin: "https://example.org" } })).status).toBe(403)
+  expect((await list()).items.length).toBe(1)
+  expect((await fetch(route+"/remove",request)).status).toBe(204)
+  expect((await list()).items).toEqual([])
+  expect(await readFile(file,"utf8")).toBe("original")
+  const later = Date.now() + 1
+  await answer("[again](model.csv)", later)
+  await rm(file)
+  const record = (await list()).items[0]
+  expect(record?.missing).toBe(true)
+  expect(record?.sources?.map(x=>x.deliveredAt)).toEqual([later])
 })

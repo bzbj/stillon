@@ -34,7 +34,7 @@ export function OpenExternalContextMenuContent({
         else onOpenExternal(action)
       }}><Icon className="size-4" />{label}</ContextMenuItem>
     })}
-    {onShowInTree && <ContextMenuItem onSelect={onShowInTree}><FolderTree className="size-4" />Show in tree</ContextMenuItem>}
+    {onShowInTree && <ContextMenuItem onSelect={onShowInTree}><FolderTree className="size-4" />Show in Files</ContextMenuItem>}
     {onCopyRelativePath && <ContextMenuItem onSelect={onCopyRelativePath}><Copy className="size-4" />Copy relative path</ContextMenuItem>}
   </ContextMenuContent>
 }

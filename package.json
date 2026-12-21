@@ -78,6 +78,7 @@
     "default-shell": "^2.2.0",
     "file-type": "^22.0.0",
     "ignore": "^7.0.17",
+    "mdast-util-from-markdown": "2.0.3",
     "openai": "^6.34.0",
     "qrcode.react": "4.2.0",
     "undici": "^7.30.1",

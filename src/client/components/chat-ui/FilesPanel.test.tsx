@@ -163,7 +163,7 @@ test.skipIf(!chromiumInstalled)("Files navigates, refreshes, persists and applie
       expect(await page.getByRole("tree").count()).toBe(0)
       expect(await outputs.getByRole("listitem").count()).toBe(7)
       await reportOutput.click({ button: "right" })
-      await page.getByRole("menuitem", { name: "Show in tree" }).click()
+      await page.getByRole("menuitem", { name: "Show in Files" }).click()
       const indexRow = page.getByRole("treeitem", { name: "index.html" })
       await page.waitForFunction(() => document.activeElement?.getAttribute("title") === "index.html")
       expect(await indexRow.getAttribute("aria-selected")).toBe("true")

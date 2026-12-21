@@ -58,11 +58,16 @@ The tree distinguishes **outputs** (web pages, PDF and office documents),
 **developer files** (source, configuration and extensionless
 files). Outputs use type-specific colors and a stronger label.
 
-The **Outputs** list above the tree shows recently modified outputs across the
-workspace. Select a row to use the same file action as in the tree, or choose
-**Show in tree** from its menu to reveal the file. The list starts with six
-entries and can show up to 50. It refreshes with the tree and remembers whether
-it is collapsed. The scan uses the same dotfile and Git ignore rules and stops
-after 1.5 seconds, 5,000 directories or 5,000 file candidates. It reports when
-the scan is incomplete. Chat links continue to use their existing preview and
-download behavior.
+The separate **Outputs** panel lists workspace files linked or embedded as
+images in final assistant replies. Open it from a conversation for **This Chat**
+or from home for **Workspace**. Switch to Workspace to see deliveries across
+accessible conversations. Files are grouped by path, newest delivery first,
+with 50 paths per page. A linked reference can appear here. A file created
+without a link will only appear in Files.
+
+**Go to Message** opens the original reply, including for missing files.
+Expand **Earlier deliveries** for older replies. Opening a file shows its
+current contents. Choose **Show in Files** from its menu to reveal its path.
+Hidden and Git-ignored files are excluded. Owners can **Remove from Outputs**
+across the workspace without deleting files or messages. A new delivery of
+the same path makes it visible again.

@@ -1,181 +1,105 @@
-import { spawn } from "node:child_process"
-import { lstat, readdir, realpath, stat } from "node:fs/promises"
 import path from "node:path"
-import { StringDecoder } from "node:string_decoder"
-import { ARTIFACT_EXTENSIONS, artifactKind } from "../shared/file-prominence"
+import { realpath, stat, readFile } from "node:fs/promises"
+import { createHash } from "node:crypto"
+import { artifactKind } from "../shared/file-prominence"
 import { fileRenderer } from "../shared/file-renderers"
-import { DEFAULT_ARTIFACT_LIMIT, MAX_ARTIFACT_LIMIT, type ProjectArtifact, type ProjectArtifactsResponse } from "../shared/project-artifacts"
-import { isHiddenEntryName, isHiddenTreePath } from "../shared/project-tree"
+import { DEFAULT_ARTIFACT_LIMIT, MAX_ARTIFACT_LIMIT, type ProjectArtifact, type ProjectArtifactsResponse, type OutputSource } from "../shared/project-artifacts"
+import { isHiddenTreePath } from "../shared/project-tree"
 import type { EventStore } from "./event-store"
 import { isWithinPreviewDirectory } from "./preview-browser"
-import { hasCommand } from "./process-utils"
 import { createIgnoreFilter, mapInBatches } from "./project-tree"
+import { outputLinks } from "./output-links"
+import { atomicJson } from "./updater/files"
 
-const scanLimits = { timeMs: 1500, directories: 5000, candidates: 5000 }
-const pathspecs = ARTIFACT_EXTENSIONS.map(extension => `:(icase)*.${extension}`)
-const pending = new Map<string, { controller: AbortController; result: Promise<ProjectArtifactsResponse>; readers: number }>()
+type Delivery = { messageId: string; deliveredAt: number; paths: string[] }
+type Index = {
+  revision: string
+  end: number
+  deliveries: Delivery[]
+  pending?: Delivery
+  explicit?: boolean
+}
 
-// Read Git's NUL-delimited output without buffering an unbounded repository listing.
-function gitPaths(directory: string, args: string[], signal: AbortSignal, max: number, include: (name: string) => boolean) {
-  return new Promise<{ ok: boolean; paths: string[]; capped: boolean }>(resolve => {
-    const paths: string[] = []
-    if (signal.aborted) return resolve({ ok: false, paths, capped: false })
-    const child = spawn("git", ["-c", "core.fsmonitor=false", "-C", directory, "ls-files", ...args], {
-      stdio: ["ignore", "pipe", "ignore"], windowsHide: true, signal, killSignal: "SIGKILL",
-    })
-    const decoder = new StringDecoder("utf8")
-    const seen = new Set<string>()
-    let tail = ""
-    let capped = false
-    child.stdout.on("data", (chunk: Buffer) => {
-      if (capped) return
-      const parts = (tail + decoder.write(chunk)).split("\0")
-      tail = parts.pop() ?? ""
-      for (const name of parts) {
-        if (!include(name) || seen.has(name)) continue
-        if (paths.length >= max) {
-          capped = true
-          child.kill("SIGKILL")
-          break
-        }
-        seen.add(name)
-        paths.push(name)
+// Derived data only. Rebuild lazily on restart or history rewrite, then consume
+// only appended transcript bytes. Never retain message text or tool arguments.
+const indexes = new WeakMap<EventStore, Map<string, Index>>()
+
+async function history(store: EventStore, projectId: string, root: string, chatId: string, signal: AbortSignal) {
+  let cache = indexes.get(store)
+  if (!cache) indexes.set(store, cache = new Map())
+  const previous = cache.get(chatId)
+  const checkpoint = await store.transcriptCheckpoint(chatId)
+  const reuse = previous && previous.end >= 0 && previous.revision === checkpoint.revision && previous.end <= checkpoint.end
+  if (reuse && previous.end === checkpoint.end) return previous.deliveries
+  const next: Index = reuse ? { ...previous, ...checkpoint, deliveries: previous.deliveries.slice() }
+    : { ...checkpoint, deliveries: [] }
+  const range = { start: reuse ? previous.end : 0, end: checkpoint.end }
+  for await (const entry of store.iterateMessages(chatId, range)) {
+    signal.throwIfAborted()
+    if (entry.kind === "assistant_text") {
+      next.pending = undefined
+      if (entry.hidden || entry.asyncQuestion) continue
+      const paths = [...outputLinks(entry.text, projectId, root)]
+      const delivery = { paths, messageId: entry._id, deliveredAt: entry.createdAt }
+      if (entry.finalAnswer) {
+        next.explicit = true
+        if (paths.length) next.deliveries.push(delivery)
+      } else if (paths.length) next.pending = delivery
+    } else if (entry.kind === "tool_call" || entry.kind === "tool_summary" || entry.kind === "tool_result") {
+      next.pending = undefined
+    } else if (entry.kind === "result" || entry.kind === "user_prompt" || entry.kind === "interrupted" || entry.kind === "context_cleared") {
+      if (entry.kind === "result" && entry.subtype === "success" && !entry.isError && !next.explicit && next.pending)
+        next.deliveries.push(next.pending)
+      next.pending = undefined
+      next.explicit = false
+    }
+  }
+  if (store.getChat(chatId)?.projectId !== projectId) return []
+  if (cache.get(chatId) === previous) cache.set(chatId, next)
+  return next.deliveries
+}
+
+function exclusion(store: EventStore, project: string, relative: string) {
+  const key = createHash("sha256").update(JSON.stringify([project, relative])).digest("hex")
+  return path.join(store.dataDir, "output-exclusions", key + ".json")
+}
+
+// A removal hides all deliveries up to the time of removal. A later delivery
+// reappears automatically. The original file and transcript stay intact.
+export async function removeOutput(req: Request, store: EventStore, projectId: string) {
+  if (!store.getProject(projectId)) return new Response(null, { status: 404 })
+  if (Number(req.headers.get("content-length") ?? Infinity) > 16384) return new Response(null, { status: 413 })
+  const body = await req.json().catch(() => null)
+  if (typeof body?.path !== "string" || !body.path || isHiddenTreePath(body.path) || path.isAbsolute(body.path))
+    return new Response(null, { status: 400 })
+  await atomicJson(exclusion(store, projectId, body.path), Date.now())
+  return new Response(null, { status: 204 })
+}
+
+async function inspect(root: string, relative: string, ignored: ReturnType<typeof createIgnoreFilter>) {
+  let parent = ""
+  const parts = relative.split("/")
+  for (const [index, segment] of parts.entries()) {
+    const leaf = index === parts.length - 1
+    const name = leaf ? segment : segment + "/"
+    if ((await ignored(parent, [name])).has(name)) return
+    const candidate = path.join(root, parent, segment)
+    try {
+      const actual = await realpath(candidate)
+      if (!isWithinPreviewDirectory(root, actual)) return
+      const canonical = path.relative(root, actual).split(path.sep).join("/")
+      if (isHiddenTreePath(canonical) || canonical !== [...parts.slice(0, index + 1)].join("/")) return
+      if (leaf) {
+        const info = await stat(actual)
+        if (info.isFile()) return { size: info.size, mtimeMs: info.mtimeMs }
       }
-    })
-    child.on("error", () => resolve({ ok: false, paths, capped }))
-    child.on("close", code => resolve({ ok: code === 0 || capped, paths, capped }))
-  })
-}
-
-export async function scanProjectArtifacts(localPath: string, cancellation: AbortSignal, limits = scanLimits): Promise<ProjectArtifactsResponse> {
-  const deadline = AbortSignal.timeout(limits.timeMs)
-  const signal = AbortSignal.any([deadline, cancellation])
-  const items: ProjectArtifact[] = []
-  const seen = new Set<string>()
-  let partial = false
-  let candidateCount = 0
-  const work = async () => {
-    const root = await realpath(localPath)
-    const hasGit = hasCommand("git")
-    const ignored = createIgnoreFilter(root, false)
-    const queue = [{ relative: "", probeGit: hasGit }]
-    const queued = new Set([""])
-    function enqueue(relative: string, probeGit: boolean) {
-      if (queued.has(relative)) return
-      if (queued.size >= limits.directories) { partial = true; return }
-      queued.add(relative)
-      queue.push({ relative, probeGit })
-    }
-
-    const inspect = async (paths: string[]) => {
-      const candidates: Array<{ relative: string; kind: ProjectArtifact["kind"] }> = []
-      for (const relative of paths) {
-        const kind = artifactKind(relative)
-        if (!kind || isHiddenTreePath(relative) || seen.has(relative)) continue
-        if (candidateCount >= limits.candidates) { partial = true; break }
-        candidateCount++
-        seen.add(relative)
-        candidates.push({ relative, kind })
-      }
-      await mapInBatches(candidates, async ({ relative, kind }) => {
-        if (signal.aborted) return
-        const file = path.join(root, relative)
-        if (!isWithinPreviewDirectory(root, file)) return
-        try {
-          const entry = await lstat(file)
-          if (!entry.isFile() && !entry.isSymbolicLink()) return
-          const target = await realpath(file)
-          if (!isWithinPreviewDirectory(root, target) || isHiddenTreePath(path.relative(root, target).split(path.sep).join("/"))) return
-          const info = await stat(target)
-          if (signal.aborted || !info.isFile()) return
-          const name = path.posix.basename(relative)
-          items.push({ path: relative, name, kind, size: info.size, mtimeMs: info.mtimeMs, previewable: Boolean(fileRenderer(name)) })
-        } catch { /* The file may have changed during the scan. */ }
-      })
-    }
-
-    for (let index = 0; index < queue.length && !signal.aborted; index++) {
-      const { relative, probeGit } = queue[index]!
-      const directory = path.join(root, relative)
-      try {
-        if (!(await lstat(directory)).isDirectory()) continue
-        const canonical = await realpath(directory)
-        if (!isWithinPreviewDirectory(root, canonical) || isHiddenTreePath(path.relative(root, canonical).split(path.sep).join("/"))) continue
-        const entries = relative && hasGit && !probeGit ? await readdir(canonical, { withFileTypes: true }) : undefined
-        const nested = entries?.some(entry => entry.name === ".git" && (entry.isFile() || entry.isDirectory()))
-        if (probeGit || nested) {
-          const files = await gitPaths(canonical, ["-co", "--exclude-standard", "-z", "--", ...pathspecs], signal, Math.max(0, limits.candidates - candidateCount),
-            name => !isHiddenTreePath(name) && Boolean(artifactKind(name)))
-          if (signal.aborted) break
-          if (files.ok) {
-            partial ||= files.capped
-            const prefix = relative ? `${relative}/` : ""
-            await inspect(files.paths.map(name => prefix + name))
-            // Without --directory Git emits embedded repositories individually, even
-            // beneath an untracked parent, and applies all enclosing excludes.
-            const untracked = await gitPaths(canonical, ["-o", "--exclude-standard", "-z"], signal, limits.directories,
-              name => name.endsWith("/") && !isHiddenTreePath(name))
-            partial ||= untracked.capped || !untracked.ok
-            for (const name of untracked.paths) {
-              if (name.endsWith("/") && !isHiddenTreePath(name)) enqueue(prefix + name.slice(0, -1), true)
-            }
-            continue
-          }
-        }
-        const visible = (entries ?? await readdir(canonical, { withFileTypes: true })).filter(entry => !isHiddenEntryName(entry.name))
-        const excluded = await ignored(relative, visible.map(entry => entry.isDirectory() ? `${entry.name}/` : entry.name))
-        const candidates: string[] = []
-        for (const entry of visible) {
-          const name = relative ? `${relative}/${entry.name}` : entry.name
-          if (entry.isDirectory()) {
-            if (!excluded.has(`${entry.name}/`)) enqueue(name, false)
-          } else if (!excluded.has(entry.name) && (entry.isFile() || entry.isSymbolicLink())) {
-            candidates.push(name)
-          }
-        }
-        await inspect(candidates)
-      } catch { partial = true }
+      parent = canonical
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { missing: true, size: 0, mtimeMs: 0 }
+      return
     }
   }
-
-  let onAbort: () => void = () => {}
-  try {
-    await Promise.race([work().catch(() => { partial = true }), new Promise<void>(resolve => {
-      onAbort = resolve
-      if (signal.aborted) resolve()
-      else signal.addEventListener("abort", onAbort, { once: true })
-    })])
-  } finally {
-    signal.removeEventListener("abort", onAbort)
-  }
-  items.sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path))
-  return { items: items.slice(0, MAX_ARTIFACT_LIMIT), partial: partial || signal.aborted }
 }
-
-async function readArtifacts(key: string, root: string, signal: AbortSignal) {
-  let scan = pending.get(key)
-  if (!scan || scan.controller.signal.aborted) {
-    const controller = new AbortController()
-    scan = { controller, readers: 0, result: scanProjectArtifacts(root, controller.signal) }
-    const current = scan
-    pending.set(key, scan)
-    void scan.result.finally(() => { if (pending.get(key) === current) pending.delete(key) })
-  }
-  scan.readers++
-  const current = scan
-  let onAbort: () => void = () => {}
-  try {
-    return await Promise.race([current.result, new Promise<ProjectArtifactsResponse>(resolve => {
-      onAbort = () => resolve({ items: [], partial: true })
-      if (signal.aborted) onAbort()
-      else signal.addEventListener("abort", onAbort, { once: true })
-    })])
-  } finally {
-    signal.removeEventListener("abort", onAbort)
-    if (--current.readers === 0) current.controller.abort()
-  }
-}
-
 export async function handleProjectArtifacts(req: Request, url: URL, store: EventStore) {
   const match = /^\/api\/projects\/([^/]+)\/artifacts$/.exec(url.pathname)
   if (!match) return
@@ -193,6 +117,50 @@ export async function handleProjectArtifacts(req: Request, url: URL, store: Even
   const raw = url.searchParams.get("limit")
   const limit = raw && /^\d+$/.test(raw) ? Math.max(1, Math.min(Number(raw), MAX_ARTIFACT_LIMIT)) : DEFAULT_ARTIFACT_LIMIT
   if (req.method === "HEAD") return respond({ items: [], partial: false })
-  const result = await readArtifacts(JSON.stringify([id, project.localPath]), project.localPath, req.signal)
-  return respond({ items: result.items.slice(0, limit), partial: result.partial })
+  const chatId = url.searchParams.get("chatId")
+  if (chatId !== null && store.getChat(chatId)?.projectId !== id) return respond({ error: "Conversation not found" }, 404)
+  const chats = [...store.state.chatsById.values()].filter(chat =>
+    chat.projectId === id && !chat.deletedAt && (!chatId || chatId === chat.id))
+  let partial = false
+  const byPath = new Map<string, OutputSource[]>()
+  for (const chat of chats) {
+    req.signal.throwIfAborted()
+    try {
+      const entries = await history(store, id, project.localPath, chat.id, req.signal)
+      for (const entry of entries) {
+        const source = { chatId: chat.id, title: chat.title, messageId: entry.messageId, deliveredAt: entry.deliveredAt }
+        for (const relative of entry.paths) {
+          const rows = byPath.get(relative) ?? []
+          rows.push(source)
+          byPath.set(relative, rows)
+        }
+      }
+    } catch { partial = true }
+  }
+  const offset = Math.max(0, Math.floor(Number(url.searchParams.get("offset")) || 0))
+  const root = await realpath(project.localPath).catch(() => null)
+  const ignored = root && createIgnoreFilter(root)
+  const groups = [...byPath].map(([relative, rows]) => ({
+    relative, rows: rows.sort((a, b) => b.deliveredAt - a.deliveredAt),
+  })).sort((a, b) => b.rows[0]!.deliveredAt - a.rows[0]!.deliveredAt || a.relative.localeCompare(b.relative))
+  const items: ProjectArtifact[] = []
+  let index = offset
+  while (index < groups.length && items.length < limit) {
+    req.signal.throwIfAborted()
+    const batch = groups.slice(index, index + limit - items.length)
+    index += batch.length
+    const candidates = await mapInBatches(batch, async ({ relative, rows }): Promise<ProjectArtifact | undefined> => {
+      let through = -Infinity
+      try { through = Number(await readFile(exclusion(store, id, relative), "utf8")) }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") { partial = true; return } }
+      const sources = rows.filter(row => row.deliveredAt > through && store.getChat(row.chatId)?.projectId === id)
+      if (!sources.length) return
+      const info = root && ignored ? await inspect(root, relative, ignored) : { missing: true, size: 0, mtimeMs: 0 }
+      if (!info) return
+      return { path: relative, name: path.basename(relative), kind: artifactKind(relative) ?? "file",
+        ...info, previewable: Boolean(fileRenderer(relative)), sources }
+    })
+    for (const item of candidates) if (item) items.push(item)
+  }
+  return respond({ items, partial, nextOffset: index < groups.length ? index : undefined })
 }

@@ -30,6 +30,8 @@ interface ChatTranscriptViewportProps {
   showWorkspaceReplies?:boolean
   projectId?: string | null
   activeChatId: string | null
+  outputTarget?: string
+  outputNavigationKey?: string
   listRef: React.RefObject<LegendListRef | null>
   messages: StillOnState["messages"]
   queuedMessages: StillOnState["queuedMessages"]
@@ -104,6 +106,7 @@ export function consumeHistoryAutoLoadGate(
 export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   projectId,
   activeChatId,
+  outputTarget, outputNavigationKey,
   listRef,
   messages:originalMessages, showWorkspaceReplies,
   queuedMessages,
@@ -180,6 +183,31 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
     })
     return () => window.cancelAnimationFrame(frameId)
   }, [listRef, onIsAtEndChange, resolvedRows.length])
+
+  // The source may precede the initial transcript window. Page through the
+  // existing authorized history and let the virtual list mount the target.
+  const located = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!outputTarget || !outputNavigationKey || located.current === outputNavigationKey || isHistoryLoading) return
+    const index = resolvedRows.findIndex(row => row.kind === "single" && row.message.id === outputTarget)
+    if (index < 0) {
+      if (hasOlderHistory && !commandError) void loadOlderHistory()
+      return
+    }
+    let tries = 0
+    const locate = () => {
+      const node = document.getElementById("msg-" + outputTarget)
+      if (node) {
+        node.scrollIntoView({ block: "center" })
+        node.animate([{ backgroundColor: "rgba(100,160,255,0.28)" }, { backgroundColor: "transparent" }], 2000)
+        located.current = outputNavigationKey
+        clearInterval(timer)
+      } else if (++tries > 20) clearInterval(timer)
+      else void listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 })
+    }
+    const timer = setInterval(locate, 100)
+    return () => clearInterval(timer)
+  }, [outputTarget, outputNavigationKey, resolvedRows, isHistoryLoading, hasOlderHistory, commandError, loadOlderHistory, listRef])
 
   const handleToolGroupExpandedChange = useCallback((groupId: string, next: boolean) => {
     setToolGroupExpanded((current) => (
