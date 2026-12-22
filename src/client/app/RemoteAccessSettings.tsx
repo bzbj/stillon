@@ -2,6 +2,7 @@ import { QRCodeSVG } from "qrcode.react"
 import { useEffect, useState } from "react"
 import { Check, Copy, ExternalLink, LoaderCircle, Monitor } from "lucide-react"
 import { Button, buttonVariants } from "../components/ui/button"
+import { linkEmail, LOCAL_LINK_CHANGED } from "./linkEmail"
 import { SharedWorkspacesSettings } from "./SharedWorkspacesSettings"
 import { MyComputersSettings } from "./MyComputersSettings"
 import { BrowserSessionSettings } from "./BrowserSessionSettings"
@@ -36,6 +37,9 @@ export function RemoteAccessSettings({ onSignOut, guest = false }: { guest?: boo
   const [diagnosticsCopied, setDiagnosticsCopied] = useState(false)
   const [serverDraft, setServerDraft] = useState<string | null>(null)
   const [confirmUnbind, setConfirmUnbind] = useState(false)
+  useEffect(() => {
+    if (local) window.dispatchEvent(new Event(LOCAL_LINK_CHANGED))
+  }, [local?.hostId, local?.state, local?.configured])
   async function refresh() {
     const response = await fetch("/auth/status", { cache: "no-store" })
     if (!response.ok) throw new Error("Unable to read the connection status.")
@@ -52,10 +56,10 @@ export function RemoteAccessSettings({ onSignOut, guest = false }: { guest?: boo
   async function action(name: "enroll" | "pause" | "resume" | "unbind" | "repair-transport" | "service", origin?: string | null) {
     setBusy(true); setError("")
     try {
-      const response = await fetch(`/api/connect-local/${name}`, {
+      const response = name === "enroll" ? await linkEmail(local?.origin ?? null) : await fetch(`/api/connect-local/${name}`, {
         method: "POST",
         ...(name === "service" ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ origin }) }
-          : name === "enroll" && local?.origin ? { headers: { "X-StillOn-Service": local.origin } } : {}),
+          : {}),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(errors[data.error] ?? "Unable to reach the remote service. Please try again shortly.")

@@ -211,6 +211,7 @@ describe("sidebar loading layout", () => {
 
 test("Settings and Usage have separate buttons and exclude connection status", () => {
   const html = renderSidebar({ connectionStatus: "connected", ready: true, snapshotStatus: "authoritative" })
+  expect(html).toContain('aria-label="Remote access"')
   expect(html).toContain('aria-label="Usage"')
   expect(html).not.toContain(">Usage<")
   const buttons = html.match(/<button\b[^>]*>.*?<\/button>/gs) ?? []

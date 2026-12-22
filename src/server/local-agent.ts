@@ -1,4 +1,4 @@
-import { catalogEntry } from "./workspace-description"
+import { workspaceCatalog } from "./workspace-description"
 import { conversationId, controlInput, controlCommand, messagesInput, listInput } from "./conversation-api"
 import type { RemoteOperations } from "./connect/operations"
 import { historyEntry, historyPage, historyQuery } from "./task-history"
@@ -78,7 +78,7 @@ export async function agentOperation(
 ) {
   const route = url.pathname.slice("/api/agent/v1/".length)
   if (req.method === "GET" && route === "workspaces")
-    return reply(store.listProjects().map(catalogEntry))
+    return reply(workspaceCatalog(store))
   if (req.method === "GET" && (route === "files" || route === "download"))
     return agentFiles(
       req,

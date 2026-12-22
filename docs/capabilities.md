@@ -279,6 +279,8 @@ The profile action returns the active runtime path before any disk checks.
 Windows checks migration eligibility separately in the background. Each
 request, including move, verifies the current socket owner. Windows uses
 the IPv4 owner PID table and process image name without starting PowerShell.
+On Windows ARM64, the server uses System32 netstat and tasklist and verifies
+the same socket owner again after the image lookup.
 No PID or authorization result is cached across requests. The browser cannot
 change backup policy, remove backups or packages, or trigger compression.
 Existing backup consent is unchanged.

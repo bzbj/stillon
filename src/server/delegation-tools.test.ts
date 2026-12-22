@@ -375,7 +375,17 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await Bun.sleep(50)
     // Only another explicit picker action changes the grant. An old retry cannot undo it.
     const replacement = {...otherPayload,session:true,provider:"codex"}
-    expect((await select(replacement)).ok).toBe(true)
+    // A completed turn can still be draining on Windows. Retry only that
+    // explicit busy response with the original idempotency key.
+    const deadline = Date.now() + 5000
+    for (;;) {
+      const response = await select(replacement)
+      if (response.ok) break
+      expect(response.status).toBe(409)
+      expect((await response.json()).error).toBe("Workspace is busy. Try again later.")
+      expect(Date.now()).toBeLessThan(deadline)
+      await Bun.sleep(25)
+    }
     expect((await select(grant)).ok).toBe(true)
     await expect(rawCall("A","submit_task",{...sessionTask,requestId:crypto.randomUUID()})).rejects.toThrow()
     expect(turns.mock.calls.at(-1)![0].content).toContain(e.id)
@@ -393,4 +403,4 @@ test("owner tools delegate through two workspaces and verify a file without loca
     title.mockRestore()
     await rm(root, { recursive: true, force: true })
   }
-}, 15000)
+}, 60000)

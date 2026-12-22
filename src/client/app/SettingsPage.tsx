@@ -1,3 +1,4 @@
+import { UsageIcon } from "./UsageIcon"
 import { StorageSettings } from "./StorageSettings"
 import { formatUsagePercent, getRemainingUsagePercent } from "../lib/usagePercent"
 import type { ManagedUpdateStatus } from "../../shared/protocol"
@@ -25,7 +26,6 @@ import {
   Code,
   Copy,
   ExternalLink,
-  Gauge,
   Info,
   Clock3,
   Loader2,
@@ -111,7 +111,7 @@ const sidebarItems = [
   {
     id: "usage",
     label: "Usage",
-    icon: Gauge,
+    icon: UsageIcon,
     subtitle: "",
   },
   {

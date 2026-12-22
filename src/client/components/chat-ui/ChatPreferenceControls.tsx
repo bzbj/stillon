@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type SVGProps } from "react"
-import { Bot, Box, Brain, Gauge, LockOpen, Shield, ShieldCheck, ShieldQuestion, ShieldX, SquareMenu, SquareMinus, Wrench } from "lucide-react"
+import { Bot, Box, Brain, Gauge, LockOpen, Shield, ShieldCheck, ShieldQuestion, ShieldX, SquareMenu, SquareMinus, Wrench, Zap } from "lucide-react"
 import {
   DEEPSEEK_PERMISSION_OPTIONS,
   isAddonProvider,
@@ -391,9 +391,9 @@ export function ChatPreferenceControls({
           trigger={(
             <>
               {codexFastModeSupported && codexModelOptions?.fastMode
-                ? <Gauge className="h-3.5 w-3.5" />
+                ? <Zap fill="currentColor" className="h-3.5 w-3.5" />
                 : <Gauge className="h-3.5 w-3.5 -scale-x-100" />}
-              <span className={secondaryLabel}>{codexFastModeSupported && codexModelOptions?.fastMode ? "Fast Mode" : "Standard"}</span>
+              <span className={secondaryLabel}>{codexFastModeSupported && codexModelOptions?.fastMode ? "Fast" : "Standard"}</span>
             </>
           )}
           triggerClassName={codexFastModeSupported && codexModelOptions?.fastMode ? "text-emerald-500 dark:text-emerald-400" : undefined}
@@ -415,8 +415,8 @@ export function ChatPreferenceControls({
                   close()
                 }}
                 selected={Boolean(codexModelOptions?.fastMode)}
-                icon={<Gauge className="h-4 w-4 text-muted-foreground" />}
-                label="Fast Mode"
+                icon={<Zap fill="currentColor" className="h-4 w-4 text-muted-foreground" />}
+                label="Fast"
               />
             </>
           )}

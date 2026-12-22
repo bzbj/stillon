@@ -1,7 +1,7 @@
 import { historyMaintenance } from "./history-maintenance"
 import { browserSocket, directRequest } from "./storage-access"
 import { storageHandler } from "./storage"
-import { catalogEntry } from "./workspace-description"
+import { catalogEntry, workspaceCatalog } from "./workspace-description"
 import { DelegationTools } from "./delegation-tools"
 import { localAgent } from "./local-agent"
 import { agentFiles } from "./agent-files"
@@ -727,7 +727,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             return await agentFiles(req,url,store,previewFiles,agentFile[1]!,JSON.stringify([ingress.ownerId,ingress.actorId,url.searchParams.get("grant")]),agentFile[2]==="download")
           }
           if (url.pathname === "/api/workspace-catalog" && req.method === "GET") {
-            return Response.json(store.listProjects().map(catalogEntry), { headers: { "Cache-Control": "no-store" } })
+            return Response.json(workspaceCatalog(store), { headers: { "Cache-Control": "no-store" } })
           }
           const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets|events|introduction)$/.exec(url.pathname)
           if (workspaceRead && req.method === "GET") {

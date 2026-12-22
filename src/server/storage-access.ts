@@ -15,7 +15,7 @@ export async function browserSocket(client: number, server: number) {
     }
     if (process.platform === "win32") {
       const { windowsPeerName } = await import("./windows-browser")
-      const name = windowsPeerName(client, server)
+      const name = await windowsPeerName(client, server)
       return !!name && /^(chrome|msedge|firefox|brave|arc)\.exe$/i.test(name)
     }
   } catch { return false }

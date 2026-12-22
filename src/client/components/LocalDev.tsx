@@ -334,24 +334,35 @@ export function LocalDev({
         )}>
           <div className="m-auto w-full max-w-[740px]">
             <div className={cn("flex flex-col items-center gap-2 px-3 text-center",
-              compact ? "mb-4" : "mb-[clamp(1rem,calc(12dvh-2rem),5rem)] sm:mb-7",
+              compact ? "mb-4" : "mb-[clamp(1rem,calc(12dvh-2rem),5rem)] sm:mb-[clamp(1.75rem,calc(30dvh-4rem),9rem)]",
             )}>
               <Popover open={projectMenuOpen} onOpenChange={setProjectMenuOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="Choose workspace"
-                    onClick={playWorkspaceExpression}
-                    disabled={!sidebarReady || guest || isStartingConversation}
-                    className={`group flex max-w-full items-center gap-4 rounded-xl px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${compact ? "flex-row" : "flex-col max-sm:[@media(max-height:500px)]:flex-row"}`}
-                  >
-                    {selectedProject ? <WorkspaceAvatar workspaceId={selectedProject.groupKey} className={compact ? "size-10 shrink-0" : "size-20 shrink-0 max-sm:[@media(max-height:500px)]:size-10 sm:size-24"} /> : <FolderOpen className="size-14" />}
-                    <span className="flex max-w-full items-center gap-2 text-3xl font-semibold tracking-tight group-hover:text-primary sm:text-4xl">
-                      <span className="truncate">{workspaceName ?? (sidebarReady ? "Choose a workspace" : "Loading workspaces")}</span>
-                      {!guest && <ChevronDown className="size-5 shrink-0 text-muted-foreground" />}
+                <div className={`flex max-w-full items-center gap-2.5 px-3 ${compact ? "flex-row" : "flex-col max-sm:[@media(max-height:500px)]:flex-row"}`}>
+                  {selectedProject && (
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex shrink-0 select-none"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={playWorkspaceExpression}
+                    >
+                      <WorkspaceAvatar workspaceId={selectedProject.groupKey} className={compact ? "size-10 shrink-0" : "size-16 shrink-0 max-sm:[@media(max-height:500px)]:size-10 sm:size-18"} />
                     </span>
-                  </button>
-                </PopoverTrigger>
+                  )}
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Choose workspace"
+                      disabled={!sidebarReady || guest || isStartingConversation}
+                      className={`group flex min-w-0 max-w-full items-center gap-4 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${compact ? "flex-row" : "flex-col max-sm:[@media(max-height:500px)]:flex-row"}`}
+                    >
+                      {!selectedProject && <FolderOpen className="size-14" />}
+                      <span className="flex max-w-full items-center gap-2 text-2xl font-semibold tracking-tight group-hover:text-primary sm:text-[1.75rem] sm:leading-8">
+                        <span className="truncate">{workspaceName ?? (sidebarReady ? "Choose a workspace" : "Loading workspaces")}</span>
+                        {!guest && <ChevronDown className="size-5 shrink-0 text-muted-foreground" />}
+                      </span>
+                    </button>
+                  </PopoverTrigger>
+                </div>
                 <PopoverContent align="center" sideOffset={8} className="w-60 rounded-xl p-1 text-[13px] shadow-md">
                   <div className="max-h-64 overflow-y-auto" aria-label="Workspaces">
                     {projectGroups.map((group) => (
