@@ -996,7 +996,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }
 
   const preferences = (
-    <div data-stillon-part="composer-column" className={homeAccent ? "min-w-0 flex-1 self-center" : cn("relative py-3 max-w-[840px] mx-auto", isStandalone && "p-5 pt-3")}>
+    <div data-stillon-part="composer-column" className={homeAccent ? "min-w-0 flex-1 self-center max-sm:order-last max-sm:basis-full max-sm:border-t max-sm:pt-1" : cn("relative py-3 max-w-[840px] mx-auto", isStandalone && "p-5 pt-3")}>
       <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-row">
         <div className="min-w-3" />
         {preferencesReady ? <ChatPreferenceControls
@@ -1044,7 +1044,8 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
             if (change.provider !== providerPrefs.provider) return
             setEffectivePermissionMode(change.permissionMode)
           }}
-          className={homeAccent ? "mx-0" : "max-w-[840px] mx-auto"}
+          compactOnMobile={!!homeAccent}
+          className={homeAccent ? "mx-0 max-sm:w-full max-sm:justify-between max-sm:[&>button]:min-h-9" : "max-w-[840px] mx-auto"}
         /> : (
           <div
             aria-label="Loading chat preferences"
@@ -1222,7 +1223,8 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               }
               size="icon"
               style={homeAccent ? { backgroundColor: `color-mix(in srgb, ${homeAccent} 83%, black)`, color: "white" } : undefined}
-              className="flex-shrink-0 bg-slate-600 text-white dark:bg-white dark:text-slate-900 rounded-full cursor-pointer h-10 w-10 md:h-11 md:w-11 mb-1 -mr-0.5 md:mr-0 md:mb-1.5 touch-manipulation disabled:bg-white/60 disabled:text-slate-700"
+              className={cn("flex-shrink-0 bg-slate-600 text-white dark:bg-white dark:text-slate-900 rounded-full cursor-pointer h-10 w-10 md:h-11 md:w-11 mb-1 -mr-0.5 md:mr-0 md:mb-1.5 touch-manipulation disabled:bg-white/60 disabled:text-slate-700",
+                homeAccent && "max-sm:ml-auto max-sm:mr-1")}
             >
               {hasPendingUploads ? (
                 <CircleDashed aria-hidden="true" className="h-5 w-5 animate-spin motion-reduce:animate-none md:h-6 md:w-6" />

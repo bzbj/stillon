@@ -290,18 +290,18 @@ export function LocalDev({
           </div>
         </>
       ) : (
-        <div className="flex flex-1 flex-col px-1 py-16 sm:px-8">
+        <div className="flex flex-1 flex-col px-1 py-4 max-sm:[@media(max-height:500px)]:pt-16 sm:px-8 sm:py-16">
           <div className="m-auto w-full max-w-[740px]">
-            <div className="mb-7 flex flex-col items-center gap-2 px-3 text-center">
+            <div className="mb-[clamp(1rem,calc(12dvh-2rem),5rem)] flex flex-col items-center gap-2 px-3 text-center sm:mb-7">
               <Popover open={projectMenuOpen} onOpenChange={setProjectMenuOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
                     aria-label="Choose workspace"
                     disabled={!sidebarReady || guest || isStartingConversation}
-                    className="group flex max-w-full flex-col items-center gap-4 rounded-xl px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group flex max-w-full flex-col items-center gap-4 max-sm:[@media(max-height:500px)]:flex-row rounded-xl px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {selectedProject ? <WorkspaceAvatar workspaceId={selectedProject.groupKey} className="size-20 shrink-0 sm:size-24" /> : <FolderOpen className="size-14" />}
+                    {selectedProject ? <WorkspaceAvatar workspaceId={selectedProject.groupKey} className="size-20 shrink-0 max-sm:[@media(max-height:500px)]:size-10 sm:size-24" /> : <FolderOpen className="size-14" />}
                     <span className="flex max-w-full items-center gap-2 text-3xl font-semibold tracking-tight group-hover:text-primary sm:text-4xl">
                       <span className="truncate">{workspaceName ?? (sidebarReady ? "Choose a workspace" : "Loading workspaces")}</span>
                       {!guest && <ChevronDown className="size-5 shrink-0 text-muted-foreground" />}
