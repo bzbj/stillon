@@ -353,7 +353,7 @@ export function buildPromptText(content: string, attachments: ChatAttachment[]) 
   return [
     trimmed || "Please inspect the attached files.",
     // Apply at the provider boundary only. Uploaded originals stay at their referenced paths.
-    "If creating files, follow the user's paths and project conventions. Otherwise group deliverables by project or task in the user's language. Keep disposable scripts and intermediate files in existing scratch space or .agent/ if needed. Leave uploads in place. Do not reorganize existing files unless requested.",
+    "If creating files, follow explicit paths and project rules. Reuse the matching task folder. Otherwise group deliverables by project or task in the user's language. Generic folders like input/ or output/ alone do not establish a project convention. Keep disposable scripts and intermediate files in existing scratch space or .agent/ if needed. Leave uploads in place. Do not reorganize existing files unless requested.",
     attachmentHint,
   ].join("\n\n").trim()
 }
