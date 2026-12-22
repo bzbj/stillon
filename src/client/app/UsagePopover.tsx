@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
-import { Gauge, RefreshCw } from "lucide-react"
+import { RefreshCw } from "lucide-react"
+import { UsageIcon } from "./UsageIcon"
 import type { SubscriptionUsageSnapshot } from "../../shared/types"
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover"
 import { formatQuotaNumber, getRemainingUsagePercent } from "../lib/usagePercent"
@@ -75,7 +76,7 @@ export function UsagePopover({ socket }: Props) {
     <PopoverTrigger asChild>
       <button type="button" aria-label="Usage" title="Usage"
         className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted">
-        <Gauge className="size-4" />
+        <UsageIcon className="size-4" />
       </button>
     </PopoverTrigger>
     <PopoverContent side="top" align="end" collisionPadding={8} aria-label="Usage" className="w-[218px] px-3 pb-3 pt-1.5 text-xs">

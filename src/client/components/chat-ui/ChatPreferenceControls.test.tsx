@@ -33,7 +33,8 @@ describe("ChatPreferenceControls", () => {
     expect(html).toContain("Codex")
     expect(html).toContain("GPT-6.2-Sol")
     expect(html).toContain("XHigh")
-    expect(html).toContain("Fast Mode")
+    expect(html).toContain(">Fast<")
+    expect(html).toContain("lucide-zap")
     expect(html).not.toContain("Run Mode")
     expect(html).not.toContain("Plan Mode")
   })
@@ -53,7 +54,8 @@ describe("ChatPreferenceControls", () => {
 
     expect(html).toContain("GPT-6.3-Astra")
     expect(html).toContain("Persistent")
-    expect(html).toContain("Fast Mode")
+    expect(html).toContain(">Fast<")
+    expect(html).toContain("lucide-zap")
     expect(html).not.toContain('disabled=""')
   })
 
@@ -70,7 +72,8 @@ describe("ChatPreferenceControls", () => {
     )
 
     expect(html).toContain("GPT-6-Luna")
-    expect(html).toContain("Fast Mode")
+    expect(html).toContain(">Fast<")
+    expect(html).toContain("lucide-zap")
   })
 
   test("renders Claude controls without a run or plan mode selector", () => {
