@@ -1,3 +1,4 @@
+import { needsWorkspaceEntry } from "./workspace-entry"
 import { historyMaintenance } from "./history-maintenance"
 import { browserSocket, directRequest } from "./storage-access"
 import { storageHandler } from "./storage"
@@ -648,6 +649,29 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           const scheduleList = /^\/api\/projects\/([^/]+)\/schedules$/.exec(url.pathname)
           if (scheduleList) {
             if (!(ingress.kind === "local" || (ingress.kind === "remote" && !ingress.workspaceId))) return Response.json({ error: "OWNER_ONLY" }, { status: 403 })
+            if (req.method === "GET" && url.searchParams.get("entry") === "1") {
+              const project = store.getProject(decodeURIComponent(scheduleList[1]!))
+              if (!project) return new Response(null, { status: 404 })
+              return Response.json({ missing: await needsWorkspaceEntry(project.localPath) }, {headers:{"Cache-Control":"no-store"}})
+            }
+            if (url.searchParams.get("dreaming") === "1") {
+              if (!schedules) return Response.json({ error: "Unavailable" }, { status: 503 })
+              const projectId = decodeURIComponent(scheduleList[1]!)
+              if (!store.getProject(projectId)) return new Response(null, {status:404})
+              if (req.method === "GET") return Response.json(schedules.dreamTargets(projectId), {headers:{"Cache-Control":"no-store"}})
+              if (req.method === "POST") {
+                if (!req.headers.has("origin") || (ingress.kind === "local" &&
+                  !(auth ? auth.validateOrigin(req) : req.headers.get("origin") === url.origin))) return new Response(null, {status:403})
+                if (Number(req.headers.get("content-length") ?? Infinity) > 8192) return new Response(null, {status:413})
+                try {
+                  return Response.json(schedules.enableDreaming(projectId, await req.json()))
+                } catch (error) {
+                  const reason = error instanceof Error ? error.message : ""
+                  const conflict = ["DREAMING_EXISTS","TARGET_CHANGED"].includes(reason)
+                  return Response.json({error: conflict ? reason : "INVALID_SCHEDULE"}, {status: conflict ? 409 : 400})
+                }
+              }
+            }
             if (req.method !== "GET") return new Response(null, { status: 405 })
             if (!schedules) return Response.json({ error: "Scheduler unavailable" }, { status: 503 })
             try { return Response.json(schedules.snapshot(decodeURIComponent(scheduleList[1]!)), { headers: { "Cache-Control": "no-store" } }) }

@@ -320,11 +320,18 @@ Only the owner can remove a path from Outputs. File-only callers receive
 available file entries without conversation titles, message IDs or source
 history. Downloads always recheck current file access.
 
-### Corgi Preview
-Owner execution turns receive file organization guidance on loopback and Connect.
+### 0.10 Preview 2
+Only first owner execution turns without a workspace entry receive organization guidance on loopback and Connect.
 The guidance is advisory. No extra job, task grant or file permission is created.
-Dreaming under Automations opens an editable draft on both entries. It uses the
-existing schedule permission and confirmation flow. Each run may consume quota.
+New Conversation offers one optional action at a time. Setup is for empty
+workspaces without an entry. Organize starts at five conversations and Dreaming
+at twenty. Dismissal and organize cooldown are local browser preferences.
+Dreaming is also available under Automations. Only an owner may read eligible
+conversation settings or confirm creation through the schedules endpoint with
+dreaming=1. The existing conversation supplies provider, model and permissions.
+Creation checks origin and target, rejects a second plan (including paused plans)
+and replays an identical operation ID. No model runs at setup. Runs use quota.
+Neither guests nor external API grants can configure it.
 
 The optional owner-run stdio MCP adapter takes a private Agent API v1 grant and
 one workspace ID at startup. Both loopback and Connect use the same discovery,

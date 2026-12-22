@@ -1,3 +1,4 @@
+import { dreamTask, isDreaming, type DreamTarget } from "../shared/workspace-care"
 import { z } from "zod"
 import type { EventStore } from "./event-store"
 import { scheduleTriggerSchema, type ProjectSchedulesSnapshot, type Schedule, type ScheduleRun, type ScheduleRunState } from "../shared/schedules"
@@ -35,6 +36,33 @@ export class ScheduleService {
       ...(!this.store.writable ? { error: "Another StillOn process owns this scheduler" } : {}),
       schedules: this.store.list(projectId).map(schedule => ({ ...schedule, chatTitle: this.deps.events.getChat(schedule.chatId)?.title ?? "Deleted conversation" })), runs: this.store.runs(projectId) }
   }
+  dreamTargets(projectId: string): DreamTarget[] {
+    return this.deps.events.listChatsByProject(projectId).flatMap(chat => {
+      const prefs = chat.lastTurnPreferences
+      if (!prefs || chat.provider !== prefs.provider || chat.planMode) return []
+      return [{chatId: chat.id, title: chat.title, provider: prefs.provider, model: prefs.model, permissionMode: prefs.permissionMode}]
+    })
+  }
+
+  enableDreaming(projectId: string, raw: unknown) {
+    const input = z.object({
+      operationId: z.string().uuid(), chatId: z.string().min(1), provider: z.string(),
+      model: z.string(), permissionMode: z.string(), dailyAt: z.string(), timeZone: z.string(),
+      day: z.number().int().min(0).max(6).nullable(),
+    }).strict().parse(raw)
+    const {operationId, ...payload} = input
+    return this.store.operation(`${projectId}:dreaming-ui:${operationId}`, JSON.stringify(payload), () => {
+      if (this.store.list(projectId).some(isDreaming)) throw Error("DREAMING_EXISTS")
+      const selected = this.dreamTargets(projectId).find(c => c.chatId === input.chatId)
+      if (!selected || selected.provider !== input.provider || selected.model !== input.model ||
+        selected.permissionMode !== input.permissionMode) throw Error("TARGET_CHANGED")
+      return this.executeCore("set_schedule", {
+        name: "Dreaming", message: dreamTask, dailyAt: input.dailyAt, timeZone: input.timeZone,
+        weekdays: input.day === null ? [0,1,2,3,4,5,6] : [input.day],
+      }, {projectId, chatId: input.chatId, planning: false, automated: false})
+    })
+  }
+
   deleteFromWorkspace(projectId: string, scheduleId: string, raw: unknown) {
     const input = z.object({ operationId: z.string().uuid(), expectedRevision: z.number().int().positive() }).strict().parse(raw)
     // UI deletion has owner authorization at the HTTP boundary, independently

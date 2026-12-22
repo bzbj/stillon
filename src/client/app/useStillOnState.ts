@@ -1,3 +1,4 @@
+import { conversationCount, deferOrganization } from "../lib/workspaceSuggestion"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
 import { useClaudeModelPolicyStore } from "../stores/claudeModelPolicyStore"
 import { useProviderCatalog } from "../hooks/useProviderCatalog"
@@ -1574,6 +1575,10 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
     setQuickCommandStarting(true)
     try {
       const completed = await quickCommandDelivery.start(projectId, command, preferences)
+      if (!completed.result.error && completed.command.id === "organize-workspace") {
+        const project = sidebarProjectGroups.find(item => item.groupKey === completed.projectId)
+        if (project) deferOrganization(project.groupKey, conversationCount(project) + 1)
+      }
       preferencesStore.setComposerState(completed.result.chatId, completed.preferences as ComposerState)
       if (completed.result.error && completed.result.promptSaved === false) {
         useChatInputStore.getState().setDraft(completed.result.chatId, completed.command.prompt)
@@ -1586,7 +1591,7 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
     } catch (error) {
       setCommandError(error instanceof Error ? error.message : "Unable to start the command.")
     } finally { setQuickCommandStarting(false) }
-  }, [activeChatId, navigate, quickCommandDelivery])
+  }, [activeChatId, navigate, quickCommandDelivery, sidebarProjectGroups])
 
   const createChatForProject = useCallback(async (projectId: string, initialDraft?: string) => {
     const chatPreferences = useChatPreferencesStore.getState()

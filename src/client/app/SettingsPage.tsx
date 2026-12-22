@@ -44,7 +44,7 @@ import {
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useNavigate, useOutletContext, useParams, useSearchParams, Link } from "react-router-dom"
-import { APP_NAME, getKeybindingsFilePathDisplay, RELEASE_EDITION, SDK_CLIENT_APP } from "../../shared/branding"
+import { APP_NAME, getKeybindingsFilePathDisplay, PREVIEW_LABEL, RELEASE_EDITION, SDK_CLIENT_APP } from "../../shared/branding"
 import {
   DEFAULT_KEYBINDINGS,
   DEFAULT_OPENAI_SDK_MODEL,
@@ -3003,7 +3003,7 @@ function OwnerSettingsPage() {
 
 
                     <div className="flex items-center justify-between gap-4 border-t border-border py-5">
-                      <div><div className="text-sm font-medium">App Version</div><p className="mt-1 text-[13px] text-muted-foreground">{RELEASE_EDITION} Version {appVersion}</p></div>
+                      <div><div className="text-sm font-medium">App Version</div><p className="mt-1 text-[13px] text-muted-foreground">{PREVIEW_LABEL ?? RELEASE_EDITION} · {appVersion}</p></div>
                       <SettingsHeaderButton onClick={retryChangelog} disabled={changelogStatus === "loading"} icon={<RefreshCw className={cn("h-4 w-4", changelogStatus === "loading" && "animate-spin")} />}>Check for Updates</SettingsHeaderButton>
                     </div>
 

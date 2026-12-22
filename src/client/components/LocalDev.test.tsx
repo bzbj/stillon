@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { createElement, type ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { APP_VERSION, RELEASE_EDITION } from "../../shared/branding"
+import { APP_VERSION, PREVIEW_LABEL, RELEASE_EDITION } from "../../shared/branding"
 import { LocalDev } from "./LocalDev"
 
 const props: ComponentProps<typeof LocalDev> = {
@@ -19,7 +19,7 @@ test("starting a new conversation preserves the home heading and has no intermed
   for (const isStartingConversation of [false, true]) {
     const html = renderToStaticMarkup(createElement(LocalDev, { ...props, isStartingConversation }))
     expect(html).toContain("Choose a workspace")
-    expect(html).toContain(`${RELEASE_EDITION} v${APP_VERSION}`)
+    expect(html).toContain(PREVIEW_LABEL ?? `${RELEASE_EDITION} v${APP_VERSION}`)
     expect(html).not.toContain("Starting conversation…")
     expect(html).not.toContain('aria-label="Starting conversation"')
     expect(html).toContain(`aria-busy="${isStartingConversation}"`)

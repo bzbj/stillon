@@ -1,3 +1,4 @@
+import { needsWorkspaceEntry } from "./workspace-entry"
 import { workspaceCare } from "../shared/workspace-care"
 import { checkDestination, DelegationBusyError, type Delegation } from "./delegation"
 import type { Schedule, ScheduleRun, ScheduleRunState } from "../shared/schedules"
@@ -1761,7 +1762,9 @@ export class AgentCoordinator {
     const instructions = bridge && this.workspaceAccess.has(args.chatId)
       ? delegationInstructions(args.fileSource, ownerTurn ? this.workspaceGrant?.(args.chatId) : undefined)
       : ""
-    const content = args.content + (ownerTurn ? "\n\n" + workspaceCare : "") + (replies ?? "") + instructions +
+    const initialize = ownerTurn && !args.planMode && !hasExistingMessages && args.appendUserPrompt &&
+      await needsWorkspaceEntry(project.localPath)
+    const content = args.content + (initialize ? "\n\n" + workspaceCare : "") + (replies ?? "") + instructions +
       (bridge && (args.scheduleAccess || args.scheduledRun) ? scheduleInstructions() : "")
     let previousToolRequest = Promise.resolve()
     const onToolRequest = async (request: HarnessToolRequest): Promise<unknown> => {

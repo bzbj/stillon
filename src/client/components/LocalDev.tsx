@@ -18,7 +18,7 @@ import {
   Star,
   Terminal,
 } from "lucide-react"
-import { APP_NAME, APP_VERSION, getCliInvocation, RELEASE_EDITION } from "../../shared/branding"
+import { APP_NAME, APP_VERSION, getCliInvocation, PREVIEW_LABEL, RELEASE_EDITION } from "../../shared/branding"
 import type { LocalDirectoryListResult, ResolvedLocalPath } from "../../shared/protocol"
 import type { CodexTransport, SidebarProjectGroup } from "../../shared/types"
 import type { SocketStatus } from "../app/socket"
@@ -406,7 +406,6 @@ export function LocalDev({
                 </PopoverContent>
               </Popover>
               {selectedProject?.description && (!keyboard || keyboard.height >= 380) && <p className="line-clamp-2 max-w-lg break-words text-sm text-muted-foreground sm:text-base" title={selectedProject.description}>{selectedProject.description}</p>}
-              {setupAction && <div>{setupAction}</div>}
             </div>
 
             {sidebarReady && projectGroups.length === 0 ? (
@@ -433,6 +432,7 @@ export function LocalDev({
               />
               <StartupPart name="composer" ready={preferencesReady} />
             </Suspense>
+            {setupAction}
             {commandError ? (
               <div role="alert" className="text-sm text-destructive border border-destructive/20 bg-destructive/5 rounded-xl px-4 py-3 mt-4">
                 {commandError}
@@ -454,7 +454,7 @@ export function LocalDev({
       /></Suspense> : null}
 
       <div hidden={compact} className="py-4 text-center">
-        <span className="text-xs text-muted-foreground/50">{RELEASE_EDITION} v{APP_VERSION}</span>
+        <span className="text-xs text-muted-foreground/50">{PREVIEW_LABEL ?? `${RELEASE_EDITION} v${APP_VERSION}`}</span>
       </div>
     </div>
   )
