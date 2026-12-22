@@ -74,12 +74,14 @@ async function buildMacInstaller() {
 <key>CFBundleVersion</key><string>${process.env.GITHUB_RUN_NUMBER ?? "1"}</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string><key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/></dict></plist>\n`)
-  if (macosSignIdentity) {
-    await run(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--sign", macosSignIdentity, app])
-    await run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app])
-  } else if (process.env.STILLON_REQUIRE_SIGNING === "1") throw new Error("A public macOS installer requires MACOS_SIGN_IDENTITY")
-  // Runtime bytes must not be changed by signing the app. Bun is signed in the
-  // payload before its manifest is created; signing again must be avoided.
+  if (!macosSignIdentity && process.env.STILLON_REQUIRE_SIGNING === "1") {
+    throw new Error("A public macOS installer requires MACOS_SIGN_IDENTITY")
+  }
+  // Seal the complete app even for development. The linker's signature only
+  // covers the executable. Never deep-sign the already hashed runtime.
+  const options = macosSignIdentity ? ["--options", "runtime", "--timestamp"] : []
+  await run(["/usr/bin/codesign", "--force", ...options, "--sign", macosSignIdentity ?? "-", app])
+  await run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app])
   await symlink("/Applications", path.join(output, "macos", "Applications"))
   await writeFile(path.join(output, "macos", "Read me.txt"), "Double-click StillOn to upgrade your running service. Keep this window open until your workspace opens.\nOn first launch, confirm background setup.\nTo uninstall, hold Option while opening StillOn, choose Remove background services, then remove the app.\nChats, settings, themes and skins remain in your user directory.\n")
   const dmg = path.join(release, `StillOn-${pkg.version}-macos-${target.architecture}${macosSignIdentity ? "" : "-unsigned"}.dmg`)

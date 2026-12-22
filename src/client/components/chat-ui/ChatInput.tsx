@@ -7,7 +7,7 @@ import { isChatSendKey } from "../../lib/chatSendShortcut"
 import { isAddonProvider } from "../../../shared/types"
 import { downloadUrl } from "../../lib/download"
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
-import { ArrowUp, CircleAlert, CircleDashed, Paperclip } from "lucide-react"
+import { ArrowUp, AtSign, CircleAlert, CircleDashed, Paperclip } from "lucide-react"
 import {
   type AgentProvider,
   type ChatAttachment,
@@ -995,8 +995,9 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
     processUploadQueue()
   }
 
+  const actionClass = "shrink-0 h-10 md:h-11 mb-1 md:mb-1.5"
   const preferences = (
-    <div data-stillon-part="composer-column" className={homeAccent ? "min-w-0 flex-1 self-center max-sm:order-last max-sm:basis-full max-sm:border-t max-sm:pt-1" : cn("relative py-3 max-w-[840px] mx-auto", isStandalone && "p-5 pt-3")}>
+    <div data-stillon-part="composer-column" className={homeAccent ? cn(actionClass, "min-w-0 flex-1 flex flex-col justify-center max-sm:h-auto max-sm:mb-0 max-sm:order-last max-sm:basis-full max-sm:border-t max-sm:pt-1") : cn("relative py-3 max-w-[840px] mx-auto", isStandalone && "p-5 pt-3")}>
       <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-row">
         <div className="min-w-3" />
         {preferencesReady ? <ChatPreferenceControls
@@ -1152,7 +1153,8 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               aria-label="Add attachment"
               className={cn(
                 buttonVariants({ variant: "ghost", size: "icon" }),
-                "relative flex-shrink-0 ml-1 mb-1 md:mb-1.5 h-10 w-10 md:h-11 md:w-11 rounded-full text-muted-foreground hover:text-foreground",
+                actionClass,
+                "relative ml-1 w-10 md:w-11 rounded-full text-muted-foreground hover:text-foreground",
                 disabled && "pointer-events-none opacity-50",
               )}
             >
@@ -1172,7 +1174,9 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 }}
               />
             </label>
-            {onDispatch && <button className="mb-2 rounded-full px-2 py-1 text-lg text-muted-foreground hover:bg-muted" type="button" aria-label="Choose destination workspace" disabled={disabled||dispatching} onClick={()=>setPicker(true)}>@</button>}
+            {onDispatch && <button className={cn(actionClass, "inline-flex items-center justify-center rounded-full px-2 text-muted-foreground hover:bg-muted")} type="button" aria-label="Choose destination workspace" disabled={disabled||dispatching} onClick={()=>setPicker(true)}>
+              <AtSign className="size-[18px]" />
+            </button>}
             {homeAccent && preferences}
             <Textarea
               ref={setTextareaRefs}
@@ -1223,7 +1227,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               }
               size="icon"
               style={homeAccent ? { backgroundColor: `color-mix(in srgb, ${homeAccent} 83%, black)`, color: "white" } : undefined}
-              className={cn("flex-shrink-0 bg-slate-600 text-white dark:bg-white dark:text-slate-900 rounded-full cursor-pointer h-10 w-10 md:h-11 md:w-11 mb-1 -mr-0.5 md:mr-0 md:mb-1.5 touch-manipulation disabled:bg-white/60 disabled:text-slate-700",
+              className={cn(actionClass, "bg-slate-600 text-white dark:bg-white dark:text-slate-900 rounded-full cursor-pointer w-10 md:w-11 -mr-0.5 md:mr-0 touch-manipulation disabled:bg-white/60 disabled:text-slate-700",
                 homeAccent && "max-sm:ml-auto max-sm:mr-1")}
             >
               {hasPendingUploads ? (
