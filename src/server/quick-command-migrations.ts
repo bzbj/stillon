@@ -42,7 +42,7 @@ export function migrateQuickCommandDefaults(value: unknown) {
         command.description === description && (hash === digest || LEGACY_PROMPTS[id]?.includes(hash)))) {
       if (command.id === "prepare-handoff") return []
       const replacement = { ...DEFAULT_QUICK_COMMANDS.find(item => item.id === command.id)! }
-      if (command.id === "organize-workspace" && !setup) {
+      if (command.id === "organize-workspace" && command.name === "Organize Workspace" && !setup) {
         setup = true
         return [{ ...DEFAULT_QUICK_COMMANDS[0]! }, replacement]
       }
