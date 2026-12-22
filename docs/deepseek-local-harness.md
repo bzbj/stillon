@@ -10,14 +10,14 @@ the Harness account; custom providers can use BYOK. These routes remain distinct
 ## Setup and operation
 
 1. Install DeepSeek Harness and configure its account or model API access.
-2. In a StillOn build containing the optional integrations, open **Settings →
+2. In a StillOn build containing the optional integrations, open **Settings → Advanced →
    Integrations → DeepSeek Harness → Enable**. The adapter ships with StillOn;
    no separate package import is needed. See the [adapter README](../addons/deepseek/README.md).
 3. In StillOn, open Settings → Agent Engines → DeepSeek Harness and recheck installation.
    Detection checks an explicit `DSH_EXECUTABLE`, PATH, Windows install metadata,
    and standard Desktop locations. The local settings page can select a public
    launcher manually. A missing explicit launcher is an error, not a fallback.
-4. In the model service panel, keep existing Harness configuration or save an
+4. Under Advanced settings, in the model service panel, keep existing Harness configuration or save an
    endpoint, protocol and API key. Changes target the **sdk profile**, with keys
    written through Harness's native credential store. Account sign-in stays in Harness.
 5. **Discover loaded models**, choose the enabled models and default, and save the

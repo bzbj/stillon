@@ -44,7 +44,7 @@ export function SessionStatistics({ statistics, timingUnavailable = false, onLay
       <p className="mb-5 mt-1.5 text-[11px] text-muted-foreground">{speed !== null
         ? "Session average · updates after each measured model step"
         : timingUnavailable
-          ? "Codex Exec does not report first-token timing. New chats can use App Server in Settings → Integrations → Codex."
+          ? "Codex Exec does not report first-token timing. New chats can use App Server in Settings → Agent Engines → Codex → Advanced settings."
           : "Waiting for a completed model step with first-token timing."}</p>
       {!timingUnavailable ? <dl className="space-y-3 text-xs">{stats.ttftSteps > 0 ? <Row label="First token">{duration(stats.ttftMs / stats.ttftSteps)}</Row> : null}<Row label="Model time">{duration(stats.llmMs)}</Row><Row label="Tool time">{duration(stats.toolMs)}</Row></dl> : null}
       {stats.steps > stats.ttftSteps && !timingUnavailable ? <p className="mt-3 text-[11px] text-muted-foreground">Steps without first-token timing are excluded from speed.</p> : null}

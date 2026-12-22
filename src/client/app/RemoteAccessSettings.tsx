@@ -106,15 +106,50 @@ export function RemoteAccessSettings({ onSignOut, guest = false }: { guest?: boo
     </> : local ? <>
       <div className="space-y-4 rounded-xl border p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-3"><Monitor className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" /><div className="min-w-0"><h3 className="break-words font-medium">{local.name}</h3><p className="mt-1 break-all text-sm text-muted-foreground">{local.email || "No email linked"}</p></div></div>
+          <div className="flex min-w-0 items-start gap-3"><Monitor className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" /><div className="min-w-0"><h3 className="break-words font-medium">{local.name}</h3>{local.email && <p className="mt-1 break-all text-sm text-muted-foreground">{local.email}</p>}</div></div>
           <span role="status" className="inline-flex items-center gap-2 rounded-full bg-muted px-2.5 py-1 text-xs font-medium"><span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${local.state === "online" ? "bg-emerald-500" : local.state === "connecting" || local.state === "pending" ? "bg-amber-500" : "bg-muted-foreground/40"}`} />{labels[local.state]}</span>
         </div>
         {local.hostId && !["revoked", "revocation-pending"].includes(local.state) && <div className="flex flex-wrap gap-2"><Button disabled={busy} variant="outline" onClick={() => void action(local.state === "paused" ? "resume" : "pause")}>{busy && <LoaderCircle className="mr-2 size-4 animate-spin" />}{local.state === "paused" ? "Resume remote access" : "Pause remote access"}</Button><Button disabled={busy} variant="default" onClick={() => setConfirmUnbind(true)}>Unlink email</Button></div>}
       </div>
       {local.origin && local.origin !== local.defaultOrigin && local.defaultOrigin !== undefined &&
         <p className="break-all text-sm">Custom Connect service · {local.origin}</p>}
-      <details className="rounded-xl border p-4">
-        <summary className="cursor-pointer text-sm font-medium">Advanced settings</summary>
+
+      {confirmUnbind && <div className="space-y-3 rounded-xl border p-4"><p className="text-sm leading-6">Unlink this email? All remote connections to this computer will close. Local files and tasks are preserved.</p><div className="flex gap-3"><Button disabled={busy} variant="default" onClick={() => void action("unbind")}>Confirm unlink</Button><Button variant="ghost" onClick={() => setConfirmUnbind(false)}>Cancel</Button></div></div>}
+      {!local.hostId && <p className="text-sm leading-6 text-muted-foreground">Link your email to access this computer from another device. Keep this computer on and StillOn running.</p>}
+      {local.transport && local.transport.state !== "ready" && <div role="status" className="space-y-3 rounded-xl border p-4">
+        <p className="text-sm leading-6">{local.transport.state === "preparing" ? "Preparing the Connect component…" : errors[local.transport.error ?? "CONNECTOR_NOT_INSTALLED"] ?? "The Connect component needs repair."}</p>
+        {local.transport.state !== "preparing" && local.transport.error !== "CONNECTOR_COMPONENT_INVALID" && <Button disabled={busy} variant="outline" onClick={() => void action("repair-transport")}>{busy && <LoaderCircle className="mr-2 size-4 animate-spin" />}Repair Connect component</Button>}
+      </div>}
+      {!local.configured ? <p className="text-sm text-muted-foreground">Remote access is not configured in this version. Local use is still available.</p> : local.state === "revocation-pending" ? <p className="text-sm text-muted-foreground">The local connection is closed. Unlinking will finish when this computer is online. Wait for it to sync before linking again.</p> : !local.hostId ? <div className="space-y-4">
+        {local.enrollment ? <>
+          <div className="space-y-4 rounded-xl bg-muted/40 p-4">
+            <p className="text-sm leading-6">Enter your email and the six-digit code on the verification page, then return here to finish linking this computer.</p>
+            <a className={buttonVariants({ className: "h-auto min-h-10 gap-2 whitespace-normal text-center" })} href={local.enrollment.verificationUrl} target="_blank" rel="noreferrer">Open email verification<ExternalLink className="size-4 shrink-0" /></a>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} variant="outline" onClick={() => void refreshLinkStatus()}>{busy && <LoaderCircle className="mr-2 size-4 animate-spin" />}Refresh link status</Button>
+            <Button disabled={busy} variant="ghost" onClick={() => void action("unbind")}>Cancel linking</Button>
+          </div>
+        </> : <Button disabled={busy} onClick={() => void action("enroll")}>{busy && <LoaderCircle className="mr-2 size-4 animate-spin" />}Link email</Button>}
+      </div> : local.origin && local.state === "online" && <PhoneSignIn origin={local.origin} />}
+      {local.error && local.error !== local.transport?.error && <p className="text-sm text-muted-foreground">{errors[local.error] ?? "The connection is unavailable. StillOn will try to reconnect automatically."}</p>}
+    </> : !error ? <p className="text-sm text-muted-foreground">Loading connection status…</p> : null}
+    {!guest && (remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <details className="rounded-xl border p-4">
+      <summary className="cursor-pointer text-sm font-medium">My Computers</summary>
+      <MyComputersSettings remote={Boolean(remote)} currentHostId={remote?.host?.id} />
+    </details>}
+    {!guest && (remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <details className="rounded-xl border p-4">
+      <summary className="cursor-pointer text-sm font-medium">Workspaces shared with me</summary>
+      <SharedWorkspacesSettings remote={Boolean(remote)} />
+    </details>}
+    {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <details className="rounded-xl border p-4">
+      <summary className="cursor-pointer text-sm font-medium">Signed-in browsers</summary>
+      <BrowserSessionSettings remote={Boolean(remote)} logoutUrl={remote ? `${remote.portalUrl}/logout/complete` : undefined} />
+    </details>}
+
+    {(local || remote) && <details className="space-y-4 rounded-xl border p-4">
+      <summary className="cursor-pointer text-sm font-medium">Advanced settings</summary>
+      {local && <>
         <div className="mt-4 space-y-3 text-sm">
           <p className="break-all text-muted-foreground">Current Connect service · {local.origin || "None"}</p>
           {local.state !== "unbound" ? <>
@@ -138,40 +173,16 @@ export function RemoteAccessSettings({ onSignOut, guest = false }: { guest?: boo
             </div>
           </form>}
         </div>
-      </details>
-      {confirmUnbind && <div className="space-y-3 rounded-xl border p-4"><p className="text-sm leading-6">Unlink this email? All remote connections to this computer will close. Local files and tasks are preserved.</p><div className="flex gap-3"><Button disabled={busy} variant="default" onClick={() => void action("unbind")}>Confirm unlink</Button><Button variant="ghost" onClick={() => setConfirmUnbind(false)}>Cancel</Button></div></div>}
-      {!local.hostId && <p className="text-sm leading-6 text-muted-foreground">Link your email to access this computer from another device. Keep this computer on and StillOn running.</p>}
-      {local.transport && local.transport.state !== "ready" && <div role="status" className="space-y-3 rounded-xl border p-4">
-        <p className="text-sm leading-6">{local.transport.state === "preparing" ? "Preparing the Connect component…" : errors[local.transport.error ?? "CONNECTOR_NOT_INSTALLED"] ?? "The Connect component needs repair."}</p>
-        {local.transport.state !== "preparing" && local.transport.error !== "CONNECTOR_COMPONENT_INVALID" && <Button disabled={busy} variant="outline" onClick={() => void action("repair-transport")}>{busy && <LoaderCircle className="mr-2 size-4 animate-spin" />}Repair Connect component</Button>}
-      </div>}
-      {!local.configured ? <p className="text-sm text-muted-foreground">Remote access is not configured in this version. Local use is still available.</p> : local.state === "revocation-pending" ? <p className="text-sm text-muted-foreground">The local connection is closed. Unlinking will finish when this computer is online. Wait for it to sync before linking again.</p> : !local.hostId ? <div className="space-y-4">
-        {local.enrollment ? <>
-          <div className="space-y-4 rounded-xl bg-muted/40 p-4">
-            <p className="text-sm leading-6">Enter your email and the six-digit code on the verification page, then return here to finish linking this computer.</p>
-            <a className={buttonVariants({ className: "h-auto min-h-10 gap-2 whitespace-normal text-center" })} href={local.enrollment.verificationUrl} target="_blank" rel="noreferrer">Open email verification<ExternalLink className="size-4 shrink-0" /></a>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} variant="outline" onClick={() => void refreshLinkStatus()}>{busy && <LoaderCircle className="mr-2 size-4 animate-spin" />}Refresh link status</Button>
-            <Button disabled={busy} variant="ghost" onClick={() => void action("unbind")}>Cancel linking</Button>
-          </div>
-        </> : <Button disabled={busy} onClick={() => void action("enroll")}>{busy && <LoaderCircle className="mr-2 size-4 animate-spin" />}Link email</Button>}
-      </div> : <>
         {local.origin && <div className="space-y-3">
           <h3 className="text-sm font-medium">Remote login URL</h3>
-          {local.state === "online" && <PhoneSignIn origin={local.origin} />}
           <div className="flex items-center gap-2 rounded-lg border bg-muted/30 p-2 pl-3"><a href={local.origin} target="_blank" rel="noreferrer" className="min-w-0 flex-1 break-all text-sm underline underline-offset-4">{local.origin}</a><Button size="icon" variant="ghost" aria-label={copied ? "Remote URL copied" : "Copy remote URL"} onClick={() => void copyRemoteUrl()}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}</Button></div>
         </div>}
       </>}
-      {local.error && local.error !== local.transport?.error && <p className="text-sm text-muted-foreground">{errors[local.error] ?? "The connection is unavailable. StillOn will try to reconnect automatically."}</p>}
-    </> : !error ? <p className="text-sm text-muted-foreground">Loading connection status…</p> : null}
-    {!guest && (remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <MyComputersSettings remote={Boolean(remote)} currentHostId={remote?.host?.id} />}
-    {!guest && (remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <SharedWorkspacesSettings remote={Boolean(remote)} />}
-    {(remote?.authenticated || (local?.hostId && !["revoked", "revocation-pending"].includes(local.state))) && <BrowserSessionSettings remote={Boolean(remote)} logoutUrl={remote ? `${remote.portalUrl}/logout/complete` : undefined} />}
     {!guest && (remote?.portalUrl || local?.origin) && <section className="space-y-2 border-t pt-4"><h3 className="text-sm font-medium">Conversation connections</h3>
       <a className={buttonVariants({variant:"outline"})} href={new URL("/conversation-links", remote?.portalUrl || local!.origin!).href} target="_blank" rel="noreferrer">Manage connections<ExternalLink className="ml-2 size-4" /></a>
     </section>}
     {(local || remote) && <div className="space-y-2 border-t pt-4"><Button variant="ghost" onClick={() => void copyDiagnostics()}>{diagnosticsCopied ? "Diagnostics copied" : "Copy connection diagnostics"}</Button><p className="text-xs text-muted-foreground">Connection status and versions, without email addresses, keys or file contents.</p></div>}
+    </details>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </section>
 }
@@ -180,8 +191,11 @@ export function PhoneSignIn({ origin }: { origin: string }) {
   let portal: URL
   try { portal = new URL(origin) } catch { return null }
   if (portal.protocol !== "https:" || portal.username || portal.password) return null
-  return <div className="flex flex-wrap items-center gap-4">
+  return <details className="rounded-xl border p-4">
+    <summary className="cursor-pointer text-sm font-medium">Connect another device</summary>
+    <div className="mt-4 flex flex-wrap items-center gap-4">
     <QRCodeSVG value={portal.origin} size={144} marginSize={4} level="M" title="Open StillOn Connect on your phone" />
     <p className="max-w-xs text-sm text-muted-foreground">Scan with your phone and sign in with the linked email. Keep this computer awake and online.</p>
-  </div>
+    </div>
+  </details>
 }

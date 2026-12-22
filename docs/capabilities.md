@@ -268,7 +268,7 @@ A damaged saved Connect origin must never select the package fallback.
 
 ### Local storage maintenance
 
-Settings → About → Data location is restricted to a direct 127.0.0.1 browser on macOS
+Settings → Advanced → Storage → Data location is restricted to a direct 127.0.0.1 browser on macOS
 or Windows. POST /api/storage runs after normal authentication. The server
 checks local ingress, same-origin browser metadata and the client socket's
 browser process. Unsupported browsers, unverified peers, proxy headers,

@@ -30,7 +30,7 @@ check idle state, back up data, switch, verify, and roll back on failure.
 
 ## Customization
 
-Settings → Appearance implements theme palettes and editable colors, fonts, size,
+Settings → Preferences implements theme palettes and editable colors, fonts, size,
 corners, density, panel style, sidebar width, conversation width and local image
 backgrounds. Drafts preview before applying and revert after 60 seconds, on cancel
 or when leaving the page. Applied settings synchronize through the existing

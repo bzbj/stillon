@@ -1,6 +1,6 @@
 # Personal appearance
 
-Open **Settings → Appearance** to choose Light, Dark or System and a separate accent color.
+Open **Settings → Preferences** to choose Light, Dark or System and a separate accent color.
 StillOn (default), Cobalt, Clay, Iris and Jade each have light and dark variants.
 Selecting a preset clears the custom accent and keeps backgrounds and wallpaper.
 Older skins map Ocean and Celadon to Cobalt, Forest and Moss to Jade, Violet to Iris and Sand to Clay.

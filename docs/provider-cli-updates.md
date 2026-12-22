@@ -1,6 +1,6 @@
 # Provider CLI updates
 
-Settings → Agent Engines → CLI updates shows the executable StillOn actually
+Settings → Agent Engines → Configure shows the executable StillOn actually
 selects, its current version, and the publisher's latest non-preview GitHub
 release with its publication date and release notes. Opening the page or
 checking releases does not install anything. For a StillOn-managed Codex copy, Configure instead offers a manual update when the client ships a newer package pin. It stages a separate copy, verifies it and reserves idle agents before switching the saved path. The previous files remain available for manual selection. There is no unattended upgrade.

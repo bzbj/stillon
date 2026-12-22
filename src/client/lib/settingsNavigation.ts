@@ -4,9 +4,15 @@ const PROGRESS_KEY = "stillon:onboarding-progress-v1"
 const COMPLETE_KEY = "stillon:setup-complete-v1"
 const LAST_KEY = "stillon:last-settings-section-v1"
 const CHANGED = "stillon:settings-navigation-changed"
-const sections = ["network", "providers", "usage", "skills", "appearance", "sound", "remote", "integrations", "about"]
+const sections = ["advanced", "providers", "usage", "skills", "appearance", "remote", "about"]
 let completedInMemory = false
-let lastInMemory = "network"
+let lastInMemory = "providers"
+
+function landingSection(section: string) {
+  if (["network", "integrations", "addons", "storage"].includes(section)) return "advanced"
+  if (["sound", "keybindings", "preferences"].includes(section)) return "appearance"
+  return section
+}
 
 export function isSetupComplete() {
   if (typeof window === "undefined") return false
@@ -22,7 +28,7 @@ export function finishSetup() {
   window.dispatchEvent(new Event(CHANGED))
 }
 export function rememberSettingsSection(section: string) {
-  if (section === "addons") section = "integrations"
+  section = landingSection(section)
   if (!sections.includes(section)) return
   lastInMemory = section
   try { localStorage.setItem(LAST_KEY, section) } catch { /* Use the current tab's fallback. */ }
@@ -31,8 +37,8 @@ export function settingsLandingPath() {
   if (!isSetupComplete()) return "/settings/welcome"
   let last = lastInMemory
   try { last = localStorage.getItem(LAST_KEY) ?? last } catch { /* Use the in-memory fallback. */ }
-  if (last === "addons") last = "integrations"
-  return `/settings/${sections.includes(last) ? last : "network"}`
+  last = landingSection(last)
+  return `/settings/${sections.includes(last) ? last : "providers"}`
 }
 function subscribe(listener: () => void) {
   window.addEventListener("storage", listener)

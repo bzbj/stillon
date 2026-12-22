@@ -175,11 +175,12 @@ describe("resolveSettingsSectionId", () => {
     expect(resolveSettingsSectionId("network")).toBe("network")
     expect(resolveSettingsSectionId("providers")).toBe("providers")
     expect(resolveSettingsSectionId("changelog")).toBe("about")
-    expect(resolveSettingsSectionId("keybindings")).toBe("skills")
+    expect(resolveSettingsSectionId("keybindings")).toBe("keybindings")
     expect(resolveSettingsSectionId("quick-commands")).toBe("skills")
     expect(resolveSettingsSectionId("skills")).toBe("skills")
     expect(resolveSettingsSectionId("appearance")).toBe("appearance")
-    expect(resolveSettingsSectionId("sound")).toBe("sound")
+    expect(resolveSettingsSectionId("sound")).toBe("appearance")
+    expect(resolveSettingsSectionId("advanced")).toBe("advanced")
   })
 
   test("rejects unknown settings sections", () => {
@@ -211,7 +212,7 @@ describe("WelcomeChecklist", () => {
       </MemoryRouter>
     )
 
-    expect(html).toContain('href="/settings/about"')
+    expect(html).toContain('href="/settings/remote?computer=1"')
     expect(html).toContain("Open Agent Engines")
     expect(html).toContain('href="/settings/providers"')
     expect(html).not.toContain('id="onboarding-machine-name"')

@@ -105,21 +105,22 @@ try {
   stage = "workspace introduction"
   const example = path.join(root, "Sample")
   await mkdir(example)
-  await writeFile(path.join(example, "WORKSPACE.md"), "Report reviews")
   await server.store.openProject(example, "Sample")
   async function introduction(index: number) {
     const page = pages[index]!
     await page.goto(entries[index]!.origin + "/")
     await page.getByRole("button", { name: "Sample workspace options" }).click()
-    await page.getByRole("menuitem", { name: "Workspace introduction" }).click()
-    return page.getByRole("dialog", { name: "Workspace introduction" })
+    await page.getByRole("menuitem", { name: "Workspace Settings" }).click()
+    const dialog = page.getByRole("dialog", { name: "Workspace Settings" })
+    await dialog.locator("summary").filter({ hasText: "Purpose" }).click()
+    return dialog
   }
   const local = await introduction(0)
-  await local.getByText("Load draft from WORKSPACE.md").click()
+  await local.getByLabel("Purpose", { exact: true }).fill("Report reviews")
   await local.getByRole("button", { name: "Publish" }).click()
   await local.waitFor({ state: "hidden" })
   const other = await introduction(entries.length - 1)
-  const input = other.getByRole("textbox")
+  const input = other.getByLabel("Purpose", { exact: true })
   assert.equal(await input.inputValue(), "Report reviews")
   await input.fill("x".repeat(301))
   assert.ok(await other.getByRole("button", { name: "Publish" }).isDisabled())
@@ -127,7 +128,7 @@ try {
   await other.getByRole("button", { name: "Unpublish" }).click()
   await other.waitFor({ state: "hidden" })
   const reopened = await introduction(0)
-  assert.equal(await reopened.getByRole("textbox").inputValue(), "")
+  assert.equal(await reopened.getByLabel("Purpose", { exact: true }).inputValue(), "")
   await reopened.getByRole("button", { name: "Cancel" }).click()
   checks.push("Workspace introduction draft, publication, limit and removal across reloads")
 
@@ -137,6 +138,7 @@ try {
     await p.waitForURL("**/settings/" + section)
     await p.locator("button:visible").filter({ hasText: /^Agent Engines$/ }).first().waitFor()
     if (section === "sound") await p.getByRole("region", { name: "Sound settings", exact: true }).waitFor()
+    if (section === "remote") await p.locator("summary").filter({ hasText: "This computer" }).click()
   }
   async function editName(p: Page, value: string) {
     const input = p.locator("#machine-name")
@@ -158,6 +160,14 @@ try {
     const usageLink = p.getByRole("link", { name: /^View usage/ })
     assert.equal(await usageLink.getAttribute("href"), "/settings/usage?provider=codex")
     const configure = p.getByRole("button", { name: "Configure", exact: true })
+    const advanced = p.locator("summary").filter({ hasText: "Advanced settings" })
+    for (const text of ["Codex Execution Mode", "Quick Response SDK"]) {
+      const field = p.getByText(text, { exact: true })
+      assert.equal(await field.isVisible(), false)
+      await advanced.click()
+      await field.waitFor()
+      await advanced.click()
+    }
     assert.equal(await configure.getAttribute("aria-expanded"), "false")
     assert.equal(await p.getByRole("button", { name: "Recheck installation", exact: true }).count(), 0)
     assert.equal(await p.getByRole("button", { name: "Check for updates", exact: true }).count(), 0)
@@ -178,23 +188,27 @@ try {
     assert.equal(await p.getByRole("button", { name: "Use Claude Code", exact: true }).count(), 0)
     assert.equal(await usageLink.getAttribute("href"), "/settings/usage?provider=claude")
     const modelId = p.getByPlaceholder("Model ID supported by your CLI and account", { exact: true })
+    assert.equal(await modelId.isVisible(), false)
+    await advanced.click()
     await modelId.pressSequentially("draft-model-id")
     await p.getByRole("button", { name: "Codex", exact: true }).click()
     await p.getByRole("button", { name: "Claude Code", exact: true }).click()
     assert.equal(await modelId.inputValue(), "draft-model-id", "Switching provider tabs must preserve unfinished model configuration")
+    await p.getByText("Ready", { exact: true }).waitFor()
     await p.screenshot({ path: path.join(output, entries[i]!.name + "-providers.png"), fullPage: true })
     await settings(p, i, "welcome")
     await p.getByRole("button", { name: "Finish setup", exact: true }).click()
     await p.waitForURL("**/settings/providers")
-    await p.getByRole("button", { name: "Appearance", exact: true }).click()
+    await p.getByRole("button", { name: "Preferences", exact: true }).click()
     await p.getByRole("group", { name: "Accent color", exact: true }).waitFor()
     assert.equal(await p.getByRole("button", { name: "Get started", exact: true }).count(), 0)
     assert.equal(await p.getByRole("slider", { name: "Sidebar width", exact: true }).count(), 0)
     assert.equal(await p.getByRole("group", { name: "Conversation width", exact: true }).count(), 0)
     assert.equal(await p.getByRole("group", { name: "Accent color", exact: true }).count(), 1)
     const theme = p.locator("section").filter({ has: p.getByRole("heading", { name: "Theme", exact: true }) })
+    await p.getByText("Customize appearance", { exact: true }).click()
     assert.equal(await theme.getByRole("button", { name: "Choose image", exact: true }).count(), 1)
-    assert.equal(await p.getByText("Notification Sounds", { exact: true }).count(), 0)
+    assert.equal(await p.getByText("Notification Sounds", { exact: true }).count(), 1)
     const density = p.getByRole("group", { name: "Density", exact: true })
     const selectedDensity = density.locator('button[aria-pressed="true"]')
     if (i === 0) assert.equal(await selectedDensity.innerText(), "Medium")
@@ -227,15 +241,15 @@ try {
     await accents.locator('button[aria-pressed="true"]').waitFor()
     assert.equal(await accents.locator('button[aria-pressed="true"]').innerText(), i === 0 ? "Jade" : "Cobalt")
     await p.screenshot({ path: path.join(output, entries[i]!.name + "-appearance.png"), fullPage: true })
+    await p.getByText("Customize appearance", { exact: true }).click()
     assert.equal(await selectedDensity.innerText(), "Compact")
-    await p.getByRole("button", { name: "Sound", exact: true }).click()
-    await p.waitForURL("**/settings/sound")
+    await p.getByText("Sound effect & preview", { exact: true }).click()
     const sound = p.getByRole("region", { name: "Sound settings", exact: true })
     await sound.waitFor()
     assert.equal(await sound.getByText("Notification Sounds", { exact: true }).count(), 1)
     assert.equal(await sound.getByText("Sound Effect", { exact: true }).count(), 1)
     assert.equal(await sound.locator(".border-t").count(), 0)
-    assert.equal(await p.getByRole("group", { name: "Accent color", exact: true }).count(), 0)
+    assert.equal(await p.getByRole("group", { name: "Accent color", exact: true }).count(), 1)
     if (i > 0) assert.match(await sound.getByRole("combobox").nth(0).innerText(), /Never/)
     await sound.getByRole("combobox").nth(0).click()
     await p.getByRole("option", { name: i === 0 ? "Never" : "When Unfocused", exact: true }).click()
@@ -245,15 +259,16 @@ try {
     await eventually(async () => (await Bun.file(path.join(server.store.dataDir, "settings.json")).json()).chatSoundId, value => value === (i === 0 ? "pop" : "frog"))
     await p.reload()
     await p.getByRole("region", { name: "Sound settings", exact: true }).waitFor()
-    assert.match(await p.getByRole("combobox").nth(0).innerText(), i === 0 ? /Never/ : /When Unfocused/)
+    assert.match(await sound.getByRole("combobox").nth(0).innerText(), i === 0 ? /Never/ : /When Unfocused/)
     await p.goto(entries[i]!.origin + "/settings")
-    await p.waitForURL("**/settings/sound")
+    await p.waitForURL("**/settings/appearance")
     await p.screenshot({ path: path.join(output, entries[i]!.name + "-sound.png"), fullPage: true })
 
-    await settings(p, i, "about")
+    await settings(p, i, "remote")
     await editName(p, "Fixture " + entries[i]!.name)
     await p.getByRole("button", { name: "Save name", exact: true }).click()
     await p.getByText(/^Saved as /).waitFor()
+    await settings(p, i, "about")
     assert.equal(await p.getByText("Managed updates", { exact: true }).count(), 0)
     await p.getByRole("button", { name: "Check for Updates", exact: true }).click()
     await p.getByRole("button", { name: "Copy update prompt", exact: true }).waitFor()
@@ -265,19 +280,27 @@ try {
     assert(prompt.includes("revalidates the managed instance identity") && prompt.includes("force-terminates that lingering process before backing up"))
     assert(prompt.includes("If idle wait times out, StillOn keeps running"))
     assert.equal(await p.locator("details[open]").count(), 0)
+    await p.getByText("Release notes", { exact: true }).click()
     await p.getByText("Previous releases", { exact: true }).click()
     await p.getByText("Older fixture notes", { exact: true }).waitFor()
-    await p.reload()
+    await settings(p, i, "remote")
     await p.locator("#machine-name").waitFor()
     assert.equal(await p.locator("#machine-name").inputValue(), "Fixture " + entries[i]!.name)
     stage = entries[i]!.name + ": settings entry"
     await p.goto(entries[i]!.origin + "/settings")
+    await p.locator("summary").filter({ hasText: "This computer" }).click()
     await p.locator("#machine-name").waitFor()
-    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Agent Engines", "Usage", "Skills & Actions", "Appearance", "Sound", "Network", "Remote access", ...(i === 0 ? ["Storage"] : []), "Integrations", "About"])
+    assert.deepEqual((await p.locator("aside button").allTextContents()).filter(name => name !== "Sign out"), ["Agent Engines", "Usage", "Skills & Actions", "Preferences", "Remote access", "Advanced", "About StillOn"])
+    await settings(p, i, "advanced")
+    assert.equal(await p.getByRole("link", { name: /Storage/ }).count(), i === 0 ? 1 : 0)
+    await p.getByRole("link", { name: /Network & Proxy/ }).click()
+    await p.getByText("VPN & Proxy", { exact: true }).waitFor()
+    await p.goto(entries[i]!.origin + "/settings")
+    await p.waitForURL("**/settings/advanced")
     if (i === 0 && process.platform === "darwin") {
       await settings(p, i, "storage")
-      await p.getByRole("button", { name: "Save space…" }).waitFor()
-      await p.getByText("Keep every message.", { exact: false }).waitFor()
+      await p.getByText("Data location", { exact: true }).waitFor()
+      await p.getByText("Checking location…", { exact: true }).waitFor({ state: "hidden" })
     }
     await settings(p, i, "network")
     await p.getByText("VPN & Proxy", { exact: true }).waitFor()
@@ -302,7 +325,7 @@ try {
       checks.push("Custom Connect service selection, reload and reset")
     }
     await settings(p, i, "keybindings")
-    assert.equal(await p.getByRole("button", { name: "Keyboard Shortcuts", exact: true }).getAttribute("aria-pressed"), "true")
+    await p.getByText("Send message", { exact: true }).waitFor()
     await settings(p, i, "quick-commands")
     assert.equal(await p.getByRole("button", { name: "Global Actions", exact: true }).getAttribute("aria-pressed"), "true")
     await p.screenshot({ path: path.join(output, entries[i]!.name + ".png"), fullPage: true })
@@ -362,12 +385,12 @@ try {
     checks.push(entries[i]!.name + ": manual download preference and explicit install survive reload and shows the live version after restart")
   }
   if (pages.length > 1) {
-    await settings(pages[0]!, 0, "about")
+    await settings(pages[0]!, 0, "remote")
     assert.equal(await pages[0]!.locator("#machine-name").inputValue(), "Fixture connect")
     await editName(pages[0]!, "Cross-entry name")
     await pages[0]!.getByRole("button", { name: "Save name", exact: true }).click()
     await pages[0]!.getByText(/^Saved as /).waitFor()
-    await settings(pages[1]!, 1, "about")
+    await settings(pages[1]!, 1, "remote")
     assert.equal(await pages[1]!.locator("#machine-name").inputValue(), "Cross-entry name")
     await settings(pages[0]!, 0, "sound")
     assert.match(await pages[0]!.getByRole("combobox").nth(0).innerText(), /When Unfocused/)
@@ -383,20 +406,20 @@ try {
   // Statistics opt-in is a host setting: both entries must agree after reload.
   for (let i = 0; i < pages.length; i++) {
     const p = pages[i]!
-    await settings(p, i, "usage")
+    await settings(p, i, "appearance")
     const toggle = p.getByRole("switch", { name: "Debug session statistics", exact: true })
     assert.equal(await toggle.getAttribute("aria-checked"), "false")
     await toggle.click()
     await eventually(() => toggle.getAttribute("aria-checked"), value => value === "true")
     for (let j = 0; j < pages.length; j++) {
-      await settings(pages[j]!, j, "usage")
+      await settings(pages[j]!, j, "appearance")
       await pages[j]!.reload()
       await eventually(() => pages[j]!.getByRole("switch", { name: "Debug session statistics", exact: true }).getAttribute("aria-checked"), value => value === "true")
     }
     await toggle.click()
     await eventually(() => toggle.getAttribute("aria-checked"), value => value === "false")
     for (let j = 0; j < pages.length; j++) {
-      await settings(pages[j]!, j, "usage")
+      await settings(pages[j]!, j, "appearance")
       await pages[j]!.reload()
       await eventually(() => pages[j]!.getByRole("switch", { name: "Debug session statistics", exact: true }).getAttribute("aria-checked"), value => value === "false")
     }
@@ -408,13 +431,13 @@ try {
   try {
     for (let i = 0; i < pages.length; i++) {
       const p = pages[i]!
-      await settings(p, i, "usage")
+      await settings(p, i, "appearance")
       const toggle = p.getByRole("switch", { name: "Debug session statistics", exact: true })
       await toggle.click()
       await p.getByRole("alert").filter({ hasText: "Unable to save. Try again." }).waitFor()
       assert.equal(await toggle.getAttribute("aria-checked"), "false", "Failed save must preserve the confirmed statistics preference")
       assert.equal(await toggle.isEnabled(), true, "A failed save must allow retry")
-      await settings(p, i, "about")
+      await settings(p, i, "remote")
       await editName(p, "Uncommitted draft " + entries[i]!.name)
       await p.getByRole("button", { name: "Save name", exact: true }).click()
       await p.locator("#machine-name-error").waitFor()
@@ -441,11 +464,12 @@ try {
         if (state === "missing") {
           if (["darwin", "win32"].includes(process.platform)) {
             await p.getByRole("button", { name: `Install ${label} CLI`, exact: true }).click()
-            await p.getByRole("button", { name: "Open terminal and install", exact: true }).waitFor()
             if (provider === "codex") {
+              await p.getByRole("button", { name: "Install with the official installer", exact: true }).waitFor()
+              await p.getByText("StillOn-managed installation", { exact: true }).click()
               await p.getByRole("button", { name: "Install from npm", exact: true }).waitFor()
               await p.getByRole("button", { name: "Use npmmirror instead", exact: true }).waitFor()
-            }
+            } else await p.getByRole("button", { name: "Open terminal and install", exact: true }).waitFor()
             await p.getByRole("button", { name: "Cancel", exact: true }).click()
           }
           else await p.getByText(`Could not find ${label} CLI`, { exact: false }).waitFor()
@@ -455,10 +479,26 @@ try {
     await writeFile(path.join(root, provider + "-state"), "ready")
     checks.push(label + ": signed-out, CLI failure, missing installation and recovery actions retained")
   }
-  await pages[0]!.setViewportSize({ width: 390, height: 844 })
-  await settings(pages[0]!, 0, "appearance")
-  assert.equal(await pages[0]!.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-  await pages[0]!.screenshot({ path: path.join(output, "mobile.png"), fullPage: true })
+  for (const [i, p] of pages.entries()) {
+    await settings(p, i, "providers")
+    await p.getByText("Ready", { exact: true }).waitFor()
+    await p.screenshot({ path: path.join(output, entries[i]!.name + "-engines.png") })
+    await p.setViewportSize({ width: 390, height: 844 })
+    for (const section of ["providers", "appearance", "advanced", "remote", "skills", "about"]) {
+      await settings(p, i, section)
+      if (section === "providers") {
+        await p.getByText("Ready", { exact: true }).waitFor()
+        await p.getByText("Codex Defaults", { exact: true }).waitFor()
+        assert.equal(await p.getByText("Quick Response SDK", { exact: true }).isVisible(), false)
+      }
+      if (section === "remote") {
+        await p.locator("summary").filter({ hasText: "This computer" }).click()
+        await p.getByText("Advanced settings", { exact: true }).waitFor()
+      }
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+      await p.screenshot({ path: path.join(output, entries[i]!.name + "-" + section + "-mobile.png") })
+    }
+  }
   await writeFile(path.join(output, "results.json"), JSON.stringify({ localOnly, checks }, null, 2))
   console.log(JSON.stringify({ localOnly, checks }, null, 2))
 } catch (error) {
