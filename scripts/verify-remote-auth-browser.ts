@@ -93,7 +93,7 @@ try {
   await page.evaluate(() => { const fixture = (window as any).remoteAuthFixture; fixture.mode = "valid"; fixture.poll() })
   await page.waitForFunction(() => (window as any).remoteAuthFixture.state().authStatus === "ready")
   const menu = page.getByRole("button", { name: "Synthetic Project workspace options", exact: true })
-  const composer = page.getByPlaceholder("Build something...")
+  const composer = page.getByPlaceholder("Message Synthetic Project…")
   await composer.fill("Unsent home draft")
   const originalComposer = await composer.elementHandle()
   const header = page.locator('[data-stillon-part="project-header"]')

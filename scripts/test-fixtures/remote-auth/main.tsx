@@ -65,6 +65,7 @@ function PrivatePage() {
   const [connection, setConnection] = useState<"connected" | "connecting" | "disconnected">("connected")
   useEffect(() => { fixture.setConnection = setConnection }, [])
   const chat = { _id: "synthetic-chat", _creationTime: 1, chatId: "synthetic-chat", title: "Saved conversation", status: "idle" as const, unread: false, localPath: "/synthetic/project", provider: "codex" as const, lastMessageAt: 1, hasAutomation: false, canFork: true }
+  const project = { groupKey: "synthetic-project", title: "Synthetic Project", realTitle: "synthetic-project", localPath: "/synthetic/project", chats: [chat], previewChats: [chat], olderChats: [], defaultCollapsed: false }
   return <section style={{ display: "flex" }}>
     <StillOnSidebar data={{ projectGroups: [{ groupKey: "synthetic-project", title: "Synthetic Project", realTitle: "synthetic-project", localPath: "/synthetic/project", chats: [chat], previewChats: [chat], olderChats: [], defaultCollapsed: false }] }} activeChatId="synthetic-chat" machineName="Fixture computer" connectionStatus={connection} ready snapshotStatus="authoritative" open={false} collapsed={false} showMobileOpenButton={false}
       onOpen={() => {}} onClose={() => {}} onCollapse={() => {}} onExpand={() => {}} onCreateChat={() => {}} onForkChat={() => {}} currentProjectId="synthetic-project" keybindings={null} onRenameChat={() => {}} onShareChat={() => {}} onArchiveChat={() => {}} onOpenArchivedChat={() => {}} onDeleteChat={() => {}} onOpenAddProjectModal={() => {}} onCopyPath={() => {}} onOpenExternalPath={() => {}} onRenameProject={() => {}} onHideProject={() => {}} onReorderProjectGroups={() => {}} />
@@ -78,7 +79,7 @@ function PrivatePage() {
     <div id="history" style={{ height: 160, overflow: "auto" }}>
       {Array.from({ length: 100 }, (_, i) => <p key={i}>Synthetic message {i}</p>)}
     </div>
-    <LocalDev connectionStatus={connection} ready projectGroups={[{ groupKey: "synthetic-project", title: "Synthetic Project", realTitle: "synthetic-project", localPath: "/synthetic/project", chats: [chat], previewChats: [chat], olderChats: [], defaultCollapsed: false }]} sidebarReady defaultProjectId={null} onDefaultProjectChange={() => {}} onSend={async () => {}} availableProviders={PROVIDERS} preferencesReady codexTransport="app-server" commandError={null} newProjectOpen={false} onNewProjectOpenChange={() => {}} onCreateProject={async () => {}} onListDirectories={async () => { throw new Error("Not used in fixture") }} onResolveLocalPath={async () => { throw new Error("Not used in fixture") }} />
+    <LocalDev connectionStatus={connection} ready projectGroups={[project]} selectedProject={project} onSelectedProjectChange={() => {}} sidebarReady defaultProjectId={null} onDefaultProjectChange={() => {}} onSend={async () => {}} availableProviders={PROVIDERS} preferencesReady codexTransport="app-server" commandError={null} newProjectOpen={false} onNewProjectOpenChange={() => {}} onCreateProject={async () => {}} onListDirectories={async () => { throw new Error("Not used in fixture") }} onResolveLocalPath={async () => { throw new Error("Not used in fixture") }} />
     {createPortal(<button id="private-portal" style={{ position: "fixed", bottom: 0, right: 0, zIndex: 2147483647 }}>Private portal action</button>, document.body)}
     </main>
   </section>
