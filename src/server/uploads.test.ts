@@ -33,6 +33,42 @@ async function startIsolatedServer(options: {
 }
 
 describe("uploads", () => {
+  test("preserves distinct Chinese stems and CSV extensions across uploads and downloads", async () => {
+    const localPath = await mkdtemp(path.join(tmpdir(), "stillon-quotes-"))
+    tempDirs.push(localPath)
+    const server = await startIsolatedServer({ port: 0 })
+    try {
+      const project = await server.store.openProject(localPath, "Quotes")
+      for (const [index, fileName] of ["甲方报价.csv", "乙方报价.csv", "甲方报价.csv"].entries()) {
+        const bytes = new TextEncoder().encode("price," + index)
+        const file = await persistProjectUpload({ projectId: project.id, localPath, fileName, bytes })
+        const stored = ["甲方报价.csv", "乙方报价.csv", "甲方报价-1.csv"][index]!
+        expect(file.relativePath).toBe("./.stillon/uploads/" + stored)
+        const url = "http://127.0.0.1:" + server.port + file.contentUrl + "?download=1"
+        const res = await fetch(url)
+        expect(res.status).toBe(200)
+        expect(res.headers.get("content-type")).toContain("text/csv")
+        expect(res.headers.get("content-disposition")).toContain(encodeURIComponent(stored))
+        expect(await res.text()).toBe("price," + index)
+      }
+    } finally {
+      await server.stop()
+    }
+  })
+
+  test("keeps sanitized upload names inside the upload directory and within byte limits", async () => {
+    const localPath = await mkdtemp(path.join(tmpdir(), "stillon-names-"))
+    tempDirs.push(localPath)
+    for (const fileName of ["报价".repeat(90) + ".csv", "../附件.csv", "C:\\temp\\CON.csv", "📎.csv"]) {
+      const file = await persistProjectUpload({ projectId: "test", localPath, fileName, bytes: Buffer.from("test") })
+      expect(path.dirname(file.absolutePath)).toBe(getProjectUploadDir(localPath))
+      const name = path.basename(file.absolutePath)
+      expect(Buffer.byteLength(name)).toBeLessThan(256)
+      expect(name).not.toMatch(/^\.|^CON\./i)
+      expect(path.extname(name)).toBe(".csv")
+    }
+  })
+
   test("stores uploads in .stillon/uploads and keeps duplicate filenames", async () => {
     const projectDir = await mkdtemp(path.join(tmpdir(), "stillon-upload-test-"))
     tempDirs.push(projectDir)
