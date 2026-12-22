@@ -249,13 +249,16 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
       data-stillon-part="project-header"
       className={cn(
         "relative z-10 flex items-center gap-1 px-2 py-1.5",
-        isReorderEnabled && "md:cursor-grab md:active:cursor-grabbing md:select-none md:touch-none",
+        isReorderEnabled && "md:pl-4 md:cursor-grab md:active:cursor-grabbing md:select-none md:touch-none",
         isDragging && "cursor-grabbing"
       )}
       onPointerDown={event => { if (isReorderEnabled) listeners?.onPointerDown?.(event) }}
     >
       {isReorderEnabled ? <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Reorder ${projectTitle} workspace`} className="absolute left-0.5 top-1/2 z-20 hidden size-3 -translate-y-1/2 cursor-grab items-center justify-center rounded text-muted-foreground opacity-0 group-hover/section:opacity-60 focus-visible:opacity-100 md:flex"><GripVertical className="size-3" /></button> : null}
-      <button type="button" className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted"
+      <button type="button" className={cn(
+          "grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:text-foreground",
+          isReorderEnabled && "md:w-6"
+        )}
         onClick={() => collapsed ? selectWorkspace() : onToggleSection(groupKey)}
         disabled={collapsed && unavailable} aria-expanded={!collapsed} aria-label={`${collapsed ? "Expand" : "Collapse"} ${projectTitle}`}>
         <ChevronRight aria-hidden="true" className={cn("size-4 transition-transform", !collapsed && "rotate-90")} />
