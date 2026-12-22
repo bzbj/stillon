@@ -1,3 +1,4 @@
+import { showsChatSpinner } from "../../../../shared/chat-activity"
 import { memo } from "react"
 import { Archive, Loader2, Pin, PinOff, Split } from "lucide-react"
 import type { SidebarChatRow } from "../../../../shared/types"
@@ -8,8 +9,6 @@ import { formatSidebarAgeLabel } from "../../../lib/formatters"
 import { getSidebarChatTimestamp } from "../../../lib/sidebarChats"
 import { cn, normalizeChatId } from "../../../lib/utils"
 import { ChatRowMenu } from "./Menus"
-
-const loadingStatuses = new Set(["starting", "running", "stopping"])
 
 interface Props {
   chat: SidebarChatRow
@@ -65,7 +64,7 @@ function ChatRowImpl({
       onClick={() => onSelectChat(chat.chatId)}
       onKeyDown={event => { if (event.target === event.currentTarget && event.key === "Enter") onSelectChat(chat.chatId) }}
     >
-      {loadingStatuses.has(chat.status) ? (
+      {showsChatSpinner(chat.status) ? (
         <Loader2 className="size-3.5 flex-shrink-0 animate-spin text-logo" />
       ) : chat.status === "waiting_for_user" ? (
         <div className="relative ">

@@ -850,6 +850,7 @@ describe("ws-router", () => {
   })
 
   test("routes managed upgrade requests to the independent updater and returns status", async () => {
+    const statuses = new Map<string, "running">()
     const requests: unknown[] = []
     const result = { enabled: true, phase: "queued", busy: true }
     const dir = await mkdtemp(path.join(tmpdir(), "managed-update-"))
@@ -857,7 +858,7 @@ describe("ws-router", () => {
     const router = createWsRouter({
       remoteOperations,
       store: { state: createEmptyState() } as never,
-      agent: { getActiveStatuses: () => new Map(), getDrainingChatIds: () => new Set() } as never,
+      agent: { getActiveStatuses: () => statuses, getDrainingChatIds: () => new Set() } as never,
       terminals: { getSnapshot: () => null, onEvent: () => () => {} } as never,
       keybindings: { getSnapshot: () => DEFAULT_KEYBINDINGS_SNAPSHOT, onChange: () => () => {} } as never,
       managedUpdate: {
@@ -873,6 +874,13 @@ describe("ws-router", () => {
     router.handleOpen(remote as never)
     try {
       for (const ws of [local, remote]) {
+        statuses.set("other-workspace", "running")
+        const before = requests.length
+        await router.handleMessage(ws as never, JSON.stringify({ v: 1, type: "command", id: `${Date.now()}-${crypto.randomUUID()}`,
+          command: { type: "settings.requestManagedUpdate", targetTag: "v0.3.0", prepareOnly: false, interruptWork: true } }))
+        expect(JSON.stringify(ws.sent.at(-1))).toContain("spinner")
+        expect(requests.length).toBe(before)
+        statuses.clear()
         for (const prepareOnly of [true, false]) {
           const id = `${Date.now()}-${crypto.randomUUID()}`
           const command = { type: "settings.requestManagedUpdate", targetTag: "v0.3.0", prepareOnly }

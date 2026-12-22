@@ -307,7 +307,7 @@ static partial class Launcher {
         Left=28, Name="warning", Top=82+body, Width=468, Height=60, Padding=new Padding(11,7,10,5),
         ForeColor=Color.FromArgb(64,56,102), BackColor=Color.FromArgb(244,242,255),
         Font=new Font("Segoe UI",10f,FontStyle.Bold),
-        Text=action=="Start upgrade" ? "Keep your computer awake.\r\nUpgrading interrupts tasks and closes embedded terminals."
+        Text=action=="Start upgrade" ? "Wait for spinning chats to finish or stop them.\r\nUpgrading closes terminals and can interrupt background tasks."
           : "Keep your computer awake. Do not restart or close the lid.\r\nFinish tasks and close embedded terminals before continuing."
       });
       var yes = new ActionButton { Text=action, Left=330, Top=buttons, Width=166, Height=36, DialogResult=DialogResult.OK,

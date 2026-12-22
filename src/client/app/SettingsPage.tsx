@@ -511,7 +511,7 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
       : status.phase === "backing-up" ? "Backing up your data before restarting."
       : status.phase === "waiting-for-idle" ? "Finish active tasks and close embedded terminals. You can close this page."
       : status.busy && !status.prepareOnly ? "You can close this page. StillOn will restart automatically. Return to About to check the result."
-      : prepared && status.immediateInstall ? "Updating now will interrupt running tasks and close embedded terminals on this computer."
+      : prepared && status.immediateInstall ? "Wait for conversations with a spinner to finish or stop them. Updating closes embedded terminals and may interrupt background tasks."
       : prepared ? "Confirm here to restart when idle. No one needs to click anything on the computer."
       : "Preparation downloads and verifies the update without restarting StillOn."}</p>}
     {outcome}

@@ -35,7 +35,7 @@ const data=path.join(process.env.HOME,'.stillon');
 const version=${JSON.stringify(version)};
 await Bun.write(path.join(data,'history.json'),version==='1.0.0' ? 'original' : 'migrated');
 if(version!=='1.0.0') await Bun.write(path.join(data,'new-schema.json'),'new');
-const control=createManagedAppControl({instance:process.env.STILLON_UPDATE_INSTANCE,secret:process.env.STILLON_UPDATE_SECRET,verifying:process.env.STILLON_UPDATE_VERIFYING==='1',busy:()=>existsSync(path.join(data,'busy')),shutdown:async()=>{await server.stop(true);process.emit('SIGTERM')}});
+const control=createManagedAppControl({chatStatuses:()=>new Map(),instance:process.env.STILLON_UPDATE_INSTANCE,secret:process.env.STILLON_UPDATE_SECRET,verifying:process.env.STILLON_UPDATE_VERIFYING==='1',busy:()=>existsSync(path.join(data,'busy')),shutdown:async()=>{await server.stop(true);process.emit('SIGTERM')}});
 const server=Bun.serve({hostname:'127.0.0.1',port:Number(process.argv[process.argv.indexOf('--port')+1]),fetch(req){
 const result=control.handle(req,'127.0.0.1');if(result)return result;
 const route=new URL(req.url).pathname;

@@ -500,6 +500,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     secret: process.env.STILLON_UPDATE_SECRET,
     verifying: process.env.STILLON_UPDATE_VERIFYING === "1",
     busy: updateBlockers,
+    chatStatuses: () => agent.getActiveStatuses(),
     maintenanceBusy: () => switchingSource || maintainingHistory || providerCliUpdates.busy,
     shutdown: async interruptWork => { await shutdown(interruptWork); process.emit("SIGTERM") },
   })

@@ -66,7 +66,7 @@ int main(int argc, const char *argv[]) {
         : migration
           ? @"A registered source service may need a Git download and a local build rehearsal. Continue only for your own trusted source checkout. Your chats, settings, themes and connection settings will be kept. Source code changes stay in the previous runtime and are not applied to the installer version. Finish active agent tasks and close embedded terminals first. Future updates download prebuilt programs."
           : upgrade
-          ? @"Upgrading interrupts running tasks and closes embedded terminals. StillOn will back up your conversations and restart with your existing service settings."
+          ? @"Wait for conversations with a spinner to finish or stop them. Upgrading closes embedded terminals and may interrupt background tasks. StillOn will back up your conversations and restart with your existing service settings."
           : @"StillOn runs in the background and starts when you sign in. Your workspace opens in your browser. You can set up Codex in StillOn or use an existing Claude Code installation.";
       [prompt addButtonWithTitle:uninstall ? @"Remove services" : migration ? @"Migrate and open" : upgrade ? @"Upgrade and open" : @"Set up and open"];
       [prompt addButtonWithTitle:@"Cancel"];

@@ -1,3 +1,4 @@
+import { showsChatSpinner } from "../../../../shared/chat-activity"
 import { WorkspaceShareDialog } from "../../WorkspaceShareDialog"
 import { useWorkspaceSharingStore, isSharedWorkspaceBrowser, SHARING_CHANGED_EVENT } from "../../../stores/workspaceSharingStore"
 import { startWorkspaceSharingRefresh } from "../../../lib/workspaceSharingRefresh"
@@ -168,7 +169,7 @@ function NewConversationButton({
 
 export function getWorkspaceActivity(chats: SidebarChatRow[]): WorkspaceActivity {
   return {
-    working: chats.some(chat => ["starting", "running", "stopping"].includes(chat.status)),
+    working: chats.some(chat => showsChatSpinner(chat.status)),
     unreadResult: chats.some(chat => chat.unread && chat.status === "idle"),
     attention: chats.some(chat => chat.status === "waiting_for_user" || chat.status === "stop_failed" || (chat.status === "failed" && chat.unread)),
   }

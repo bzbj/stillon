@@ -1,3 +1,4 @@
+import { showsChatSpinner } from "../shared/chat-activity"
 import { getSidebarPreviewLimit } from "../shared/sidebar-view"
 import process from "node:process"
 import type {
@@ -172,7 +173,7 @@ export function deriveSidebarData(
         ...(activeChatId ? { activeChatId } : {}),
         chatPage: { ...(previewLimit !== undefined ? { previewLimit } : {}), limit, total: records.length, hasMore: records.length > limit, archivedLimit, archivedTotal: archivedRecords.length },
         activity: {
-          working: statuses.some(({ status }) => ["starting", "running", "stopping"].includes(status)),
+          working: statuses.some(({ status }) => showsChatSpinner(status)),
           unreadResult: statuses.some(({ chat, status }) => chat.unread && status === "idle"),
           attention: statuses.some(({ chat, status }) => ["waiting_for_user", "stop_failed"].includes(status) || (status === "failed" && chat.unread)),
           unreadCount: records.filter(chat => chat.unread).length,

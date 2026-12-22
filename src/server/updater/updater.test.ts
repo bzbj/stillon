@@ -108,7 +108,7 @@ describe("independent native registrations", () => {
 describe("application shutdown authorization", () => {
   test("the public instance nonce is not a shutdown credential", () => {
     let stopped = false
-    const control = createManagedAppControl({ instance: "public-id", secret: "private-key", busy: () => false, shutdown: async () => { stopped = true } })
+    const control = createManagedAppControl({ chatStatuses: () => new Map(), instance: "public-id", secret: "private-key", busy: () => false, shutdown: async () => { stopped = true } })
     for (const token of ["", "public-id"]) {
       expect(control.handle(new Request("http://localhost/_stillon/update/pause", { method: "POST", headers: { Authorization: `Bearer ${token}` } }), "127.0.0.1")?.status).toBe(403)
     }
@@ -116,15 +116,33 @@ describe("application shutdown authorization", () => {
     expect(control.paused).toBe(false)
   })
   test("active work rejects pause without interrupting it", () => {
-    const control = createManagedAppControl({ instance: "id", secret: "key", busy: () => true, shutdown: async () => { throw new Error("must not stop") } })
+    const control = createManagedAppControl({ chatStatuses: () => new Map(), instance: "id", secret: "key", busy: () => true, shutdown: async () => { throw new Error("must not stop") } })
     const req = new Request("http://localhost/_stillon/update/pause", { method: "POST", headers: { Authorization: "Bearer key" } })
     expect(control.handle(req, "127.0.0.1")?.status).toBe(409)
     expect(control.paused).toBe(false)
   })
-  test("only an authenticated immediate upgrade interrupts interactive work, never maintenance", async () => {
+  test("manual pause rechecks every conversation after preflight and ignores non-spinning work", () => {
+    const statuses = new Map<string, import("../../shared/types").StillOnStatus>()
+    const control = createManagedAppControl({ instance: "id", secret: "key", chatStatuses: () => statuses,
+      busy: () => ["terminal", "pending-operation", "draining-stream"], shutdown: async () => {} })
+    const send = (command: string) => control.handle(new Request("http://localhost/_stillon/update/" + command, {
+      method: "POST", headers: { Authorization: "Bearer key", "x-stillon-interrupt-work": "1" },
+    }), "127.0.0.1")!
+    for (const status of ["idle", "failed", "waiting_for_user", "stop_failed"] as const) statuses.set(status, status)
+    expect(send("check").status).toBe(200)
+    for (const status of ["starting", "running", "stopping"] as const) {
+      statuses.set("other-workspace", status)
+      expect(send("pause").status).toBe(409)
+      expect(send("check").status).toBe(409)
+      expect(control.paused).toBe(false)
+    }
+    statuses.delete("other-workspace")
+    expect(send("pause").status).toBe(200)
+  })
+  test("only an authenticated immediate upgrade interrupts background work, never maintenance", async () => {
     let maintenance = true
     let interrupted = false
-    const control = createManagedAppControl({ instance: "id", secret: "key", busy: () => true,
+    const control = createManagedAppControl({ chatStatuses: () => new Map(), instance: "id", secret: "key", busy: () => true,
       maintenanceBusy: () => maintenance, shutdown: async immediate => { interrupted = immediate } })
     const send = (command: string, key = "key") => control.handle(new Request("http://localhost/_stillon/update/" + command, {
       method: "POST", headers: { Authorization: "Bearer " + key, "x-stillon-interrupt-work": "1" },
@@ -140,7 +158,7 @@ describe("application shutdown authorization", () => {
     expect(interrupted).toBe(true)
   })
   test("verification blocks new work until authenticated resume", () => {
-    const control = createManagedAppControl({ instance: "id", secret: "key", verifying: true, busy: () => false, shutdown: async () => {} })
+    const control = createManagedAppControl({ chatStatuses: () => new Map(), instance: "id", secret: "key", verifying: true, busy: () => false, shutdown: async () => {} })
     expect(control.paused).toBe(true)
     const req = new Request("http://localhost/_stillon/update/resume", { method: "POST", headers: { Authorization: "Bearer key" } })
     expect(control.handle(req, "10.0.0.1")?.status).toBe(403)
@@ -148,7 +166,7 @@ describe("application shutdown authorization", () => {
     expect(control.paused).toBe(false)
   })
   test("unmanaged servers do not expose updater controls", () => {
-    const control = createManagedAppControl({ busy: () => false, shutdown: async () => {} })
+    const control = createManagedAppControl({ chatStatuses: () => new Map(), busy: () => false, shutdown: async () => {} })
     expect(control.instance).toBeUndefined()
     expect(control.handle(new Request("http://localhost/_stillon/update/pause", { method: "POST" }), "127.0.0.1")?.status).toBe(403)
   })

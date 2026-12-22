@@ -1,3 +1,4 @@
+import { ACTIVE_CHAT_MESSAGE } from "./app-control"
 import { captureApplicationStderr, recordApplicationExit } from "./startup-diagnostics"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
@@ -57,6 +58,11 @@ export async function appCommand(deployment: UpdateDeployment, secret: string, c
   const response = await localFetch(`http://127.0.0.1:${deployment.port}/_stillon/update/${command}`, {
     method: "POST", headers: { Authorization: `Bearer ${secret}`, ...(interruptWork ? { "x-stillon-interrupt-work": "1" } : {}) },
   })
+  if (interruptWork && response.status === 409) {
+    const body = await response.json().catch(() => null)
+    if (body?.reasons?.includes("active-conversation")) throw new UpdateBusyError(ACTIVE_CHAT_MESSAGE)
+    if (body?.reasons?.includes("maintenance")) throw new UpdateBusyError("StillOn maintenance is in progress. Try again when it finishes.")
+  }
   if (!response.ok) throw response.status === 409
     ? new UpdateBusyError()
     : new Error("The managed server did not acknowledge the update controller.")
