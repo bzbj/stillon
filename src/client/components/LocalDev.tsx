@@ -17,7 +17,7 @@ import {
   Star,
   Terminal,
 } from "lucide-react"
-import { APP_NAME, getCliInvocation, SDK_CLIENT_APP } from "../../shared/branding"
+import { APP_NAME, APP_VERSION, getCliInvocation, RELEASE_EDITION } from "../../shared/branding"
 import type { LocalDirectoryListResult, ResolvedLocalPath } from "../../shared/protocol"
 import type { CodexTransport, SidebarProjectGroup } from "../../shared/types"
 import type { SocketStatus } from "../app/socket"
@@ -399,7 +399,7 @@ export function LocalDev({
       /></Suspense> : null}
 
       <div className="py-4 text-center">
-        <span className="text-xs text-muted-foreground/50">v{SDK_CLIENT_APP.split("/")[1]}</span>
+        <span className="text-xs text-muted-foreground/50">{RELEASE_EDITION} v{APP_VERSION}</span>
       </div>
     </div>
   )

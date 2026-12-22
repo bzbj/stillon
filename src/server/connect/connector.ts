@@ -383,6 +383,12 @@ export async function createConnector(options: ConnectorOptions) {
       }catch{/* Unconfirmed batches are redelivered. */}
     } catch (caught) {
       if (currentRevision !== revision || stopped) return
+      // A failed heartbeat can leave the same tunnel alive. Let the next
+      // successful heartbeat wake pending deliveries even without a respawn.
+      if (state?.binding) {
+        try { options.followups?.connection(state.binding.hostId, false) }
+        catch { /* Delivery hooks must not interrupt connection recovery. */ }
+      }
       error = caught instanceof ConnectorError ? caught.code : "SERVICE_UNAVAILABLE"
       if (error === "NOT_FOUND" && state?.binding) { status = "revoked"; state.paused = true; await save(); await stopTransport() }
       else if (error === "ACCESS_PAUSED") { status = "paused"; if (state) { state.paused = true; await save() }; await stopTransport() }
