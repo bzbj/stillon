@@ -243,28 +243,11 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
 
   const collapsed = collapsedSections.has(groupKey)
   const unavailable = !isConnected || startingLocalPath === localPath
-  const selectWorkspace = () => onNewLocalChat ? onNewLocalChat(groupKey) : onToggleSection(groupKey)
-  // Hold the first pointer click so folding never opens a new conversation.
-  const pendingSelection = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const cancelSelection = () => {
-    if (pendingSelection.current !== null) clearTimeout(pendingSelection.current)
-    pendingSelection.current = null
-  }
-  useEffect(() => cancelSelection, [groupKey, unavailable, collapsed])
-  const handleWorkspaceClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    if (event.detail === 0 || !onNewLocalChat) {
-      cancelSelection()
-      selectWorkspace()
-    } else if (pendingSelection.current !== null) {
-      cancelSelection()
-      onToggleSection(groupKey)
-    } else {
-      pendingSelection.current = setTimeout(() => {
-        pendingSelection.current = null
-        selectWorkspace()
-      }, 280)
-    }
-  }
+  const toggleList = () => onToggleSection(groupKey)
+  const openWorkspace = onNewLocalChat && (collapsed || !isActive)
+  const workspaceAction = openWorkspace
+    ? `New conversation with ${projectTitle}`
+    : `${collapsed ? "Expand" : "Collapse"} conversations`
   const header = (
     <div
       data-stillon-part="project-header"
@@ -280,17 +263,24 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
           "grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:text-foreground",
           isReorderEnabled && "md:w-6"
         )}
-        onClick={() => collapsed ? selectWorkspace() : onToggleSection(groupKey)}
-        disabled={collapsed && unavailable} aria-expanded={!collapsed} aria-label={`${collapsed ? "Expand" : "Collapse"} ${projectTitle}`}>
+        onClick={toggleList}
+        aria-expanded={!collapsed} aria-label={`${collapsed ? "Expand" : "Collapse"} ${projectTitle}`}>
         <ChevronRight aria-hidden="true" className={cn("size-4 transition-transform", !collapsed && "rotate-90")} />
       </button>
-      <button type="button" onClick={handleWorkspaceClick} onBlur={cancelSelection} disabled={unavailable} title={`New conversation with ${projectTitle}`} aria-current={isActive ? "location" : undefined} aria-label={`${projectTitle} workspace`} aria-description={`${description}. Double-click to ${collapsed ? "expand" : "collapse"} conversations.`} className="flex min-w-0 flex-1 touch-manipulation items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <button type="button"
+        onClick={openWorkspace ? () => onNewLocalChat(groupKey) : toggleList}
+        disabled={openWorkspace && unavailable}
+        title={workspaceAction}
+        aria-current={isActive ? "location" : undefined}
+        aria-label={`${projectTitle} workspace`}
+        aria-description={`${description}. ${workspaceAction}.`}
+        className="flex min-w-0 flex-1 touch-manipulation items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <WorkspaceAvatar workspaceId={groupKey} className="size-8 shrink-0" activity={activity} label={projectTitle} />
         <Tooltip>
           <TooltipTrigger asChild>
             <span data-stillon-part="workspace-title" className="min-w-0 flex-1 truncate text-sm font-semibold leading-5">{projectTitle}</span>
           </TooltipTrigger>
-          <TooltipContent side="right" sideOffset={4}><p>{projectTitle}</p>{group.description && <p className="my-1 max-w-xs whitespace-pre-wrap break-words">{group.description}</p>}<p>{localPath}</p><p className="mt-1 opacity-70">{description}</p><p>Double-click to {collapsed ? "expand" : "collapse"} conversations</p></TooltipContent>
+          <TooltipContent side="right" sideOffset={4}><p>{projectTitle}</p>{group.description && <p className="my-1 max-w-xs whitespace-pre-wrap break-words">{group.description}</p>}<p>{localPath}</p><p className="mt-1 opacity-70">{description}</p><p>{workspaceAction}</p></TooltipContent>
         </Tooltip>
       </button>
       {hasProjectMenu ? <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" className="size-7 shrink-0 rounded-lg text-muted-foreground" title="Workspace options" aria-label={`${projectTitle} workspace options`} onClick={openContextMenuFromButton}><MoreHorizontal className="size-4" /></Button></TooltipTrigger><TooltipContent side="right" sideOffset={4}>Workspace options</TooltipContent></Tooltip> : null}
