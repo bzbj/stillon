@@ -61,6 +61,22 @@ function getSidebarChatBuckets(chats: SidebarChatRow[], nowMs: number) {
   }
 }
 
+export function sidebarProjects(state: StoreState, order: readonly string[] = []) {
+  const allProjects = [...state.projectsById.values()]
+    .filter((project) => !project.deletedAt)
+  const unorderedProjects = allProjects
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+  const projectById = new Map(unorderedProjects.map((project) => [project.id, project]))
+  const orderedProjects = order
+    .map((projectId) => projectById.get(projectId))
+    .filter((project): project is NonNullable<typeof project> => Boolean(project))
+  const orderedProjectIds = new Set(orderedProjects.map((project) => project.id))
+  return [
+    ...orderedProjects,
+    ...unorderedProjects.filter((project) => !orderedProjectIds.has(project.id)),
+  ]
+}
+
 export function deriveSidebarData(
   state: StoreState,
   activeStatuses: Map<string, StillOnStatus>,
@@ -86,19 +102,7 @@ export function deriveSidebarData(
     targetMap.set(chat.projectId, [chat])
   }
 
-  const allProjects = [...state.projectsById.values()]
-    .filter((project) => !project.deletedAt)
-  const unorderedProjects = allProjects
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-  const projectById = new Map(unorderedProjects.map((project) => [project.id, project]))
-  const orderedProjects = (options?.sidebarProjectOrder ?? [])
-    .map((projectId) => projectById.get(projectId))
-    .filter((project): project is NonNullable<typeof project> => Boolean(project))
-  const orderedProjectIds = new Set(orderedProjects.map((project) => project.id))
-  const projects = [
-    ...orderedProjects,
-    ...unorderedProjects.filter((project) => !orderedProjectIds.has(project.id)),
-  ]
+  const projects = sidebarProjects(state, options?.sidebarProjectOrder)
 
   function toSidebarChatRows(project: NonNullable<typeof projects[number]>, projectChats: ChatRecord[]) {
     return projectChats

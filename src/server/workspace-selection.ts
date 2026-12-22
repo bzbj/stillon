@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { targetKey, type WorkspaceTarget, type WorkspaceProposal } from "../shared/workspace-target"
 import type { EventStore } from "./event-store"
 import type { WorkspaceEvents } from "./workspace-events"
-import { catalogEntry } from "./workspace-description"
+import { workspaceCatalog } from "./workspace-description"
 import { workspace } from "./conversation-api"
 
 const entry = z.object({
@@ -60,8 +60,7 @@ export class WorkspaceSelection {
     const targets: WorkspaceTarget[] = []
     let partial = false
     if (!connected) {
-      for (const p of this.store.listProjects()) {
-        const w = catalogEntry(p)
+      for (const w of workspaceCatalog(this.store)) {
         targets.push({
           workspaceId: w.id,
           name: w.title,
