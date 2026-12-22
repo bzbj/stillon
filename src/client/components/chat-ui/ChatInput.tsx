@@ -338,6 +338,8 @@ export function getComposerUploadActivityNotice(args: {
 }
 
 interface Props {
+  homeAccent?: string
+  placeholder?: string
   onDispatch?: (target:WorkspaceTarget,text:string,requestId:string,options:{provider:string;model:string;permissionMode:AgentPermissionMode;modelOptions:ModelOptions})=>Promise<void>
   onSubmit: (value: string, options: SendOptions) => Promise<void>
   onLayoutChange?: () => void
@@ -402,6 +404,8 @@ function getEffectiveComposerState(
 }
 
 const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
+  homeAccent,
+  placeholder = "Build something...",
   onDispatch,
   onSubmit,
   onLayoutChange,
@@ -439,10 +443,12 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const storedComposerState = useChatPreferencesStore((state) => state.chatStates[composerChatId])
   const composerState = storedComposerState ?? getComposerState(composerChatId)
   const chatSendShortcut = useAppSettingsStore((store) => store.settings?.chatSendShortcut ?? "enter")
-  const [value, setValue] = useState(() => (chatId ? getDraft(chatId) : ""))
+  // Home drafts belong to a workspace, without changing the conversation or transport ID.
+  const draftId = chatId ?? (projectId ? `home:${projectId}` : null)
+  const [value, setValue] = useState(() => (draftId ? getDraft(draftId) : ""))
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const isStandalone = useIsStandalone()
-  const [attachments, setAttachments] = useState<ComposerAttachment[]>(() => hydrateComposerAttachments(chatId ? getAttachmentDrafts(chatId) : []))
+  const [attachments, setAttachments] = useState<ComposerAttachment[]>(() => hydrateComposerAttachments(draftId ? getAttachmentDrafts(draftId) : []))
   const [selectedAttachmentId, setSelectedAttachmentId] = useState<string | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [pendingUploadCount, setPendingUploadCount] = useState(0)
@@ -603,9 +609,9 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
     setUploadError(null)
     setAttachments((current) => {
       current.forEach(cleanupAttachmentPreview)
-      return hydrateComposerAttachments(chatId ? getAttachmentDrafts(chatId) : [])
+      return hydrateComposerAttachments(draftId ? getAttachmentDrafts(draftId) : [])
     })
-  }, [chatId, cleanupAttachmentPreview, getAttachmentDrafts, resetPendingUploads])
+  }, [draftId, cleanupAttachmentPreview, getAttachmentDrafts, resetPendingUploads])
 
   useEffect(() => {
     const previousProjectId = previousProjectIdRef.current
@@ -626,19 +632,19 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }, [attachments])
 
   useEffect(() => {
-    if (!chatId) return
+    if (!draftId) return
 
     const persistedAttachments = attachments
       .filter((attachment) => attachment.status === "uploaded")
       .map(({ previewUrl: _previewUrl, status: _status, uploadProgress: _uploadProgress, ...attachment }) => attachment)
 
     if (persistedAttachments.length === 0) {
-      clearAttachmentDrafts(chatId)
+      clearAttachmentDrafts(draftId)
       return
     }
 
-    setAttachmentDrafts(chatId, persistedAttachments)
-  }, [attachments, chatId, clearAttachmentDrafts, setAttachmentDrafts])
+    setAttachmentDrafts(draftId, persistedAttachments)
+  }, [attachments, draftId, clearAttachmentDrafts, setAttachmentDrafts])
 
   useEffect(() => () => {
     attachmentsRef.current.forEach(cleanupAttachmentPreview)
@@ -784,10 +790,10 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
     prefillDraft(text) {
       const next = value.trim() ? `${value}\n\n${text}` : text
       setValue(next)
-      if (chatId) setDraft(chatId, next)
+      if (draftId) setDraft(draftId, next)
       requestAnimationFrame(() => { textareaRef.current?.focus(); textareaRef.current?.setSelectionRange(next.length, next.length) })
     },
-  }), [enqueueFiles, value, chatId, setDraft])
+  }), [enqueueFiles, value, draftId, setDraft])
 
   const [picker,setPicker]=useState(false)
   const [destination,setDestination]=useState<WorkspaceTarget>()
@@ -824,7 +830,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
         if(dispatchId.current!==request)return
         setDestination(undefined)
         setValue("")
-        if(chatId)clearDraft(chatId)
+        if (draftId) clearDraft(draftId)
       }catch(e){if(dispatchId.current===request)setDispatchError(e instanceof Error?e.message:"Unable to send.")}
       finally{if(dispatchId.current===request)setDispatching(false)}
       return
@@ -864,6 +870,10 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
     try {
       await onSubmit(nextValue, submitOptions)
       if (chatId) previousAttachments.forEach(cleanupAttachmentPreview)
+      else if (draftId) {
+        clearDraft(draftId)
+        clearAttachmentDrafts(draftId)
+      }
       // New-conversation previews are released by the unmount cleanup.
     } catch (error) {
       console.error("[ChatInput] Submit failed:", error)
@@ -889,7 +899,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
     if (event.key === "ArrowUp" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && value.length === 0 && previousPrompt) {
       event.preventDefault()
       setValue(previousPrompt)
-      if (chatId) setDraft(chatId, previousPrompt)
+      if (draftId) setDraft(draftId, previousPrompt)
       return
     }
 
@@ -929,7 +939,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
       })
       const nextCaretPosition = textarea.selectionStart + trimmedText.length
       setValue(nextValue)
-      if (chatId) setDraft(chatId, nextValue)
+      if (draftId) setDraft(draftId, nextValue)
       autoResize()
       requestAnimationFrame(() => {
         textarea.selectionStart = nextCaretPosition
@@ -984,6 +994,68 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
     setUploadError(null)
     processUploadQueue()
   }
+
+  const preferences = (
+    <div data-stillon-part="composer-column" className={homeAccent ? "min-w-0 flex-1 self-center max-sm:order-last max-sm:basis-full max-sm:border-t max-sm:pt-1" : cn("relative py-3 max-w-[840px] mx-auto", isStandalone && "p-5 pt-3")}>
+      <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-row">
+        <div className="min-w-3" />
+        {preferencesReady ? <ChatPreferenceControls
+          availableProviders={availableProviders}
+          selectedProvider={selectedProvider}
+          showExecIndicator={codexTransport === "exec"}
+          providerLocked={providerLocked}
+          model={providerPrefs.model}
+          modelOptions={providerPrefs.modelOptions}
+          onProviderChange={(provider) => {
+            if (providerLocked) return
+            resetChatComposerFromProvider(composerChatId, provider)
+          }}
+          onModelChange={(_, model) => {
+            if (providerLocked) {
+              updateComposerState((state) => withNormalizedContextWindow(state, model))
+              return
+            }
+            setChatComposerModel(composerChatId, model)
+          }}
+          onModelOptionChange={(change) => {
+            switch (change.type) {
+              case "claudeReasoningEffort":
+                setReasoningEffort(change.effort)
+                break
+              case "addonReasoningEffort":
+              case "deepseekReasoningEffort":
+              case "codexReasoningEffort":
+                setReasoningEffort(change.effort)
+                break
+              case "contextWindow":
+                setClaudeContextWindow(change.contextWindow)
+                break
+              case "fastMode":
+                updateComposerState(
+                  (state) => state.provider !== "codex"
+                    ? state
+                    : { ...state, modelOptions: { ...state.modelOptions, fastMode: change.fastMode } }
+                )
+                break
+            }
+          }}
+          permissionMode={providerPrefs.permissionMode}
+          onPermissionModeChange={(change) => {
+            if (change.provider !== providerPrefs.provider) return
+            setEffectivePermissionMode(change.permissionMode)
+          }}
+          compactOnMobile={!!homeAccent}
+          className={homeAccent ? "mx-0 max-sm:w-full max-sm:justify-between max-sm:[&>button]:min-h-9" : "max-w-[840px] mx-auto"}
+        /> : (
+          <div
+            aria-label="Loading chat preferences"
+            className="h-8 w-56 shrink-0 animate-pulse rounded-full bg-muted"
+          />
+        )}
+        <div className="min-w-3" />
+      </fieldset>
+    </div>
+  )
 
   return (
     <div>
@@ -1074,7 +1146,8 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
             />
           )}
           {dispatchError && <p role="alert" className="px-4 text-sm text-destructive">{dispatchError}</p>}
-          <div data-stillon-part="composer" className="flex items-end max-w-[840px] mx-auto border bg-background border-border rounded-[29px] pr-1.5">
+          <div data-stillon-part="composer" className={cn("flex items-end max-w-[840px] mx-auto border bg-background border-border rounded-[29px] pr-1.5",
+            homeAccent && "flex-wrap rounded-3xl p-1 shadow-sm focus-within:shadow-md sm:p-2")}>
             <label
               aria-label="Add attachment"
               className={cn(
@@ -1100,26 +1173,28 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               />
             </label>
             {onDispatch && <button className="mb-2 rounded-full px-2 py-1 text-lg text-muted-foreground hover:bg-muted" type="button" aria-label="Choose destination workspace" disabled={disabled||dispatching} onClick={()=>setPicker(true)}>@</button>}
+            {homeAccent && preferences}
             <Textarea
               ref={setTextareaRefs}
-              placeholder="Build something..."
+              placeholder={placeholder}
               value={value}
               autoFocus
               {...{ [CHAT_INPUT_ATTRIBUTE]: "" }}
-              rows={1}
+              rows={homeAccent ? 2 : 1}
               onChange={(event) => {
                 if(onDispatch && event.nativeEvent.isTrusted && event.target.value==="@" && !value && (event.nativeEvent as InputEvent).inputType==="insertText"){
                   setPicker(true)
                   return
                 }
                 setValue(event.target.value)
-                if (chatId) setDraft(chatId, event.target.value)
+                if (draftId) setDraft(draftId, event.target.value)
                 autoResize()
               }}
               onPaste={handlePaste}
               onKeyDown={handleKeyDown}
               disabled={disabled||dispatching}
-              className="flex-1 text-base p-3 md:p-4 !pr-2 pl-0 md:pl-6 resize-none max-h-[200px] outline-none bg-transparent border-0 shadow-none"
+              className={cn("text-base resize-none max-h-[200px] outline-none bg-transparent border-0 shadow-none",
+                homeAccent ? "order-first basis-full min-h-16 p-3" : "flex-1 p-3 md:p-4 !pr-2 pl-0 md:pl-6")}
             />
             <Button
               type="button"
@@ -1147,7 +1222,9 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                       : "Stop generating"
               }
               size="icon"
-              className="flex-shrink-0 bg-slate-600 text-white dark:bg-white dark:text-slate-900 rounded-full cursor-pointer h-10 w-10 md:h-11 md:w-11 mb-1 -mr-0.5 md:mr-0 md:mb-1.5 touch-manipulation disabled:bg-white/60 disabled:text-slate-700"
+              style={homeAccent ? { backgroundColor: `color-mix(in srgb, ${homeAccent} 83%, black)`, color: "white" } : undefined}
+              className={cn("flex-shrink-0 bg-slate-600 text-white dark:bg-white dark:text-slate-900 rounded-full cursor-pointer h-10 w-10 md:h-11 md:w-11 mb-1 -mr-0.5 md:mr-0 md:mb-1.5 touch-manipulation disabled:bg-white/60 disabled:text-slate-700",
+                homeAccent && "max-sm:ml-auto max-sm:mr-1")}
             >
               {hasPendingUploads ? (
                 <CircleDashed aria-hidden="true" className="h-5 w-5 animate-spin motion-reduce:animate-none md:h-6 md:w-6" />
@@ -1165,64 +1242,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
         </div>
       </div>
 
-      <div data-stillon-part="composer-column" className={cn("relative py-3 max-w-[840px] mx-auto", isStandalone && "p-5 pt-3")}>
-        <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-row">
-          <div className="min-w-3" />
-          {preferencesReady ? <ChatPreferenceControls
-            availableProviders={availableProviders}
-            selectedProvider={selectedProvider}
-            showExecIndicator={codexTransport === "exec"}
-            providerLocked={providerLocked}
-            model={providerPrefs.model}
-            modelOptions={providerPrefs.modelOptions}
-            onProviderChange={(provider) => {
-              if (providerLocked) return
-              resetChatComposerFromProvider(composerChatId, provider)
-            }}
-            onModelChange={(_, model) => {
-              if (providerLocked) {
-                updateComposerState((state) => withNormalizedContextWindow(state, model))
-                return
-              }
-              setChatComposerModel(composerChatId, model)
-            }}
-            onModelOptionChange={(change) => {
-              switch (change.type) {
-                case "claudeReasoningEffort":
-                  setReasoningEffort(change.effort)
-                  break
-                case "addonReasoningEffort":
-                case "deepseekReasoningEffort":
-                case "codexReasoningEffort":
-                  setReasoningEffort(change.effort)
-                  break
-                case "contextWindow":
-                  setClaudeContextWindow(change.contextWindow)
-                  break
-                case "fastMode":
-                  updateComposerState(
-                    (state) => state.provider !== "codex"
-                      ? state
-                      : { ...state, modelOptions: { ...state.modelOptions, fastMode: change.fastMode } }
-                  )
-                  break
-              }
-            }}
-            permissionMode={providerPrefs.permissionMode}
-            onPermissionModeChange={(change) => {
-              if (change.provider !== providerPrefs.provider) return
-              setEffectivePermissionMode(change.permissionMode)
-            }}
-            className="max-w-[840px] mx-auto"
-          /> : (
-            <div
-              aria-label="Loading chat preferences"
-              className="h-8 w-56 shrink-0 animate-pulse rounded-full bg-muted"
-            />
-          )}
-          <div className="min-w-3" />
-        </fieldset>
-      </div>
+      {!homeAccent && preferences}
 
       <AttachmentPreviewModal attachment={selectedAttachment} onOpenChange={(open) => !open && setSelectedAttachmentId(null)} />
     </div>

@@ -12,7 +12,7 @@ import { normalizeQuickCommands, type QuickCommand, type QuickCommandsPatch } fr
 import { useAppSettingsStore } from "../stores/appSettingsStore"
 import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
-import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, MessageCirclePlus, Settings } from "lucide-react"
+import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, SquarePen, Settings } from "lucide-react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useOptionalAppearance } from "../hooks/useAppearance"
 import { Button } from "../components/ui/button"
@@ -263,10 +263,11 @@ function StillOnSidebarImpl({
   )
   const activeChatIsVisible = activeChatId !== null && visibleIndexByChatId.has(activeChatId)
 
-  const projectIdByPath = useMemo(
-    () => new Map(data.projectGroups.map((group) => [group.localPath, group.groupKey])),
-    [data.projectGroups]
-  )
+  function compose() {
+    if (currentProjectId) onCreateChat(currentProjectId)
+    else navigate("/")
+    onClose()
+  }
 
   const archivedProject = useMemo(
     () => data.projectGroups.find((group) => group.groupKey === archivedProjectId) ?? null,
@@ -511,8 +512,8 @@ function StillOnSidebarImpl({
             <Button variant="ghost" size="icon" onClick={onExpand} title="Open sidebar" aria-label="Open sidebar" className="size-9 rounded-full">
               <PanelLeftOpen className="size-5" />
             </Button>
-            <Button variant="ghost" size="icon" onClick={() => navigate("/")} title="New conversation" aria-label="New conversation" className="size-9 rounded-full">
-              <MessageCirclePlus className="size-5" />
+            <Button variant="ghost" size="icon" onClick={compose} title="New conversation" aria-label="New conversation" className="size-9 rounded-full">
+              <SquarePen className="size-5" />
             </Button>
           </div>
         </div>
@@ -572,19 +573,6 @@ function StillOnSidebarImpl({
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => {
-                navigate("/")
-                onClose()
-              }}
-              className="size-10 rounded-full md:size-8"
-              title="New conversation"
-              aria-label="New conversation"
-            >
-              <MessageCirclePlus className="size-5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
               onClick={onCollapse}
               className="hidden size-10 rounded-full md:inline-flex md:size-8"
               title="Close sidebar"
@@ -594,6 +582,10 @@ function StillOnSidebarImpl({
             </Button>
           </div>
         </div>
+
+        <Button variant="outline" onClick={compose} className="mx-3 my-3 shrink-0 justify-start gap-2 rounded-xl">
+          <SquarePen className="size-4" /> New conversation
+        </Button>
 
         {searchOpen && (
           <div className="border-b border-border px-3 pb-3">
@@ -694,12 +686,9 @@ function StillOnSidebarImpl({
               onRunQuickCommand={onRunQuickCommand}
               onIntroduction={!guest && socket && actionsEnabled ? setIntroductionId : undefined}
               onManageWorkspaceCommands={!guest && onWriteQuickCommands ? setCommandsProjectId : undefined}
-              onNewLocalChat={(localPath) => {
-                const projectId = projectIdByPath.get(localPath)
-                if (projectId) {
-                  revealSection(projectId)
-                  onCreateChat(projectId)
-                }
+              onNewLocalChat={(projectId) => {
+                if (collapsedSections.has(projectId)) setSectionCollapsed(projectId, false)
+                onCreateChat(projectId)
               }}
               onCopyPath={onCopyPath}
               onOpenExternalPath={onOpenExternalPath}

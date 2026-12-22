@@ -127,7 +127,7 @@ describe("LocalProjectsSection", () => {
     expect(html).not.toContain("chat-7")
   })
 
-  test("shows a faux new chat row when an empty project is expanded", () => {
+  test("uses the workspace name for new conversations without an extra row", () => {
     const projectGroups: SidebarProjectGroup[] = [{
       groupKey: "project-a",
       title: "Project A",
@@ -143,7 +143,8 @@ describe("LocalProjectsSection", () => {
       onNewLocalChat: () => undefined,
     })
 
-    expect(html).toContain("New conversation")
+    expect(html).not.toContain('data-stillon-part="new-conversation"')
+    expect(html).toContain('title="New conversation with Project A"')
     expect(html).not.toContain("Show more")
   })
 
@@ -237,7 +238,7 @@ describe("LocalProjectsSection", () => {
     expect(readHtml).not.toContain('aria-label="Project A has new results to read"')
   })
 
-  test("keeps a compact conversation action when the workspace is collapsed", () => {
+  test("separates expansion from the workspace name without an extra action", () => {
     const projectGroups: SidebarProjectGroup[] = [{
       groupKey: "project-a",
       title: "Project A",
@@ -255,7 +256,8 @@ describe("LocalProjectsSection", () => {
     })
 
     expect(html).not.toContain('data-stillon-part="new-conversation"')
-    expect(html).toContain('aria-label="New conversation with Project A"')
+    expect(html).toContain('title="New conversation with Project A"')
+    expect(html).toContain('aria-label="Expand Project A"')
   })
 
   test("disables new-chat actions while rows come from an unconfirmed cache", () => {
@@ -275,7 +277,8 @@ describe("LocalProjectsSection", () => {
       onNewLocalChat: () => undefined,
     })
 
-    expect(html).toContain("New conversation")
+    expect(html).not.toContain('data-stillon-part="new-conversation"')
+    expect(html).toContain('title="New conversation with Project A"')
     expect(html).toContain("disabled")
   })
 
@@ -289,7 +292,8 @@ describe("LocalProjectsSection", () => {
       expect(html).toContain('data-workspace-id="Research" data-workspace-active="true"')
       expect(html).toContain('data-workspace-id="Planning" data-workspace-active="false"')
       expect(html.match(/aria-current="location"/g)).toHaveLength(1)
-      expect(html).toContain('aria-description="Current workspace"')
+      const action = collapsedSections.has("Research") ? "expand" : "collapse"
+      expect(html).toContain(`aria-description="Current workspace. Double-click to ${action} conversations."`)
       expect(html).not.toContain('leading-4 text-muted-foreground')
     }
     expect(renderSection(groups, { activeProjectId: null })).not.toContain('aria-current="location"')

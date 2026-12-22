@@ -181,6 +181,7 @@ interface ChatPreferenceControlsProps {
   onModelChange: (provider: AgentProvider, model: string) => void
   onModelOptionChange: (change: ModelOptionChange) => void
   permissionMode?: ClaudePermissionMode | CodexPermissionMode
+  compactOnMobile?: boolean
   onPermissionModeChange?: (change: PermissionModeChange) => void
   className?: string
 }
@@ -199,11 +200,13 @@ export function ChatPreferenceControls({
   onModelOptionChange,
   permissionMode,
   onPermissionModeChange,
+  compactOnMobile,
   className,
 }: ChatPreferenceControlsProps) {
   const providerConfig = availableProviders.find((provider) => provider.id === selectedProvider) ?? getProviderCatalog(selectedProvider)
   const addonEfforts = providerConfig.models.find(candidate => candidate.id === model)?.efforts ?? providerConfig.efforts
   const ProviderIcon = PROVIDER_ICONS[selectedProvider]
+  const secondaryLabel = compactOnMobile ? "max-sm:sr-only" : undefined
   const ModelIcon = Box
   const claudeModelOptions = selectedProvider === "claude" ? modelOptions as ClaudeModelOptions : null
   const codexModelOptions = selectedProvider === "codex" ? modelOptions as CodexModelOptions : null
@@ -243,7 +246,7 @@ export function ChatPreferenceControls({
           trigger={(
             <>
               <ProviderIcon className="h-3.5 w-3.5" />
-              <span>{providerConfig?.label ?? selectedProvider}</span>
+              <span className={compactOnMobile ? "max-[380px]:sr-only" : undefined}>{providerConfig?.label ?? selectedProvider}</span>
               {showExecIndicator && selectedProvider === "codex" ? (
                 <span role="img" aria-label="Codex Exec mode" title="Codex Exec mode" className="ml-0.5 inline-flex text-foreground/80">
                   <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
@@ -271,11 +274,12 @@ export function ChatPreferenceControls({
       ) : null}
 
       <InputPopover
+        triggerClassName={compactOnMobile ? "max-sm:min-w-0" : undefined}
         onOpen={() => modelRefresh?.run(false)}
         trigger={(
           <>
             <ModelIcon className="h-3.5 w-3.5" />
-            <span>{providerConfig.models.find((candidate) => candidate.id === model)?.label ?? model}</span>
+            <span className={compactOnMobile ? "max-sm:truncate" : undefined}>{providerConfig.models.find((candidate) => candidate.id === model)?.label ?? model}</span>
           </>
         )}
       >
@@ -310,7 +314,7 @@ export function ChatPreferenceControls({
         trigger={(
           <>
             <Brain className="h-3.5 w-3.5" />
-            <span>{
+            <span className={secondaryLabel}>{
               selectedProvider === "claude"
                 ? CLAUDE_REASONING_OPTIONS.find((effort) => effort.id === modelOptions.reasoningEffort)?.label ?? modelOptions.reasoningEffort
                 : (isAddonProvider(selectedProvider) ? addonEfforts : CODEX_REASONING_OPTIONS).find((effort) => effort.id === modelOptions.reasoningEffort)?.label ?? modelOptions.reasoningEffort
@@ -359,7 +363,7 @@ export function ChatPreferenceControls({
           trigger={(
             <>
               <ContextWindowIcon className="h-3.5 w-3.5" />
-              <span>{contextWindowOptions.find((option) => option.id === selectedContextWindow)?.label ?? selectedContextWindow}</span>
+              <span className={secondaryLabel}>{contextWindowOptions.find((option) => option.id === selectedContextWindow)?.label ?? selectedContextWindow}</span>
             </>
           )}
         >
@@ -389,7 +393,7 @@ export function ChatPreferenceControls({
               {codexFastModeSupported && codexModelOptions?.fastMode
                 ? <Gauge className="h-3.5 w-3.5" />
                 : <Gauge className="h-3.5 w-3.5 -scale-x-100" />}
-              <span>{codexFastModeSupported && codexModelOptions?.fastMode ? "Fast Mode" : "Standard"}</span>
+              <span className={secondaryLabel}>{codexFastModeSupported && codexModelOptions?.fastMode ? "Fast Mode" : "Standard"}</span>
             </>
           )}
           triggerClassName={codexFastModeSupported && codexModelOptions?.fastMode ? "text-emerald-500 dark:text-emerald-400" : undefined}
@@ -424,7 +428,7 @@ export function ChatPreferenceControls({
           trigger={(
             <>
               {permissionIcon(selectedPermission.id, "h-3.5 w-3.5")}
-              <span>{selectedPermission.label}</span>
+              <span className={secondaryLabel}>{selectedPermission.label}</span>
             </>
           )}
           triggerClassName={

@@ -7,7 +7,7 @@ import { memo, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, us
 import { WorkspaceAvatar, type WorkspaceActivity } from "../../WorkspaceAvatar"
 import { WorkspaceAvatarPicker } from "../../WorkspaceAvatarPicker"
 import { useWorkspaceAvatarsStore } from "../../../stores/workspaceAvatarsStore"
-import { ChevronRight, GripVertical, Loader2, MessageCirclePlus, MoreHorizontal } from "lucide-react"
+import { ChevronRight, GripVertical, MoreHorizontal } from "lucide-react"
 import {
   DndContext,
   PointerSensor,
@@ -31,7 +31,6 @@ import { CSS } from "@dnd-kit/utilities"
 import { Button } from "../../ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/tooltip"
 import type { SidebarChatRow, SidebarProjectGroup } from "../../../../shared/types"
-import { APP_NAME } from "../../../../shared/branding"
 import { getPathBasename } from "../../../lib/formatters"
 import { cn } from "../../../lib/utils"
 import { ProjectSectionMenu } from "./Menus"
@@ -49,7 +48,7 @@ interface Props {
   onRunQuickCommand?: (projectId: string, command: QuickCommand) => void
   onIntroduction?: (projectId: string) => void
   onManageWorkspaceCommands?: (projectId: string) => void
-  onNewLocalChat?: (localPath: string) => void
+  onNewLocalChat?: (projectId: string) => void
   onCopyPath?: (localPath: string) => void
   onOpenExternalPath?: (action: "open_finder" | "open_default", localPath: string) => void
   onRenameProject?: (projectId: string, sidebarTitle: string | undefined, realTitle: string) => void
@@ -74,7 +73,7 @@ interface SortableProjectGroupProps {
   onRunQuickCommand?: (projectId: string, command: QuickCommand) => void
   onIntroduction?: (projectId: string) => void
   onManageWorkspaceCommands?: (projectId: string) => void
-  onNewLocalChat?: (localPath: string) => void
+  onNewLocalChat?: (projectId: string) => void
   onCopyPath?: (localPath: string) => void
   onOpenExternalPath?: (action: "open_finder" | "open_default", localPath: string) => void
   onRenameProject?: (projectId: string, sidebarTitle: string | undefined, realTitle: string) => void
@@ -131,40 +130,6 @@ type RectLookup = {
 
 function getRectCenterY(rect: Pick<ClientRect, "top" | "height">) {
   return rect.top + rect.height / 2
-}
-
-function NewConversationButton({
-  localPath,
-  workspaceTitle,
-  onNewLocalChat,
-  isConnected,
-  startingLocalPath,
-}: {
-  localPath: string
-  workspaceTitle: string
-  onNewLocalChat: (localPath: string) => void
-  isConnected?: boolean
-  startingLocalPath?: string | null
-}) {
-  const disabled = !isConnected || startingLocalPath === localPath
-
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      title={!isConnected ? `Start ${APP_NAME} to connect` : "New conversation"}
-      data-stillon-part="new-conversation"
-      aria-label={`New conversation with ${workspaceTitle}`}
-      className={cn(
-        "mx-3 mb-3 mt-2 flex min-h-9 w-[calc(100%-24px)] items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        disabled && "cursor-not-allowed opacity-50"
-      )}
-      onClick={() => onNewLocalChat(localPath)}
-    >
-      {startingLocalPath === localPath ? <Loader2 className="size-4 animate-spin" /> : <MessageCirclePlus className="size-4" />}
-      New conversation
-    </button>
-  )
 }
 
 export function getWorkspaceActivity(chats: SidebarChatRow[]): WorkspaceActivity {
@@ -277,28 +242,57 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
   }
 
   const collapsed = collapsedSections.has(groupKey)
+  const unavailable = !isConnected || startingLocalPath === localPath
+  const selectWorkspace = () => onNewLocalChat ? onNewLocalChat(groupKey) : onToggleSection(groupKey)
+  // Hold the first pointer click so folding never opens a new conversation.
+  const pendingSelection = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelSelection = () => {
+    if (pendingSelection.current !== null) clearTimeout(pendingSelection.current)
+    pendingSelection.current = null
+  }
+  useEffect(() => cancelSelection, [groupKey, unavailable, collapsed])
+  const handleWorkspaceClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (event.detail === 0 || !onNewLocalChat) {
+      cancelSelection()
+      selectWorkspace()
+    } else if (pendingSelection.current !== null) {
+      cancelSelection()
+      onToggleSection(groupKey)
+    } else {
+      pendingSelection.current = setTimeout(() => {
+        pendingSelection.current = null
+        selectWorkspace()
+      }, 280)
+    }
+  }
   const header = (
     <div
       data-stillon-part="project-header"
       className={cn(
-        "relative z-10 flex items-center gap-1 px-3 py-2",
-        isReorderEnabled && "md:cursor-grab md:active:cursor-grabbing md:select-none md:touch-none",
+        "relative z-10 flex items-center gap-1 px-2 py-1.5",
+        isReorderEnabled && "md:pl-4 md:cursor-grab md:active:cursor-grabbing md:select-none md:touch-none",
         isDragging && "cursor-grabbing"
       )}
       onPointerDown={event => { if (isReorderEnabled) listeners?.onPointerDown?.(event) }}
     >
       {isReorderEnabled ? <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Reorder ${projectTitle} workspace`} className="absolute left-0.5 top-1/2 z-20 hidden size-3 -translate-y-1/2 cursor-grab items-center justify-center rounded text-muted-foreground opacity-0 group-hover/section:opacity-60 focus-visible:opacity-100 md:flex"><GripVertical className="size-3" /></button> : null}
-      <button type="button" onClick={() => onToggleSection(groupKey)} aria-expanded={!collapsed} aria-current={isActive ? "location" : undefined} aria-label={`${projectTitle} workspace`} aria-description={description} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <button type="button" className={cn(
+          "grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:text-foreground",
+          isReorderEnabled && "md:w-6"
+        )}
+        onClick={() => collapsed ? selectWorkspace() : onToggleSection(groupKey)}
+        disabled={collapsed && unavailable} aria-expanded={!collapsed} aria-label={`${collapsed ? "Expand" : "Collapse"} ${projectTitle}`}>
+        <ChevronRight aria-hidden="true" className={cn("size-4 transition-transform", !collapsed && "rotate-90")} />
+      </button>
+      <button type="button" onClick={handleWorkspaceClick} onBlur={cancelSelection} disabled={unavailable} title={`New conversation with ${projectTitle}`} aria-current={isActive ? "location" : undefined} aria-label={`${projectTitle} workspace`} aria-description={`${description}. Double-click to ${collapsed ? "expand" : "collapse"} conversations.`} className="flex min-w-0 flex-1 touch-manipulation items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <WorkspaceAvatar workspaceId={groupKey} className="size-8 shrink-0" activity={activity} label={projectTitle} />
         <Tooltip>
           <TooltipTrigger asChild>
             <span data-stillon-part="workspace-title" className="min-w-0 flex-1 truncate text-sm font-semibold leading-5">{projectTitle}</span>
           </TooltipTrigger>
-          <TooltipContent side="right" sideOffset={4}><p>{projectTitle}</p>{group.description && <p className="my-1 max-w-xs whitespace-pre-wrap break-words">{group.description}</p>}<p>{localPath}</p><p className="mt-1 opacity-70">{description}</p></TooltipContent>
+          <TooltipContent side="right" sideOffset={4}><p>{projectTitle}</p>{group.description && <p className="my-1 max-w-xs whitespace-pre-wrap break-words">{group.description}</p>}<p>{localPath}</p><p className="mt-1 opacity-70">{description}</p><p>Double-click to {collapsed ? "expand" : "collapse"} conversations</p></TooltipContent>
         </Tooltip>
-        <ChevronRight aria-hidden="true" className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !collapsed && "rotate-90")} />
       </button>
-      {collapsed && onNewLocalChat ? <Button variant="outline" size="icon" className="size-8 shrink-0 rounded-lg" title="New conversation" aria-label={`New conversation with ${projectTitle}`} disabled={!isConnected || startingLocalPath === localPath} onClick={() => onNewLocalChat(localPath)}>{startingLocalPath === localPath ? <Loader2 className="size-4 animate-spin" /> : <MessageCirclePlus className="size-4" />}</Button> : null}
       {hasProjectMenu ? <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" className="size-7 shrink-0 rounded-lg text-muted-foreground" title="Workspace options" aria-label={`${projectTitle} workspace options`} onClick={openContextMenuFromButton}><MoreHorizontal className="size-4" /></Button></TooltipTrigger><TooltipContent side="right" sideOffset={4}>Workspace options</TooltipContent></Tooltip> : null}
     </div>
   )
@@ -313,7 +307,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
       data-workspace-working={activity.working}
       data-workspace-unread={activity.unreadResult}
       className={cn(
-        "group/section mb-2 overflow-hidden rounded-2xl border border-border/70 bg-background/60",
+        "group/section mb-1 overflow-hidden rounded-xl",
         isDragging && "opacity-50 shadow-lg z-50 relative"
       )}
     >
@@ -335,9 +329,8 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
         </ProjectSectionMenu>
       ) : header}
 
-      {!collapsed && onNewLocalChat ? <NewConversationButton localPath={localPath} workspaceTitle={projectTitle} onNewLocalChat={onNewLocalChat} isConnected={isConnected} startingLocalPath={startingLocalPath} /> : null}
       {!collapsed && group.chatPage && !isEmptyProject ? (
-        <div data-stillon-part="workspace-conversations" className="mb-3 ml-7 mr-2 space-y-1 border-l-2 border-border/70 pl-2">
+        <div data-stillon-part="workspace-conversations" className="mt-2 mb-3 ml-7 mr-2 space-y-1 border-l-2 border-border/70 pl-2">
           {group.chats.filter((chat, index) => index < group.chatPage!.limit || (group.chatPage!.previewLimit === undefined && chat.chatId === group.activeChatId)).map(renderChatRow)}
           {loadingChats ? <p role="status" className="px-2 py-1 text-xs text-muted-foreground">{group.chatPage.previewLimit !== undefined ? "Loading more conversations…" : "Loading conversations…"}</p> : null}
           {group.chatPage.limit > 0 && group.chatPage.hasMore ? <button type="button" disabled={loadingChats || !isConnected} onClick={() => onToggleExpandedGroup(groupKey)} className="px-2.5 py-1 text-xs text-muted-foreground">Show more</button> : null}
@@ -345,7 +338,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
         </div>
       ) : null}
       {!collapsed && !group.chatPage && !isEmptyProject && (group.previewChats.length > 0 || hasMore) && (
-        <div data-stillon-part="workspace-conversations" className="mb-3 ml-7 mr-2 space-y-1 border-l-2 border-border/70 pl-2">
+        <div data-stillon-part="workspace-conversations" className="mt-2 mb-3 ml-7 mr-2 space-y-1 border-l-2 border-border/70 pl-2">
             <>
               {group.previewChats.map(renderChatRow)}
               {hasMore && isExpanded ? (

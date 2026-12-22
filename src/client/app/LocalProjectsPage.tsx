@@ -8,7 +8,7 @@ import { buildProjectRenderablePreviewUrl } from "../../shared/project-file-urls
 import { executeResourceAction, openWorkspaceFile } from "../components/ResourceLink"
 import { useWorkspaceDispatch } from "./useWorkspaceDispatch"
 import { resolveHomeProject } from "../lib/defaultProject"
-import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom"
+import { useLocation, useNavigate, useOutletContext, useSearchParams } from "react-router-dom"
 import { lazy, Suspense } from "react"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
 import { LocalDev } from "../components/LocalDev"
@@ -22,6 +22,7 @@ const SchedulesPanel = lazy(() => import("../components/chat-ui/SchedulesPanel")
 export function LocalProjectsPage() {
   const state = useOutletContext<StillOnState>()
   const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
   const navigateToSource = useNavigate()
 
   const guest = useWorkspaceSharingStore(store => store.view?.mode === "guest") || isSharedWorkspaceBrowser()
@@ -62,6 +63,7 @@ export function LocalProjectsPage() {
         projectGroups={state.sidebarData.projectGroups}
         sidebarReady={state.sidebarReady}
         selectedProject={selectedProject}
+        composeKey={!panel ? location.key : undefined}
         setupAction={!guest && project && setup && state.appSettings && state.sidebarReady &&
           <WorkspaceSetup key={project.groupKey} project={project} action={setup} onRun={state.handleRunQuickCommand}
             disabled={state.quickCommandStarting || state.isStartingNewConversation || !state.composerPreferencesReady} />}

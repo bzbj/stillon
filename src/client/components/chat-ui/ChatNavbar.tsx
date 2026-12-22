@@ -1,4 +1,4 @@
-import { Clock3, Layers, FolderTree, Globe, Menu, MessageCirclePlus } from "lucide-react"
+import { Clock3, Layers, FolderTree, Globe, Menu, SquarePen } from "lucide-react"
 import { Button } from "../ui/button"
 import { CardHeader } from "../ui/card"
 import type { ProjectRightSidebarVisibilityState } from "../../stores/rightSidebarStore"
@@ -55,7 +55,7 @@ export function ChatNavbar({
             title="New conversation"
             aria-label="New conversation"
           >
-            <MessageCirclePlus className="size-5" />
+            <SquarePen className="size-5" />
           </Button>
         </div>
 

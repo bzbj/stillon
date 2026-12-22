@@ -2,7 +2,7 @@ import type { ChatInputHandle } from "./chat-ui/ChatInput"
 import { FileDropOverlay } from "./chat-ui/FileDropOverlay"
 import { usePageFileDrop } from "../lib/usePageFileDrop"
 import { useWorkspaceSharingStore, isSharedWorkspaceBrowser } from "../stores/workspaceSharingStore"
-import { lazy, Suspense, useState, useRef, type ComponentType, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useState, useRef, type ComponentType, type ReactNode } from "react"
 import {
   ArrowLeftRight,
   Check,
@@ -25,7 +25,7 @@ import type { StillOnState } from "../app/useStillOnState"
 import { PageHeader } from "../app/PageHeader"
 import { StartupPart } from "../app/StartupReadiness"
 import { loadHomeComposer } from "../lib/homeComposer"
-import { WorkspaceAvatar } from "./WorkspaceAvatar"
+import { WorkspaceAvatar, useWorkspaceColor } from "./WorkspaceAvatar"
 import { Button } from "./ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover"
 
@@ -39,6 +39,7 @@ interface LocalDevProps {
   ready: boolean
   projectGroups: SidebarProjectGroup[]
   sidebarReady: boolean
+  composeKey?: string
   selectedProject: SidebarProjectGroup | null
   setupAction?: ReactNode
   onDispatch?: React.ComponentProps<typeof ChatInput>["onDispatch"]
@@ -159,6 +160,7 @@ export function LocalDev({
   projectGroups,
   sidebarReady,
   selectedProject,
+  composeKey,
   setupAction,
   onDispatch,
   onSelectedProjectChange,
@@ -177,7 +179,15 @@ export function LocalDev({
   onResolveLocalPath,
 }: LocalDevProps) {
   const guest = useWorkspaceSharingStore(s => s.view?.mode === "guest") || isSharedWorkspaceBrowser()
+  const accent = useWorkspaceColor(selectedProject?.groupKey)
+  const workspaceName = selectedProject?.sidebarTitle || selectedProject?.title
   const [projectMenuOpen, setProjectMenuOpen] = useState(false)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!composeKey || newProjectOpen) return
+    const frame = requestAnimationFrame(() => textarea.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [composeKey, newProjectOpen])
   const chatInputRef = useRef<ChatInputHandle | null>(null)
   const {
     isPageFileDragActive,
@@ -280,27 +290,25 @@ export function LocalDev({
           </div>
         </>
       ) : (
-        <div className="flex flex-1 min-h-0 items-center justify-center px-4 py-12 sm:px-8">
-          <div className="w-full max-w-[740px]">
-            <div className="mb-12 px-3 text-center">
-              <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">What would you like to build?</h1>
-            </div>
-
-            <div className="mb-1.5 flex items-center px-3">
+        <div className="flex flex-1 flex-col px-1 py-4 max-sm:[@media(max-height:500px)]:pt-16 sm:px-8 sm:py-16">
+          <div className="m-auto w-full max-w-[740px]">
+            <div className="mb-[clamp(1rem,calc(12dvh-2rem),5rem)] flex flex-col items-center gap-2 px-3 text-center sm:mb-7">
               <Popover open={projectMenuOpen} onOpenChange={setProjectMenuOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
                     aria-label="Choose workspace"
                     disabled={!sidebarReady || guest || isStartingConversation}
-                    className="inline-flex h-8 min-w-0 max-w-full items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted/70 disabled:opacity-50"
+                    className="group flex max-w-full flex-col items-center gap-4 max-sm:[@media(max-height:500px)]:flex-row rounded-xl px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {selectedProject ? <WorkspaceAvatar workspaceId={selectedProject.groupKey} className="size-6 shrink-0" /> : <FolderOpen className="h-4 w-4 shrink-0" />}
-                    <span className="max-w-[240px] truncate">{selectedProject?.sidebarTitle ?? selectedProject?.title ?? (sidebarReady ? "Choose a workspace" : "Loading workspaces")}</span>
-                    <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+                    {selectedProject ? <WorkspaceAvatar workspaceId={selectedProject.groupKey} className="size-20 shrink-0 max-sm:[@media(max-height:500px)]:size-10 sm:size-24" /> : <FolderOpen className="size-14" />}
+                    <span className="flex max-w-full items-center gap-2 text-3xl font-semibold tracking-tight group-hover:text-primary sm:text-4xl">
+                      <span className="truncate">{workspaceName ?? (sidebarReady ? "Choose a workspace" : "Loading workspaces")}</span>
+                      {!guest && <ChevronDown className="size-5 shrink-0 text-muted-foreground" />}
+                    </span>
                   </button>
                 </PopoverTrigger>
-                <PopoverContent align="start" sideOffset={5} className="w-60 rounded-xl p-1 text-[13px] shadow-md">
+                <PopoverContent align="center" sideOffset={8} className="w-60 rounded-xl p-1 text-[13px] shadow-md">
                   <div className="max-h-64 overflow-y-auto" aria-label="Workspaces">
                     {projectGroups.map((group) => (
                       <button
@@ -342,7 +350,8 @@ export function LocalDev({
                   </button>
                 </PopoverContent>
               </Popover>
-              {setupAction}
+              {selectedProject?.description && <p className="line-clamp-2 max-w-lg break-words text-sm text-muted-foreground sm:text-base" title={selectedProject.description}>{selectedProject.description}</p>}
+              {setupAction && <div>{setupAction}</div>}
             </div>
 
             {sidebarReady && projectGroups.length === 0 ? (
@@ -350,6 +359,11 @@ export function LocalDev({
             ) : null}
             <Suspense fallback={<div className="mx-3 h-16 animate-pulse rounded-[29px] border border-border bg-card" aria-label="Loading composer" />}>
               <ChatInput
+                key={selectedProject?.groupKey}
+                homeAccent={accent}
+                placeholder={workspaceName ? `Message ${workspaceName}…` : "Choose a workspace"}
+                inputElementRef={textarea}
+                focusWhenReady
                 ref={chatInputRef}
                 reconnecting={requiresLiveConnection && connectionStatus !== "connected"}
                 onDispatch={onDispatch}
