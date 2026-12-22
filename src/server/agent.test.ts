@@ -957,6 +957,8 @@ describe("AgentCoordinator codex integration", () => {
 
     // The stream is still open, so it should be draining
     expect(coordinator.getDrainingChatIds().has("chat-1")).toBe(true)
+    expect(coordinator.hasActiveWork()).toBe(true)
+    expect(coordinator.activeWorkReasons()).toContain("draining-stream")
 
     // Clean up the hanging stream
     resolveStream()
@@ -1594,6 +1596,8 @@ describe("AgentCoordinator stop and queued-message override (#126)", () => {
     await startRunning(coordinator)
     await expect(coordinator.cancel("chat-1")).rejects.toThrow(/could not be confirmed stopped.*4242/)
     expect(coordinator.getActiveStatuses().get("chat-1")).toBe("stop_failed")
+    expect(coordinator.hasActiveWork()).toBe(true)
+    expect(coordinator.activeWorkReasons()).toContain("stop-failed")
 
     // A correction sent now must not resume over the live writer, and must not be lost.
     await expect(coordinator.send({

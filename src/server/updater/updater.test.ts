@@ -121,6 +121,24 @@ describe("application shutdown authorization", () => {
     expect(control.handle(req, "127.0.0.1")?.status).toBe(409)
     expect(control.paused).toBe(false)
   })
+  test("only an authenticated immediate upgrade interrupts interactive work, never maintenance", async () => {
+    let maintenance = true
+    let interrupted = false
+    const control = createManagedAppControl({ instance: "id", secret: "key", busy: () => true,
+      maintenanceBusy: () => maintenance, shutdown: async immediate => { interrupted = immediate } })
+    const send = (command: string, key = "key") => control.handle(new Request("http://localhost/_stillon/update/" + command, {
+      method: "POST", headers: { Authorization: "Bearer " + key, "x-stillon-interrupt-work": "1" },
+    }), "127.0.0.1")?.status
+    expect(send("pause", "wrong")).toBe(403)
+    expect(send("pause")).toBe(409)
+    maintenance = false
+    expect(send("check")).toBe(200)
+    expect(control.paused).toBe(false)
+    expect(send("pause")).toBe(200)
+    expect(control.paused).toBe(true)
+    await Bun.sleep(10)
+    expect(interrupted).toBe(true)
+  })
   test("verification blocks new work until authenticated resume", () => {
     const control = createManagedAppControl({ instance: "id", secret: "key", verifying: true, busy: () => false, shutdown: async () => {} })
     expect(control.paused).toBe(true)
@@ -162,6 +180,17 @@ async function fixture(idleWaitSeconds?: number) {
 }
 
 describe("durable update and recovery", () => {
+  test("immediate confirmation skips idle checks but runs preflight and verifies the switch", async () => {
+    const f = await fixture()
+    await atomicJson(path.join(f.root, "state.json"), { ...f.state, requirePrepared: true, interruptWork: true })
+    f.effects.idle = async () => { throw Error("unexpected idle check") }
+    f.effects.beforePause = async () => { f.calls.push("preflight") }
+    f.effects.pause = async options => { if (options?.interruptWork) f.calls.push("interrupt") }
+    await f.engine.execute()
+    expect(f.calls).toEqual(["prepare", "preflight", "interrupt", "new", "verify"])
+    expect(f.engine.state.phase).toBe("succeeded")
+  })
+
   test("space lost during the idle wait fails before shutdown or profile mutation", async () => {
     const f = await fixture(60)
     f.effects.beforePause = async () => { throw Error("Not enough recovery space") }
@@ -455,6 +484,16 @@ test("desktop confirmations share a durable request and old versions return the 
   expect((await api.request("99.0.0", false)).phase).toBe("waiting-for-idle")
   await expect(api.request("99.0.1", false)).rejects.toThrow("already pending")
   expect(wakes).toBe(3)
+  await atomicJson(path.join(root, "state.json"), { ...manual, phase: "prepared" })
+  await expect(api.request("99.0.0", false, true)).rejects.toThrow("unavailable")
+  await atomicJson(path.join(root, "runner.json"), { supportsInterrupt: true })
+  expect((await api.read()).immediateInstall).toBe(true)
+  await expect(api.request("99.0.0", true, true)).rejects.toThrow("unavailable")
+  await api.request("99.0.0", false, true)
+  await claimRequest(config)
+  const immediate = await json<UpdateState>(path.join(root, "state.json"))
+  expect(immediate.interruptWork).toBe(true)
+  expect(immediate.idleWaitSeconds).toBeUndefined()
 })
 
 test("compatible desktop retries roll back the program without moving the profile", async () => {

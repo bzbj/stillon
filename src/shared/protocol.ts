@@ -76,6 +76,7 @@ export interface ManagedUpdateStatus {
   autoDownload?: boolean
   availableTag?: string
   runningVersion?: string
+  immediateInstall?: boolean
   deferredInstall?: boolean
   downloadPercent?: number
   enabled: boolean
@@ -160,7 +161,7 @@ export type ClientCommand =
   | { type: "settings.generateSourceUpgradePrompt"; targetTag: string }
   | { type: "settings.setUpdateAutoDownload"; enabled: boolean }
   | { type: "settings.readManagedUpdateStatus"; discover?: boolean }
-  | { type: "settings.requestManagedUpdate"; targetTag: string; prepareOnly?: boolean }
+  | { type: "settings.requestManagedUpdate"; targetTag: string; prepareOnly?: boolean; interruptWork?: boolean }
   | { type: "skills.search"; query: string; limit?: number }
   | { type: "skills.install"; source: string; skillId: string }
   | { type: "skills.uninstall"; skillId: string }

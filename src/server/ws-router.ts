@@ -1362,7 +1362,7 @@ export function createWsRouter({
         }
         case "settings.requestManagedUpdate": {
           if (!managedUpdate) throw new Error("Managed updates are not available for this installation.")
-          const result = await managedUpdate.request(command.targetTag, command.prepareOnly)
+          const result = await managedUpdate.request(command.targetTag, command.prepareOnly, command.interruptWork === true)
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
           return
         }

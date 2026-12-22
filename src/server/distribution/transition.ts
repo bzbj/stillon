@@ -30,6 +30,7 @@ const TERMINAL = new Set(["succeeded", "rolled-back", "failed"])
 
 interface NativeSnapshot { file: string; bytes: string; registration?: ServiceRegistration; nativeXml?: string; command?: string }
 export interface DesktopTransition {
+  interruptWork?: boolean
   schema: 1
   id: string
   phase: "queued" | "switching" | "succeeded" | "rolled-back" | "failed" | "recovery-required"
@@ -67,7 +68,7 @@ function updaterFile(deployment: UpdateDeployment, worker = DEFAULT_WORKER) {
     : path.join(deployment.launch.homeDirectory, "Library", "LaunchAgents", worker.agent + ".plist")
 }
 
-async function assertIdle(deployment: UpdateDeployment) {
+async function assertReady(deployment: UpdateDeployment, interruptWork = false) {
   if (await exists(path.join(deployment.root, "request.json"))) throw new Error("Wait for the queued update before switching installation channels.")
   const setup = path.join(deployment.root, "setup.json")
   if (await exists(setup) && (await json<{ phase: string }>(setup)).phase !== "enabled") throw new Error("Finish managed service setup or recovery first.")
@@ -76,7 +77,7 @@ async function assertIdle(deployment: UpdateDeployment) {
   const runner = await json<UpdateRunnerStatus>(path.join(deployment.root, "runner.json"))
   const health = await appStatus(deployment)
   if (!health?.ok || health.updateInstance !== runner.instance || health.updateProtocol !== 1) throw new Error("The recorded StillOn service must be healthy before migration.")
-  await appCommand(deployment, runner.secret, "check")
+  await appCommand(deployment, runner.secret, "check", interruptWork)
 }
 
 // Compare typed plist values, including every executable, argument and path.
@@ -150,7 +151,7 @@ export function compatibleProfile(old: RuntimeBundle | undefined, next: RuntimeB
 }
 
 /** Stage immutable bytes; no Git, install, build, data access or service replacement. */
-export async function requestDesktopTransition(source: string, root: string, report?: (message: string) => void, verified?: RuntimeBundle, step?: (name: string) => void, active?: RuntimeBundle) {
+export async function requestDesktopTransition(source: string, root: string, report?: (message: string) => void, verified?: RuntimeBundle, step?: (name: string) => void, active?: RuntimeBundle, interruptWork = false) {
   root = await realpath(root)
   const file = path.join(root, TRANSITION_FILE)
   if (await exists(file)) {
@@ -167,7 +168,7 @@ export async function requestDesktopTransition(source: string, root: string, rep
   const oldDeployment = await json<UpdateDeployment>(path.join(root, "deployment.json"))
   if (oldDeployment.schema !== 1 || await realpath(oldDeployment.root) !== root || oldDeployment.dataRoot !== path.join(profileHome(oldDeployment.launch.homeDirectory), ".stillon")) throw new Error("Unsupported managed installation layout.")
   if (await leaseAlive(root)) throw new Error("Wait for the current update to finish before migrating.")
-  await assertIdle(oldDeployment)
+  await assertReady(oldDeployment, interruptWork)
   const oldRuntime = (await json<UpdateControl>(path.join(root, "control.json"))).runtime
   const runner = await json<UpdateRunnerStatus>(path.join(root, "runner.json"))
   if (runner.runtime !== oldRuntime || runner.stopped) throw Error("The running service and startup selection disagree. No files were replaced.")
@@ -210,7 +211,7 @@ export async function requestDesktopTransition(source: string, root: string, rep
   const installedBytes = direct ? 0 : Object.values(bundle.files).reduce((sum,file)=>sum+file.size,0)
   await preflight(oldDeployment, installedBytes + bundle.files[bunRelativePath(oldDeployment.platform)].size + bundle.files["runtime/controller.js"].size,
     moveRoot)
-  await assertIdle(oldDeployment)
+  await assertReady(oldDeployment, interruptWork)
   if (direct) step?.("direct")
   else {
     step?.("copy")
@@ -245,7 +246,7 @@ export async function requestDesktopTransition(source: string, root: string, rep
   const metadata: Record<string, unknown | null> = {}
   for (const name of ["desktop.json", "desktop-receipt.json"]) metadata[name] = await exists(path.join(root, name)) ? await json(path.join(root, name)) : null
   report?.("Recording the current installation for recovery...")
-  const transition: DesktopTransition = { schema: 1, id, phase: "queued", oldRuntime, newRuntime, oldDeployment, newDeployment,
+  const transition: DesktopTransition = { schema: 1, id, interruptWork, phase: "queued", oldRuntime, newRuntime, oldDeployment, newDeployment,
     ...snapshots, metadata, connectOrigin, moveRoot, reuseProfile, sourceManifest: await manifest(oldRuntime, true),
     ...(oldDeployment.launch.environmentFile ? { environmentHash: sha256(await Bun.file(oldDeployment.launch.environmentFile).bytes()) } : {}), updatedAt: new Date().toISOString() }
   // Publish a journal before registering recovery: closing the desktop launcher
@@ -253,7 +254,7 @@ export async function requestDesktopTransition(source: string, root: string, rep
   await atomicJson(path.join(root, "transactions", id, "desktop-transition.json"), transition)
   let published = false
   await withWorkerLease(oldDeployment, async () => {
-    await assertIdle(oldDeployment)
+    await assertReady(oldDeployment, interruptWork)
     if ((await json<UpdateControl>(path.join(root, "control.json"))).runtime !== oldRuntime)
       throw new Error("The active version changed. Reopen this installer.")
     await atomicJson(file, transition)
@@ -359,7 +360,7 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
   let checked: RuntimeBundle | undefined
   if (t.phase === "queued") {
     try {
-      await assertIdle(old)
+      await assertReady(old, t.interruptWork)
       if ((await json<UpdateControl>(path.join(old.root, "control.json"))).runtime !== t.oldRuntime
         || JSON.stringify(await json(path.join(old.root, "deployment.json"))) !== JSON.stringify(old)) throw new Error("The installation changed after migration was prepared. Reopen the installer to prepare again.")
       await native.check()
@@ -398,10 +399,10 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
       if (!sameManifest(t.sourceManifest, await manifest(t.oldRuntime, true))) throw new Error("Source files changed while migration was being prepared.")
       if (old.launch.environmentFile && sha256(await Bun.file(old.launch.environmentFile).bytes()) !== t.environmentHash) throw new Error("Service environment changed during migration preparation.")
       await probeRuntime(next, state.newRuntime, path.join(old.root, "transactions", t.id))
-      await appCommand(old, (await json<UpdateRunnerStatus>(path.join(old.root, "runner.json"))).secret, "check")
+      await appCommand(old, (await json<UpdateRunnerStatus>(path.join(old.root, "runner.json"))).secret, "check", t.interruptWork)
     },
-    async pause() {
-      try { await pauseManagedServer(old) } catch (error) {
+    async pause(options) {
+      try { await pauseManagedServer(old, options?.restoreOnFailure ? { ...options, interruptWork: t.interruptWork } : undefined) } catch (error) {
         // A failed native start can leave an error on an already stopped runner.
         if (await appStatus(old) || !(await json<UpdateRunnerStatus>(path.join(old.root, "runner.json"))).stopped) throw error
       }

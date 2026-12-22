@@ -89,7 +89,8 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   async function transition(verified?: RuntimeBundle, active?: RuntimeBundle) {
     desktopProgress("Preparing the StillOn update… This may take several minutes.")
     desktopStep(verified ? "plan upgrade" : "plan resume")
-    await requestDesktopTransition(source, root, desktopProgress, verified, desktopStep, active)
+    await requestDesktopTransition(source, root, desktopProgress, verified, desktopStep, active,
+      Boolean(options.update && verified && active && newerRelease(verified.version, active.version)))
     await waitForDesktopTransition(root, { step: desktopStep })
     if (options.open !== false) await openBrowser((await json<UpdateDeployment>(path.join(root, "deployment.json"))).port)
   }

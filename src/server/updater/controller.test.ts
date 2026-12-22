@@ -155,7 +155,7 @@ test.skipIf(!supported)("a managed bind failure reports EADDRINUSE and preserves
   }
 }, 30_000)
 
-test.skipIf(!supported)("idle shutdown force-exits a lingering owned child, preserving busy work and sibling processes", async () => {
+for (const interruptWork of [false, true]) test.skipIf(!supported)(`managed shutdown handles a lingering owned child without affecting siblings (interruptWork=${interruptWork})`, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "stillon-stalled-exit-"))
   let controller: ReturnType<typeof Bun.spawn> | undefined
   let sibling: ReturnType<typeof Bun.spawn> | undefined
@@ -180,8 +180,8 @@ test.skipIf(!supported)("idle shutdown force-exits a lingering owned child, pres
     await expect(appCommand(deployment, status.secret, "pause")).rejects.toThrow("Finish active agent")
     expect((await appStatus(deployment))?.updateInstance).toBe(status.instance)
     expect(sibling.exitCode).toBeNull()
-    await rm(busy)
-    await pauseManagedServer(deployment)
+    if (!interruptWork) await rm(busy)
+    await pauseManagedServer(deployment, { interruptWork })
     expect((await json<UpdateRunnerStatus>(path.join(root, "runner.json"))).stopped).toBe(true)
     expect(await appStatus(deployment)).toBeNull()
     expect(controller.exitCode).toBeNull()
