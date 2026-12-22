@@ -3,7 +3,7 @@ import type { MouseEvent } from "react"
 const id = "workspace-expression"
 const easing = "ease-in-out"
 
-export function playWorkspaceExpression(event: MouseEvent<HTMLButtonElement>) {
+export function playWorkspaceExpression(event: MouseEvent<HTMLSpanElement>) {
   const pointer = event.nativeEvent as PointerEvent
   if (!event.detail || (pointer.pointerType && pointer.pointerType !== "mouse") ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches) return

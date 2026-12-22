@@ -35,6 +35,9 @@ test("the selected workspace is the home identity, including its custom title an
   const html = renderToStaticMarkup(createElement(LocalDev, { ...props, selectedProject, projectGroups: [selectedProject] }))
   expect(html).toContain("Research")
   expect(html).toContain("Company reports")
-  expect(html).toContain('aria-label="Choose workspace"')
+  const picker = html.match(/<button[^>]*aria-label="Choose workspace"[^>]*>.*?<\/button>/s)?.[0]
+  expect(picker).toContain("Research")
+  expect(html).toContain("data-avatar-eyes")
+  expect(picker).not.toContain("data-avatar-eyes")
   expect(html).not.toContain("What would you like to build?")
 })
