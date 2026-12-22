@@ -111,8 +111,11 @@ export function AppearanceSettingsPanel({ settings, onSave, children }: {
       <p className="mt-1 text-muted-foreground">Change your settings or restore defaults, then apply.</p>
       <a className="mt-2 inline-block underline" href="/settings/appearance">Return to your saved appearance</a>
     </div> : null}
-    <div className="overflow-hidden rounded-2xl border border-border bg-card">
-      <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4"><div><h2 className="text-sm font-semibold">Your workspace</h2><p className="mt-1 text-xs text-muted-foreground">A preview of your theme and layout</p></div><span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">{dirty ? "Unsaved changes" : "Applied"}</span></div>
+    <details open={window.matchMedia("(min-width: 768px)").matches} className="overflow-hidden rounded-2xl border border-border bg-card">
+      <summary className="cursor-pointer px-5 py-4 text-sm font-medium">
+        Theme preview
+        {dirty && <span className="ml-2 text-xs text-muted-foreground">Unsaved changes</span>}
+      </summary>
       <div aria-label="Skin preview" data-preview-surface={draft.surface} style={{ ...variables, backgroundColor: "hsl(var(--background))", color: "hsl(var(--foreground))", fontFamily: "var(--stillon-font)", position: "relative" } as CSSProperties}>
         {draft.backgroundAsset && !safeMode ? <img src={`/api/appearance/assets/${draft.backgroundAsset}`} alt="" onError={() => setError("The background could not be displayed. Choose another image or remove it.")} className="pointer-events-none absolute inset-0 h-full w-full object-cover" style={{ opacity: draft.backgroundOpacity }} /> : null}
         <div className="relative flex min-h-44 gap-3 p-4 sm:min-h-52">
@@ -120,7 +123,7 @@ export function AppearanceSettingsPanel({ settings, onSave, children }: {
           <div className="flex min-w-0 flex-1 flex-col gap-3 p-1 sm:p-3"><div><div className="text-sm font-semibold">Room for your ideas</div><p className="mt-1 text-xs text-muted-foreground">A workspace that feels like yours.</p></div><div className="flex gap-2"><span className="rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground">Ready</span><span className="rounded-full border border-border px-3 py-1 text-xs">Local</span></div><div data-preview-panel="composer" className="mt-auto border border-border bg-background/90 p-3 text-xs text-muted-foreground" style={{ borderRadius: "calc(var(--radius) + 4px)" }}>What would you like to work on?</div></div>
         </div>
       </div>
-    </div>
+    </details>
 
     <fieldset disabled={busy} className="space-y-6 disabled:opacity-70">
       <section className="rounded-2xl border border-border p-5">
@@ -139,41 +142,43 @@ export function AppearanceSettingsPanel({ settings, onSave, children }: {
             </button>
           })}
         </div>
-        <div className="mt-4 grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))" }}>
-          <ColorField label="Custom accent" value={draft.accent} fallback={swatch[0]} onChange={(accent) => patch({ accent })} />
-          <ColorField label="Light background" value={draft.lightBackground} fallback={swatch[1]} onChange={(lightBackground) => patch({ lightBackground })} />
-          <ColorField label="Dark background" value={draft.darkBackground} fallback={swatch[2]} onChange={(darkBackground) => patch({ darkBackground })} />
-        </div>
-        <p className="mt-3 text-xs text-muted-foreground">Text colors adjust to keep your chosen colors readable.</p>
-        <Field title="Background image" description="PNG, JPEG or WebP · up to 2 MB"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => backgroundInput.current?.click()}><ImagePlus className="mr-2 size-4" />Choose image</Button>{draft.backgroundAsset ? <Button size="sm" variant="ghost" onClick={() => patch({ backgroundAsset: null })}>Remove</Button> : null}</div></Field>
-        <input ref={backgroundInput} type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload background image" className="hidden" onChange={(event) => { void upload(event.target.files?.[0], "background"); event.target.value = "" }} />
-        {draft.backgroundAsset ? <Field title="Background strength"><label className="flex items-center gap-3"><input aria-label="Background strength" type="range" min={0} max={40} value={Math.round(draft.backgroundOpacity * 100)} onChange={(event) => patch({ backgroundOpacity: Number(event.target.value) / 100 })} /><span className="w-9 text-right text-xs tabular-nums">{Math.round(draft.backgroundOpacity * 100)}%</span></label></Field> : null}
-      </section>
-
-      <section className="divide-y divide-border rounded-2xl border border-border px-5">
-        <Field title="Typeface"><select aria-label="Typeface" className={fieldClass} value={draft.font} onChange={(event) => patch({ font: event.target.value as AppearanceSettings["font"] })}><option value="body">StillOn</option><option value="system">System</option><option value="mono">Monospace</option></select></Field>
         <Field title="Text size"><label className="flex items-center gap-3"><input aria-label="Text size" type="range" min={13} max={18} value={draft.fontSize} onChange={(event) => patch({ fontSize: Number(event.target.value) })} /><span className="w-9 text-right text-xs tabular-nums">{draft.fontSize}px</span></label></Field>
-        <Field title="Corners"><label className="flex items-center gap-3"><input aria-label="Corners" type="range" min={4} max={20} value={draft.cornerRadius} onChange={(event) => patch({ cornerRadius: Number(event.target.value) })} /><span className="w-9 text-right text-xs tabular-nums">{draft.cornerRadius}px</span></label></Field>
-        <Field title="Density" description="Spacing in workspace and conversation lists."><Choices label="Density" value={draft.density} options={[["dense", "Compact"], ["compact", "Medium"], ["comfortable", "Spacious"]]} onChange={(density) => patch({ density })} /></Field>
-        <Field title="Panels" description="Solid is flat, Soft lifts the workspace cards, and Glass frosts the sidebar and message box."><Choices label="Panel style" value={draft.surface} options={[["solid", "Solid"], ["soft", "Soft"], ["glass", "Glass"]]} onChange={(surface) => patch({ surface })} /></Field>
+        <details>
+          <summary className="cursor-pointer py-3 text-sm font-medium">Customize appearance</summary>
+          <div className="mt-4 grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))" }}>
+            <ColorField label="Custom accent" value={draft.accent} fallback={swatch[0]} onChange={(accent) => patch({ accent })} />
+            <ColorField label="Light background" value={draft.lightBackground} fallback={swatch[1]} onChange={(lightBackground) => patch({ lightBackground })} />
+            <ColorField label="Dark background" value={draft.darkBackground} fallback={swatch[2]} onChange={(darkBackground) => patch({ darkBackground })} />
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">Text colors adjust to keep your chosen colors readable.</p>
+          <Field title="Background image" description="PNG, JPEG or WebP · up to 2 MB"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => backgroundInput.current?.click()}><ImagePlus className="mr-2 size-4" />Choose image</Button>{draft.backgroundAsset ? <Button size="sm" variant="ghost" onClick={() => patch({ backgroundAsset: null })}>Remove</Button> : null}</div></Field>
+          <input ref={backgroundInput} type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload background image" className="hidden" onChange={(event) => { void upload(event.target.files?.[0], "background"); event.target.value = "" }} />
+          {draft.backgroundAsset ? <Field title="Background strength"><label className="flex items-center gap-3"><input aria-label="Background strength" type="range" min={0} max={40} value={Math.round(draft.backgroundOpacity * 100)} onChange={(event) => patch({ backgroundOpacity: Number(event.target.value) / 100 })} /><span className="w-9 text-right text-xs tabular-nums">{Math.round(draft.backgroundOpacity * 100)}%</span></label></Field> : null}
+
+          <Field title="Typeface"><select aria-label="Typeface" className={fieldClass} value={draft.font} onChange={(event) => patch({ font: event.target.value as AppearanceSettings["font"] })}><option value="body">StillOn</option><option value="system">System</option><option value="mono">Monospace</option></select></Field>
+          <Field title="Corners"><label className="flex items-center gap-3"><input aria-label="Corners" type="range" min={4} max={20} value={draft.cornerRadius} onChange={(event) => patch({ cornerRadius: Number(event.target.value) })} /><span className="w-9 text-right text-xs tabular-nums">{draft.cornerRadius}px</span></label></Field>
+          <Field title="Density" description="Spacing in workspace and conversation lists."><Choices label="Density" value={draft.density} options={[["dense", "Compact"], ["compact", "Medium"], ["comfortable", "Spacious"]]} onChange={(density) => patch({ density })} /></Field>
+          <Field title="Panels" description="Solid is flat, Soft lifts the workspace cards, and Glass frosts the sidebar and message box."><Choices label="Panel style" value={draft.surface} options={[["solid", "Solid"], ["soft", "Soft"], ["glass", "Glass"]]} onChange={(surface) => patch({ surface })} /></Field>
+        </details>
       </section>
 
 
 
-      <section className="rounded-2xl border border-border p-5">
+      <details className="rounded-2xl border border-border p-5">
+        <summary className="cursor-pointer text-sm font-medium">Manage skins</summary>
         <Field title="Your skin" description="Keep a portable copy with your colors, layout and background image."><input aria-label="Skin name" placeholder="My StillOn skin" maxLength={80} value={draft.skinName ?? ""} className={cn(fieldClass, "w-full sm:w-52")} onChange={(event) => { setDraft((current) => ({ ...current, skinName: event.target.value || null })); setNotice(null) }} /></Field>
         <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => skinInput.current?.click()}><Upload className="mr-2 size-4" />Import skin</Button><Button variant="outline" size="sm" onClick={() => void exportApplied()}><Download className="mr-2 size-4" />Export applied skin</Button></div>
         <input ref={skinInput} type="file" accept=".json,application/json" aria-label="Import skin file" className="hidden" onChange={(event) => { void upload(event.target.files?.[0], "skin"); event.target.value = "" }} />
         <p className="mt-3 text-xs text-muted-foreground">Your personal files are kept when StillOn updates. Imported skins are ready to preview before you apply.</p>
-      </section>
+      </details>
     </fieldset>
 
     {children}
     {error ? <div role="alert" className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div> : null}
     {notice ? <div role="status" className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">{notice}</div> : null}
-    <div className="sticky bottom-0 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-background/95 p-3 shadow-sm backdrop-blur">
+    <div className={cn("flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-background/95 p-3 shadow-sm backdrop-blur", (dirty || preview) && "sticky bottom-0 z-30")}>
       <Button aria-label="Restore default appearance" variant="ghost" size="sm" disabled={busy} onClick={() => { setDraft(defaultAppearance()); setMode("system"); setError(null); setNotice("Defaults ready. Apply to restore them.") }}><RotateCcw className="mr-2 size-4" />Restore defaults</Button>
-      <div className="flex flex-wrap gap-2"><Button aria-label="Cancel appearance changes" variant="ghost" size="sm" disabled={busy || !dirty && !preview} onClick={cancel}>Cancel</Button><Button aria-label={preview ? "End workspace preview" : "Preview in workspace"} variant="outline" size="sm" disabled={busy || safeMode} onClick={() => setPreview(preview ? null : { appearance: draft, theme: mode })}>{preview ? "End preview" : "Preview in workspace"}</Button><Button aria-label="Apply appearance" size="sm" disabled={busy || !dirty || !settings} onClick={() => void apply()}>{busy ? "Working…" : "Apply appearance"}</Button></div>
+      <div className="flex flex-wrap gap-2"><Button aria-label="Cancel appearance changes" variant="ghost" size="sm" disabled={busy || !dirty && !preview} onClick={cancel}>Cancel</Button><Button aria-label={preview ? "End workspace preview" : "Preview in workspace"} variant="outline" size="sm" disabled={busy || safeMode} onClick={() => setPreview(preview ? null : { appearance: draft, theme: mode })}>{preview ? "End preview" : "Preview"}</Button><Button aria-label="Apply appearance" size="sm" disabled={busy || !dirty || !settings} onClick={() => void apply()}>{busy ? "Working…" : "Apply"}</Button></div>
     </div>
     <p className="text-xs text-muted-foreground">Need to recover your view? <a className="underline" href="/settings/appearance?safe-mode=1">Open safe mode</a>.</p>
   </div>

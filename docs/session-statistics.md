@@ -1,6 +1,6 @@
 # Debug session statistics
 
-Statistics are off by default. Enable **Settings → Usage → Debug session statistics** before creating a session to collect tokens, speed and timing. Existing sessions are not enrolled or backfilled. Disabling the switch stops collection and hides the controls; recorded data is retained. Re-enabling starts a new debug window for new sessions only. The preference follows the host across local and Connect entries.
+Statistics are off by default. Enable **Settings → Preferences → Debug session statistics** before creating a session to collect tokens, speed and timing. Existing sessions are not enrolled or backfilled. Disabling the switch stops collection and hides the controls; recorded data is retained. Re-enabling starts a new debug window for new sessions only. The preference follows the host across local and Connect entries.
 
 Claude Code partial-message frames are used only by statistics, so StillOn
 requests them only for sessions that are enrolled. The Claude Agent SDK passes

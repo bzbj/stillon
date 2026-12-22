@@ -1,6 +1,6 @@
 # Claude Code model configuration
 
-Open **Settings → Agent Engines → Claude Code Model Configuration**. After updating
+Open **Settings → Agent Engines → Claude Code → Advanced settings → Claude Code Model Configuration**. After updating
 Claude Code, click **Fetch models from Claude Code**, select the models to enable,
 and **Confirm and apply**. Discovery uses the installed CLI's SDK metadata channel
 (`supportedModels`) without submitting a user message or starting an inference

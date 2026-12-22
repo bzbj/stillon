@@ -260,7 +260,7 @@ test("clean host has only built-ins; install, persist, disable, reinstall and re
   const events: HarnessEvent[] = []; for await (const event of turn.stream) events.push(event)
   expect(events[0]?.sessionToken).toBe("synthetic-session")
   await manager.change("deepseek", "disable")
-  expect(() => manager.require("deepseek")).toThrow("Settings → Integrations")
+  expect(() => manager.require("deepseek")).toThrow("Settings → Advanced → Integrations")
   await manager.change("deepseek", "enable")
   await manager.change("deepseek", "uninstall")
   expect(manager.providers()).toEqual([])

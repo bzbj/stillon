@@ -25,7 +25,7 @@ aliases, labels, missing models and explicit exclusions in `hiddenModelIds`.
 Unloaded edits to the local file block automatic writes. The catalog belongs
 to this host and reflects its Codex account and provider configuration.
 
-Open **Advanced model settings → Fetch models from Codex** to customize the list.
+Open **Advanced settings → Fetch models from Codex** to customize the list.
 This separate preview leaves the active configuration unchanged.
 
 Review the candidate list, check the models you want to enable, and select the

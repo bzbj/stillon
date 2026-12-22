@@ -150,7 +150,7 @@ install --env-file …` command to restart the service with the new settings.
 
 ### Codex connection method
 
-In **Settings → Network → Codex connection**, choose **HTTPS only** when Codex
+In **Settings → Advanced → Network & Proxy → Codex connection**, choose **HTTPS only** when Codex
 repeatedly reconnects over WebSocket. **Automatic (Codex default)** preserves
 the user's normal Codex configuration.
 

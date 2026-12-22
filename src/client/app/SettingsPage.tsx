@@ -37,7 +37,6 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
-  Volume2,
   LogOut,
   Trash2,
   X,
@@ -107,37 +106,33 @@ const sidebarItems = [
     id: "providers",
     label: "Agent Engines",
     icon: MessageSquareQuote,
-    subtitle: "Set up Codex, Claude Code and other engines. Choose defaults for new chats.",
+    subtitle: "",
   },
   {
     id: "usage",
     label: "Usage",
     icon: Gauge,
-    subtitle: "View local Codex and Claude Code subscription windows and reset times.",
+    subtitle: "",
   },
   {
     id: "skills",
     label: "Skills & Actions",
     icon: BookText,
-    subtitle: "Manage globally installed agent skills from the active skill lock file.",
-  },
-  {
-    id: "appearance",
-    label: "Appearance",
-    icon: Sun,
-    subtitle: "Make this workspace yours. Preview themes, skins and layout before applying.",
-  },
-  {
-    id: "sound",
-    label: "Sound",
-    icon: Volume2,
     subtitle: "",
   },
   {
+    id: "appearance",
+    label: "Preferences",
+    icon: Sun,
+    subtitle: "",
+  },
+  { id: "keybindings", label: "Keyboard shortcuts", icon: Code, subtitle: "" },
+  { id: "storage", label: "Storage", icon: Code, subtitle: "" },
+  {
     id: "network",
-    label: "Network",
+    label: "Network & Proxy",
     icon: ShieldCheck,
-    subtitle: "Configure and test outbound network settings used by Codex and Claude Code.",
+    subtitle: "",
   },
   {
     id: "remote",
@@ -145,12 +140,13 @@ const sidebarItems = [
     icon: MonitorSmartphone,
     subtitle: "",
   },
+  { id: "advanced", label: "Advanced", icon: Code, subtitle: "" },
   { id: "integrations", label: "Integrations", icon: Code, subtitle: "Early access." },
   {
     id: "about",
-    label: "About",
+    label: "About StillOn",
     icon: BookText,
-    subtitle: "Release notes pulled from the public GitHub releases feed.",
+    subtitle: "",
   },
 ] as const
 type SidebarItem = (typeof sidebarItems)[number]
@@ -158,10 +154,20 @@ type SidebarPageId = SidebarItem["id"]
 
 const showStorage = () => typeof window !== "undefined" && window.location?.hostname === "127.0.0.1"
 
+const parents: Partial<Record<SidebarPageId, SidebarPageId>> = {
+  network: "advanced", integrations: "advanced", storage: "advanced", keybindings: "appearance",
+}
+function SettingsLink({ to, children }: { to: SidebarPageId; children: ReactNode }) {
+  return <Link to={`/settings/${to}`} className="flex items-center justify-between rounded-lg border px-4 py-3 text-sm font-medium hover:bg-muted">
+    {children}<span aria-hidden="true">›</span>
+  </Link>
+}
+
 export function resolveSettingsSectionId(sectionId: string | undefined): SidebarPageId | null {
-  if (sectionId === "storage") return showStorage() ? "about" : null
+  if (sectionId === "storage") return showStorage() ? "storage" : null
+  if (sectionId === "sound" || sectionId === "preferences") return "appearance"
   if (sectionId === "addons") return "integrations"
-  if (sectionId === "keybindings" || sectionId === "quick-commands") return "skills"
+  if (sectionId === "quick-commands") return "skills"
   if (sectionId === "changelog" || sectionId === "general") return "about"
   if (!sectionId) return null
   return sidebarItems.some((item) => item.id === sectionId) ? (sectionId as SidebarPageId) : null
@@ -530,6 +536,7 @@ export function ChangelogSection({
   error,
   onRetry,
   currentVersion,
+  showNotes = false,
 }: {
   socket?: StillOnState["socket"]
   onVersion?: (version: string) => void
@@ -539,6 +546,7 @@ export function ChangelogSection({
   error: string | null
   onRetry: () => void
   currentVersion: string
+  showNotes?: boolean
 }) {
   const normalizedCurrentVersion = currentVersion.replace(/^v/i, "")
   const availableSourceRelease = status === "success"
@@ -674,7 +682,7 @@ export function ChangelogSection({
       {socket ? <AboutUpdate socket={socket} onVersion={onVersion} machineName={machineName} releases={releases} release={availableSourceRelease} currentVersion={currentVersion} /> : availableSourceRelease ? <SourceUpgradePrompt key={availableSourceRelease.id} release={availableSourceRelease} /> : null}
 
       {status === "success" && releases.length > 0 ? (
-        <>{renderRelease(releases[0], 0)}{releases.length > 1 && <details><summary className="cursor-pointer py-4 text-sm">Previous releases</summary><div className="space-y-4">{releases.slice(1).map((release, index) => renderRelease(release, index + 1))}</div></details>}</>
+        <details open={showNotes}><summary className="cursor-pointer py-4 text-sm font-medium">Release notes</summary><>{renderRelease(releases[0], 0)}{releases.length > 1 && <details><summary className="cursor-pointer py-4 text-sm">Previous releases</summary><div className="space-y-4">{releases.slice(1).map((release, index) => renderRelease(release, index + 1))}</div></details>}</></details>
 
       ) : null}
     </div>
@@ -724,7 +732,7 @@ function InstalledSkillCard({
     <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-card/30 p-3">
       <div className="min-w-0">
         <div className="truncate text-sm font-medium text-foreground">{skill.name}</div>
-        <div className="truncate text-xs text-muted-foreground">{skill.source || "Unknown source"}</div>
+        <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Source</summary><span className="break-all">{skill.source || "Unknown source"}</span></details>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {href ? (
@@ -988,8 +996,9 @@ export function SkillsSection({
         ) : null}
       </section>
 
-      <section className="flex flex-col gap-3">
-        <div className="text-sm font-medium text-foreground">Discover</div>
+      <details>
+        <summary className="cursor-pointer pb-3 text-sm font-medium">Discover skills</summary>
+        <div className="flex flex-col gap-3">
         <div className="flex h-10 items-center gap-2 rounded-lg border border-border bg-card/30 px-3">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
           <input
@@ -1030,7 +1039,8 @@ export function SkillsSection({
             No skills found.
           </div>
         ) : null}
-      </section>
+        </div>
+      </details>
     </div>
   )
 }
@@ -1286,14 +1296,14 @@ export function WelcomeChecklist({ state }: { state: StillOnState }) {
     </header>
     <div className="mt-5 space-y-4">
       <OnboardingStep number={1} title="Name this machine" description="This label appears in the sidebar and browser tab so you can identify the computer when connecting remotely." complete={Boolean(state.appSettings?.machineName)}>
-        <Link className="text-sm underline" to="/settings/about">Open About</Link>
+        <Link className="text-sm underline" to="/settings/remote?computer=1">Name this computer</Link>
       </OnboardingStep>
       <OnboardingStep number={2} title="Confirm the local StillOn service" description="The app checks the active local connection. Remote access can be configured later, after this local setup is working." complete={localServiceReady}>
         <div className={cn("flex items-center gap-2 text-sm", localServiceReady ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")}>
           {localServiceReady ? <CheckCircle2 className="h-4 w-4" /> : <Circle className="h-4 w-4" />}<span>{localServiceReady ? "StillOn is connected locally." : "Waiting for a local StillOn connection…"}</span>
         </div>
       </OnboardingStep>
-      <OnboardingStep number={3} title="Set up your Agent" description="Choose Codex or Claude Code. One signed-in CLI is enough to start. Enable more agents in Integrations." complete={providerReady}>
+      <OnboardingStep number={3} title="Set up your Agent" description="Choose Codex or Claude Code. One signed-in CLI is enough to start. Enable more agents in Advanced → Integrations." complete={providerReady}>
         <Link className="text-sm underline" to="/settings/providers">Open Agent Engines</Link>
       </OnboardingStep>
       {providerReady && <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -1503,7 +1513,7 @@ function SettingsRow({
   stacked = false,
 }: {
   title: string
-  description: ReactNode
+  description?: ReactNode
   children: ReactNode
   bordered?: boolean
   alignStart?: boolean
@@ -1522,7 +1532,7 @@ function SettingsRow({
       >
         <div className={cn("min-w-0 max-w-xl", wrapControls && "md:flex-[1_1_12rem]")}>
           <div className="text-sm font-medium text-foreground">{title}</div>
-          <div className="mt-1 text-[13px] text-muted-foreground">{description}</div>
+          {description && <div className="mt-1 text-[13px] text-muted-foreground">{description}</div>}
         </div>
         <div className={stacked ? "min-w-0 w-full" : cn("flex items-center justify-start md:shrink-0 md:justify-end", wrapControls && "min-w-0 max-w-full")}>{children}</div>
       </div>
@@ -1912,7 +1922,7 @@ function OwnerSettingsPage() {
   const [releases, setReleases] = useState<GithubRelease[]>([])
   const [changelogError, setChangelogError] = useState<string | null>(null)
   const setupComplete = useSetupComplete()
-  const visibleSidebarItems = sidebarItems.filter(item => item.id !== "welcome" || !setupComplete)
+  const visibleSidebarItems = sidebarItems.filter(item => !parents[item.id] && (item.id !== "welcome" || !setupComplete))
   const catalog = useCodexModelPolicyStore(store => store.snapshot)
   const [modelSync, setModelSync] = useState<"idle" | "pending" | "failed">("idle")
   const syncingModels = useRef(false)
@@ -1936,8 +1946,8 @@ function OwnerSettingsPage() {
     if (saved && saved !== "unknown" && version.replace(/^codex-cli /, "") !== saved) void refreshModels(true)
   }
   const [providerTab, setProviderTab] = useState<AgentProvider>("codex")
-  const [providerSearch] = useSearchParams()
-  const requestedProvider = providerSearch.get("provider"), appliedProvider = useRef<string | null>(null)
+  const [settingsSearch] = useSearchParams()
+  const requestedProvider = settingsSearch.get("provider"), appliedProvider = useRef<string | null>(null)
   useEffect(() => {
     if (!requestedProvider) { appliedProvider.current = null; return }
     if (appliedProvider.current !== requestedProvider && state.availableProviders.some(provider => provider.id === requestedProvider)) {
@@ -1945,7 +1955,18 @@ function OwnerSettingsPage() {
     }
   }, [requestedProvider, state.availableProviders])
   useEffect(() => { if (!state.availableProviders.some(provider => provider.id === providerTab)) setProviderTab("codex") }, [state.availableProviders, providerTab])
-  const selectedPage = resolveSettingsSectionId(sectionId) ?? (setupComplete ? "network" : "welcome")
+  const openModels = settingsSearch.get("models") === "1" && requestedProvider === providerTab
+  // Set the initial disclosure when the engine panel mounts, including after a reconnect.
+  const engineDetails = useCallback((panel: HTMLDetailsElement | null) => {
+    if (panel) panel.open = openModels
+  }, [providerTab, openModels])
+  const selectedPage = resolveSettingsSectionId(sectionId) ?? (setupComplete ? "providers" : "welcome")
+  const parent = parents[selectedPage]
+  const activePage = parent ?? selectedPage
+  const mobileSelection = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    mobileSelection.current?.scrollIntoView({ block: "nearest", inline: "center" })
+  }, [activePage])
   const isConnecting = state.connectionStatus === "connecting" || !state.localProjectsReady
   const appSettings = state.appSettings
   const confirmedMachineName = appSettings?.machineName ?? state.machineName
@@ -1970,7 +1991,7 @@ function OwnerSettingsPage() {
   const [machineNameNotice, setMachineNameNotice] = useState<string | null>(null)
   const lastConfirmedMachineNameRef = useRef<string | null>(confirmedMachineName ?? null)
   const [keybindingDrafts, setKeybindingDrafts] = useState<Record<string, string>>({})
-  const [commandsTab, setCommandsTab] = useState<"skills" | "prompts" | "shortcuts">(sectionId === "keybindings" ? "shortcuts" : sectionId === "quick-commands" ? "prompts" : "skills")
+  const [commandsTab, setCommandsTab] = useState<"skills" | "prompts">(sectionId === "quick-commands" ? "prompts" : "skills")
   const [keybindingsError, setKeybindingsError] = useState<string | null>(null)
   const [appSettingsError, setAppSettingsError] = useState<string | null>(null)
   const [subscriptionUsage, setSubscriptionUsage] = useState<SubscriptionUsageSnapshot | null>(null)
@@ -2047,10 +2068,9 @@ function OwnerSettingsPage() {
       navigate(settingsLandingPath(), { replace: true })
       return
     }
-    if (sectionId === "keybindings") setCommandsTab("shortcuts")
-    if (sectionId === "quick-commands") setCommandsTab("prompts")
-    rememberSettingsSection(selectedPage)
-  }, [navigate, sectionId, selectedPage, setupComplete])
+    if (selectedPage === "skills") setCommandsTab(sectionId === "quick-commands" ? "prompts" : "skills")
+    rememberSettingsSection(activePage)
+  }, [activePage, navigate, sectionId, selectedPage, setupComplete])
 
   useEffect(() => {
     let cancelled = false
@@ -2331,14 +2351,14 @@ function OwnerSettingsPage() {
 
   const selectedSection = sidebarItems.find((item) => item.id === selectedPage) ?? sidebarItems[0]
   const selectedSectionSubtitle =
-    selectedPage === "skills" && commandsTab === "shortcuts"
+    selectedPage === "keybindings"
       ? getKeybindingsSubtitle(keybindingsFilePathDisplay)
       : selectedSection.subtitle
   const llmValidationErrorText = llmValidationError ? JSON.stringify(llmValidationError, null, 2) : ""
   const llmValidationDescription = (
     <>
       <span>
-        Use an OpenAI-compatible API for title and commit message generation before Claude and Codex. Stored in {llmProvider?.filePathDisplay ?? "the active llm-provider.json file"}.
+        Shared by all engines on this computer. Uses an OpenAI-compatible API for titles and commit messages. Stored in {llmProvider?.filePathDisplay ?? "llm-provider.json"}.
       </span>
       <span
         className={cn(
@@ -2386,18 +2406,19 @@ function OwnerSettingsPage() {
   return (
     <div data-stillon-part="page" className="relative flex h-full flex-1 min-w-0 bg-background">
       <div className="flex min-w-0 flex-1">
-        <aside className="hidden w-[200px] shrink-0 md:block">
-          <div className="flex flex-col gap-1 px-4 py-6">
+        <aside className="hidden w-[200px] shrink-0 overflow-y-auto md:block">
+          <div className="flex min-h-full flex-col gap-1 px-4 py-6">
             <div className="px-3 pb-5 text-[22px] font-extrabold tracking-[-0.5px] text-foreground">
               Settings
             </div>
             {visibleSidebarItems.map((item) => (
               <button
                 key={item.label}
+                aria-current={item.id === activePage ? "page" : undefined}
                 type="button"
                 onClick={() => navigate(`/settings/${item.id}`)}
-                className={`cursor-pointer rounded-lg px-3 py-2 text-sm ${
-                  item.id === selectedPage
+                className={`${item.id === "about" ? "mt-auto" : ""} cursor-pointer rounded-lg px-3 py-2 text-sm ${
+                  item.id === activePage
                     ? "bg-muted font-medium text-foreground"
                     : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                 }`}
@@ -2427,28 +2448,29 @@ function OwnerSettingsPage() {
         </aside>
 
         <div className="min-w-0 flex-1 overflow-y-auto">
-          <div className="border-b border-border py-2 md:hidden">
-            <div className="overflow-x-auto pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <div className="flex min-w-max items-center gap-2">
-                <div className=" sticky left-0 bg-gradient-to-r from-background via-background/80 to-transparent px-2  py-1">
-                <button
-                  type="button"
-                  onClick={state.openSidebar}
-                  className="flex shrink-0 items-center p-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                  aria-label="Open sidebar"
-                  title="Open sidebar"
-                >
-                  <Menu className="h-4 w-4 shrink-0" />
-                </button>
-                </div>
+          <div className="flex items-center gap-2 border-b border-border py-2 md:hidden">
+            <button
+              type="button"
+              onClick={state.openSidebar}
+              className="ml-2 flex shrink-0 items-center p-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+              aria-label="Open sidebar"
+              title="Open sidebar"
+            >
+              <Menu className="h-4 w-4 shrink-0" />
+            </button>
+            <div className="min-w-0 flex-1 overflow-x-auto pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex min-w-max items-center gap-2 py-1">
                 {visibleSidebarItems.map((item) => (
                   <button
                     key={item.label}
+                    ref={item.id === activePage ? mobileSelection : undefined}
+                    aria-current={item.id === activePage ? "page" : undefined}
                     type="button"
                     onClick={() => navigate(`/settings/${item.id}`)}
                     className={cn(
                       "flex shrink-0 items-center gap-2 rounded-full border px-3 py-2 text-sm transition-colors",
-                      item.id === selectedPage
+                      item.id === "about" && "ml-3",
+                      item.id === activePage
                         ? "border-transparent bg-muted font-medium text-foreground"
                         : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                     )}
@@ -2478,7 +2500,7 @@ function OwnerSettingsPage() {
             </div>
           </div>
 
-          <div className="w-full px-4 pb-32 pt-8 md:px-6 md:pt-16">
+          <div className="w-full px-4 pb-32 pt-5 md:px-6 md:pt-16">
             {isConnecting ? (
               <div className="flex min-h-[240px] items-center justify-center rounded-2xl border border-border bg-card/40 px-4 py-6 text-sm text-muted-foreground">
                 <div className="flex items-center gap-3">
@@ -2489,11 +2511,12 @@ function OwnerSettingsPage() {
             ) : (
               <div className="mx-auto max-w-4xl">
                 <div className="pb-6">
+                  {parent && <Link className="mb-3 inline-block text-sm text-muted-foreground hover:underline" to={`/settings/${parent}`}>‹ {sidebarItems.find(item => item.id === parent)?.label}</Link>}
                   <div className="flex items-center justify-between gap-4 min-h-[34px]">
                     <div className="text-lg font-semibold tracking-[-0.2px] text-foreground">
                       {selectedSection.label}
                     </div>
-                    {selectedPage === "skills" && commandsTab === "shortcuts" ? (
+                    {selectedPage === "keybindings" ? (
                       <SettingsHeaderButton
                         onClick={() => {
                           if (canOpenTranscriptFilesOnHost(window.location.hostname)) void state.handleOpenExternalPath("open_default", keybindingsFilePathDisplay)
@@ -2528,8 +2551,8 @@ function OwnerSettingsPage() {
                 {selectedPage === "welcome" ? (
                   <WelcomeChecklist state={state} />
                 ) : selectedPage === "appearance" ? (
+                  <div className="space-y-4">
                   <AppearanceSettingsPanel settings={appSettings} onSave={handleWriteAppSettings} />
-                ) : selectedPage === "sound" ? (
                     <section aria-label="Sound settings" className="rounded-2xl border border-border p-5">
                       <SettingsRow
                         bordered={false}
@@ -2554,34 +2577,121 @@ function OwnerSettingsPage() {
                           </SelectContent>
                         </Select>
                       </SettingsRow>
-
-                      <SettingsRow
-                        bordered={false}
-                        title="Sound Effect"
-                        description="The bundled sound used for chat notification playback and previews"
-                      >
-                        <Select
-                          value={chatSoundId}
-                          onValueChange={(value) => handleChatSoundIdChange(value as ChatSoundId)}
+                      <details open={sectionId === "sound"}><summary className="cursor-pointer py-3 text-sm font-medium">Sound effect & preview</summary>
+                        <SettingsRow
+                          bordered={false}
+                          title="Sound Effect"
+                          description="The bundled sound used for chat notification playback and previews"
                         >
-                          <SelectTrigger className="min-w-[180px]">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectGroup>
-                              {CHAT_SOUND_OPTIONS.map((option) => (
-                                <SelectItem key={option.value} value={option.value}>
-                                  {option.label}
-                                </SelectItem>
-                              ))}
-                            </SelectGroup>
-                          </SelectContent>
-                        </Select>
-                      </SettingsRow>
-
+                          <Select
+                            value={chatSoundId}
+                            onValueChange={(value) => handleChatSoundIdChange(value as ChatSoundId)}
+                          >
+                            <SelectTrigger className="min-w-[180px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectGroup>
+                                {CHAT_SOUND_OPTIONS.map((option) => (
+                                  <SelectItem key={option.value} value={option.value}>
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                        </SettingsRow>
+                      </details>
                     </section>
+                  <SessionStatisticsSetting checked={appSettings?.showSessionStatistics === true} disabled={!appSettings || state.connectionStatus !== "connected"} onSave={value => handleWriteAppSettings({ showSessionStatistics: value })} />
+                    <SettingsLink to="keybindings">Keyboard shortcuts</SettingsLink>
+                  </div>
+                ) : selectedPage === "advanced" ? (
+                  <div className="space-y-3">
+                    <SettingsLink to="network">Network &amp; Proxy</SettingsLink>
+                    <SettingsLink to="integrations">Integrations</SettingsLink>
+                    {showStorage() && <SettingsLink to="storage">Storage</SettingsLink>}
+                  </div>
+                ) : selectedPage === "storage" ? (
+                  showStorage() && <StorageSettings />
                 ) : selectedPage === "remote" ? (
-                  <RemoteAccessSettings onSignOut={state.handleSignOut} />
+                  <>
+                    <RemoteAccessSettings onSignOut={state.handleSignOut} />
+                    <details open={settingsSearch.get("computer") === "1"} className="max-w-2xl border-t py-4">
+                      <summary className="cursor-pointer break-words text-sm font-medium">This computer{confirmedMachineName && ` · ${confirmedMachineName}`}</summary>
+                      <SettingsRow
+                        title="Machine Name"
+                        alignStart
+                        description="Shown in the sidebar and browser tab."
+                      >
+                        <div className="flex w-full min-w-0 max-w-[440px] flex-1 flex-col items-stretch gap-2">
+                          {appSettings ? (
+                            <form
+                              className="flex flex-col gap-2"
+                              onSubmit={(event) => {
+                                event.preventDefault()
+                                void saveMachineName()
+                              }}
+                            >
+                              <label htmlFor="machine-name" className="sr-only">Machine name</label>
+                              <Input
+                                id="machine-name"
+                                type="text"
+                                value={machineNameDraft}
+                                onChange={(event) => {
+                                  setMachineNameDraft(event.target.value)
+                                  setMachineNameError(null)
+                                  setMachineNameNotice(null)
+                                }}
+                                onKeyDown={handleMachineNameKeyDown}
+                                maxLength={80}
+                                disabled={isSavingMachineName}
+                                aria-invalid={Boolean(machineNameError)}
+                                aria-describedby={machineNameError ? "machine-name-error" : machineNameNotice ? "machine-name-status" : undefined}
+                                className="min-h-11"
+                              />
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                {machineNameEditor.hasUnsavedChanges ? (
+                                  <span className="text-xs font-medium text-amber-700 dark:text-amber-300">Unsaved changes</span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                    Saved name
+                                  </span>
+                                )}
+                                <div className="flex items-center gap-2">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={discardMachineNameDraft}
+                                    disabled={!machineNameEditor.hasUnsavedChanges || isSavingMachineName}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button type="submit" size="sm" disabled={!machineNameEditor.canSave || isSavingMachineName}>
+                                    {isSavingMachineName ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                                    Save name
+                                  </Button>
+                                </div>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="space-y-2" aria-busy="true">
+                              <div aria-hidden="true" className="h-11 animate-pulse rounded-md bg-muted/70 motion-reduce:animate-none" />
+                              <span className="sr-only" role="status">Loading saved machine name…</span>
+                            </div>
+                          )}
+                          {machineNameError ? (
+                            <p id="machine-name-error" role="alert" className="text-xs leading-5 text-destructive">{machineNameError}</p>
+                          ) : null}
+                          {machineNameNotice ? (
+                            <p id="machine-name-status" role="status" className="text-xs leading-5 text-emerald-700 dark:text-emerald-300">{machineNameNotice}</p>
+                          ) : null}
+                        </div>
+                      </SettingsRow>
+                    </details>
+                  </>
                 ) : selectedPage === "network" ? (
                   <NetworkSettingsSection state={state} />
                 ) : selectedPage === "integrations" ? (
@@ -2590,7 +2700,6 @@ function OwnerSettingsPage() {
                   <div className="border-b border-border">
                     <SettingsRow
                       title="Default Agent Engine"
-                      description="Last Used remembers your most recent engine. New chats use the defaults below."
                       bordered={false}
                     >
                       <Select
@@ -2615,17 +2724,14 @@ function OwnerSettingsPage() {
                       </Select>
                     </SettingsRow>
 
-                    <p className="py-3 text-sm text-muted-foreground">Looking for another engine? <Link to="/settings/integrations" className="underline">Enable integrations</Link></p>
                     <div className="py-5"><SegmentedControl value={providerTab} onValueChange={setProviderTab} options={state.availableProviders.map(provider => ({ value: provider.id, label: provider.id === "claude" ? "Claude Code" : provider.label }))} /></div>
                     {(providerTab === "codex" || providerTab === "claude") && <EngineUsageLink engine={providerTab} snapshot={subscriptionUsageError ? null : subscriptionUsage} />}
                     <AgentSetupPanel key={providerTab} initialProvider={providerTab} showProviderPicker={false} hideUseWhenReady collapseWhenReady
                       machineName={confirmedMachineName} cliActions={(providerTab === "claude" || providerTab === "codex") ? <ProviderCliUpdatesPanel provider={providerTab} compact /> : undefined}
-                      onStatus={observeEngineStatus} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }}>
-                      {providerTab === "deepseek" && state.availableProviders.find(p => p.id === "deepseek")?.capabilities?.modelManagement && <HarnessModelsPanel onDefaultModel={model => { handleProviderDefaultModelChange("deepseek", model); handleProviderDefaultModelOptionsChange("deepseek", { reasoningEffort: "default" }) }} />}
-                    </AgentSetupPanel>
+                      onStatus={observeEngineStatus} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }} />
                     {!setupComplete && <Link className="inline-block py-3 text-sm underline" to="/settings/welcome">Return to setup</Link>}
                     {isAddonProvider(providerTab) && state.availableProviders.some(provider => provider.id === providerTab) && <div>
-                      <SettingsRow title="DeepSeek Harness Defaults" description="Choose an enabled Harness model and its reasoning level." alignStart>
+                      <SettingsRow title="DeepSeek Harness Defaults" alignStart>
                         <ChatPreferenceControls availableProviders={state.availableProviders} selectedProvider={providerTab} showProviderPicker={false} providerLocked
                           model={normalizeAddonPreference(providerTab, providerDefaults[providerTab]).model}
                           modelOptions={normalizeAddonPreference(providerTab, providerDefaults[providerTab]).modelOptions}
@@ -2638,7 +2744,6 @@ function OwnerSettingsPage() {
                     <div hidden={providerTab !== "claude"}>
                     <SettingsRow
                       title="Claude Code Defaults"
-                      description="Saved defaults when using Claude Code."
                       alignStart
                     >
                       <div className="max-w-[420px]">
@@ -2666,15 +2771,12 @@ function OwnerSettingsPage() {
                       </div>
                     </SettingsRow>
 
-                    <SettingsRow title="Claude Code Model Configuration" description="Fetch available models or add a model ID, choose which to enable, and confirm changes." stacked>
-                      <ClaudeModelPolicyPanel socket={state.socket} connected={state.connectionStatus === "connected"} />
-                    </SettingsRow>
+
 
                     </div>
                     <div hidden={providerTab !== "codex"}>
                     <SettingsRow
                       title="Codex Defaults"
-                      description="Saved defaults when using Codex."
                       alignStart
                       wrapControls
                     >
@@ -2703,91 +2805,103 @@ function OwnerSettingsPage() {
                       />
                     </SettingsRow>
 
-                    <details className="py-2">
-                      <summary className="cursor-pointer text-sm text-muted-foreground">Advanced model settings</summary>
-                      <CodexModelPolicyPanel socket={state.socket} connected={state.connectionStatus === "connected"} />
-                    </details>
-
-                    <SettingsRow
-                      title="Codex Execution Mode"
-                      description="Choose how new Codex chats run. Existing Codex chats keep the mode they started with."
-                    >
-                      <Select
-                        value={appSettings?.codexTransport ?? "app-server"}
-                        onValueChange={(value) => handleCodexTransportChange(value as CodexTransport)}
-                      >
-                        <SelectTrigger className="min-w-[180px]">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value="exec">Exec</SelectItem>
-                            <SelectItem value="app-server">App Server</SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </SettingsRow>
-
                     </div>
-                    <SettingsRow
-                      title="Quick Response SDK"
-                      description={llmValidationDescription}
-                      alignStart
-                    >
-                      <div className="flex w-full max-w-[420px] flex-col gap-3">
-                        {llmProviderError ? (
-                          <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-                            {llmProviderError}
-                          </div>
-                        ) : null}
-                        {llmProvider?.warning ? (
-                          <div className="rounded-lg border border-border bg-card/30 px-4 py-3 text-sm text-muted-foreground">
-                            {llmProvider.warning}
-                          </div>
-                        ) : null}
-                        <Select value={llmProviderDraft.provider} onValueChange={(value) => handleLlmProviderSelection(value as LlmProviderKind)}>
-                          <SelectTrigger className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectGroup>
-                              {QUICK_RESPONSE_PROVIDER_OPTIONS.map((option) => (
-                                <SelectItem key={option.value} value={option.value}>
-                                  {option.label}
-                                </SelectItem>
-                              ))}
-                            </SelectGroup>
-                          </SelectContent>
-                        </Select>
-                        {llmProviderDraft.provider === "custom" ? (
+                    <details ref={engineDetails} className="border-t py-2">
+                      <summary className="cursor-pointer py-3 text-sm font-medium">
+                        Advanced settings{providerTab === "deepseek" && " · Model services"}
+                        {(llmProviderError || llmValidationStatus === "invalid") && <span role="alert" className="ml-2 text-destructive">Check Quick Response SDK</span>}
+                      </summary>
+                      {providerTab === "deepseek" && state.availableProviders.find(p => p.id === "deepseek")?.capabilities?.modelManagement && <HarnessModelsPanel onDefaultModel={model => { handleProviderDefaultModelChange("deepseek", model); handleProviderDefaultModelOptionsChange("deepseek", { reasoningEffort: "default" }) }} />}
+                      <div hidden={providerTab !== "claude"}>
+                        <SettingsRow title="Claude Code Model Configuration" description="Fetch available models or add a model ID, choose which to enable, and confirm changes." stacked>
+                          <ClaudeModelPolicyPanel socket={state.socket} connected={state.connectionStatus === "connected"} />
+                        </SettingsRow>
+                      </div>
+                      <div hidden={providerTab !== "codex"}>
+                        <CodexModelPolicyPanel socket={state.socket} connected={state.connectionStatus === "connected"} />
+
+                        <SettingsRow
+                          title="Codex Execution Mode"
+                          description="Applies only to new Codex chats."
+                        >
+                          <Select
+                            value={appSettings?.codexTransport ?? "app-server"}
+                            onValueChange={(value) => handleCodexTransportChange(value as CodexTransport)}
+                          >
+                            <SelectTrigger className="min-w-[180px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectGroup>
+                                <SelectItem value="exec">Exec</SelectItem>
+                                <SelectItem value="app-server">App Server</SelectItem>
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                        </SettingsRow>
+
+                      </div>
+                      <SettingsRow
+                        title="Quick Response SDK"
+                        description={llmValidationDescription}
+                        alignStart
+                      >
+                        <div className="flex w-full max-w-[420px] flex-col gap-3">
+                          {llmProviderError ? (
+                            <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+                              {llmProviderError}
+                            </div>
+                          ) : null}
+                          {llmProvider?.warning ? (
+                            <div className="rounded-lg border border-border bg-card/30 px-4 py-3 text-sm text-muted-foreground">
+                              {llmProvider.warning}
+                            </div>
+                          ) : null}
+                          <Select value={llmProviderDraft.provider} onValueChange={(value) => handleLlmProviderSelection(value as LlmProviderKind)}>
+                            <SelectTrigger className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectGroup>
+                                {QUICK_RESPONSE_PROVIDER_OPTIONS.map((option) => (
+                                  <SelectItem key={option.value} value={option.value}>
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          {llmProviderDraft.provider === "custom" ? (
+                            <Input
+                              value={llmProviderDraft.baseUrl}
+                              onChange={(event) => setLlmProviderDraft((current) => ({ ...current, baseUrl: event.target.value }))}
+                              onBlur={() => void commitLlmProvider()}
+                              onKeyDown={(event) => handleTextInputKeyDown(event, () => void commitLlmProvider())}
+                              placeholder="https://your-provider.example/v1"
+                            />
+                          ) : null}
                           <Input
-                            value={llmProviderDraft.baseUrl}
-                            onChange={(event) => setLlmProviderDraft((current) => ({ ...current, baseUrl: event.target.value }))}
+                            type="password"
+                            value={llmProviderDraft.apiKey}
+                            onChange={(event) => setLlmProviderDraft((current) => ({ ...current, apiKey: event.target.value }))}
                             onBlur={() => void commitLlmProvider()}
                             onKeyDown={(event) => handleTextInputKeyDown(event, () => void commitLlmProvider())}
-                            placeholder="https://your-provider.example/v1"
+                            placeholder="API key"
                           />
-                        ) : null}
-                        <Input
-                          type="password"
-                          value={llmProviderDraft.apiKey}
-                          onChange={(event) => setLlmProviderDraft((current) => ({ ...current, apiKey: event.target.value }))}
-                          onBlur={() => void commitLlmProvider()}
-                          onKeyDown={(event) => handleTextInputKeyDown(event, () => void commitLlmProvider())}
-                          placeholder="API key"
-                        />
-                        <Input
-                          value={llmProviderDraft.model}
-                          onChange={(event) => setLlmProviderDraft((current) => ({ ...current, model: event.target.value }))}
-                          onBlur={() => void commitLlmProvider()}
-                          onKeyDown={(event) => handleTextInputKeyDown(event, () => void commitLlmProvider())}
-                          placeholder="Model id"
-                        />
-                      </div>
-                    </SettingsRow>
+                          <Input
+                            value={llmProviderDraft.model}
+                            onChange={(event) => setLlmProviderDraft((current) => ({ ...current, model: event.target.value }))}
+                            onBlur={() => void commitLlmProvider()}
+                            onKeyDown={(event) => handleTextInputKeyDown(event, () => void commitLlmProvider())}
+                            placeholder="Model id"
+                          />
+                        </div>
+                      </SettingsRow>
+                      <p className="py-3 text-sm text-muted-foreground">Looking for another engine? <Link to="/settings/integrations" className="underline">Enable integrations</Link></p>
+                    </details>
                   </div>
                 ) : selectedPage === "usage" ? (
-                  <div><SessionStatisticsSetting checked={appSettings?.showSessionStatistics === true} disabled={!appSettings || state.connectionStatus !== "connected"} onSave={value => handleWriteAppSettings({ showSessionStatistics: value })} />
+                  <div>
                   <SubscriptionUsageSection
                     snapshot={subscriptionUsage && requestedProvider ? {
                       ...subscriptionUsage,
@@ -2801,8 +2915,11 @@ function OwnerSettingsPage() {
                   /></div>
                 ) : selectedPage === "skills" ? (
                   <div className="space-y-5">
-                    <SegmentedControl value={commandsTab} onValueChange={setCommandsTab} options={[{ value: "skills", label: "Skills" }, { value: "prompts", label: "Global Actions" }, { value: "shortcuts", label: "Keyboard Shortcuts" }]} />
-                    {commandsTab === "skills" ? <SkillsSection state={state} /> : commandsTab === "prompts" ? <QuickCommandsEditor global commands={normalizeQuickCommands(appSettings?.quickCommands).global} disabled={!appSettings || state.connectionStatus !== "connected"} onSave={global => state.handleWriteAppSettings({ quickCommands: { global } })} /> : <div className="border-b border-border">
+                    <SegmentedControl value={commandsTab} onValueChange={setCommandsTab} options={[{ value: "skills", label: "Skills" }, { value: "prompts", label: "Global Actions" }]} />
+                    {commandsTab === "skills" ? <SkillsSection state={state} /> : <QuickCommandsEditor global commands={normalizeQuickCommands(appSettings?.quickCommands).global} disabled={!appSettings || state.connectionStatus !== "connected"} onSave={global => state.handleWriteAppSettings({ quickCommands: { global } })} />}
+                  </div>
+                ) : selectedPage === "keybindings" ? (
+                  <div className="border-b border-border">
                     <SettingsRow title="Send message" description="Shift+Enter always inserts a new line. On touch devices, Enter inserts a new line.">
                       <Select value={appSettings?.chatSendShortcut ?? "enter"}
                         disabled={!appSettings || state.connectionStatus !== "connected"}
@@ -2880,89 +2997,18 @@ function OwnerSettingsPage() {
                         </SettingsRow>
                       )
                     })}
-                  </div>}
                   </div>
                 ) : (
                   <>
-                      <SettingsRow
-                        title="Machine Name"
-                        alignStart
-                        description="This is the confirmed identity shown in the sidebar and browser tab when you control this computer remotely."
-                      >
-                        <div className="flex w-full min-w-0 max-w-[440px] flex-1 flex-col items-stretch gap-2">
-                          {appSettings ? (
-                            <form
-                              className="flex flex-col gap-2"
-                              onSubmit={(event) => {
-                                event.preventDefault()
-                                void saveMachineName()
-                              }}
-                            >
-                              <label htmlFor="machine-name" className="sr-only">Machine name</label>
-                              <Input
-                                id="machine-name"
-                                type="text"
-                                value={machineNameDraft}
-                                onChange={(event) => {
-                                  setMachineNameDraft(event.target.value)
-                                  setMachineNameError(null)
-                                  setMachineNameNotice(null)
-                                }}
-                                onKeyDown={handleMachineNameKeyDown}
-                                maxLength={80}
-                                disabled={isSavingMachineName}
-                                aria-invalid={Boolean(machineNameError)}
-                                aria-describedby={machineNameError ? "machine-name-error" : machineNameNotice ? "machine-name-status" : undefined}
-                                className="min-h-11"
-                              />
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                {machineNameEditor.hasUnsavedChanges ? (
-                                  <span className="text-xs font-medium text-amber-700 dark:text-amber-300">Unsaved changes</span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                                    Saved name
-                                  </span>
-                                )}
-                                <div className="flex items-center gap-2">
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={discardMachineNameDraft}
-                                    disabled={!machineNameEditor.hasUnsavedChanges || isSavingMachineName}
-                                  >
-                                    Cancel
-                                  </Button>
-                                  <Button type="submit" size="sm" disabled={!machineNameEditor.canSave || isSavingMachineName}>
-                                    {isSavingMachineName ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
-                                    Save name
-                                  </Button>
-                                </div>
-                              </div>
-                            </form>
-                          ) : (
-                            <div className="space-y-2" aria-busy="true">
-                              <div aria-hidden="true" className="h-11 animate-pulse rounded-md bg-muted/70 motion-reduce:animate-none" />
-                              <span className="sr-only" role="status">Loading saved machine name…</span>
-                            </div>
-                          )}
-                          {machineNameError ? (
-                            <p id="machine-name-error" role="alert" className="text-xs leading-5 text-destructive">{machineNameError}</p>
-                          ) : null}
-                          {machineNameNotice ? (
-                            <p id="machine-name-status" role="status" className="text-xs leading-5 text-emerald-700 dark:text-emerald-300">{machineNameNotice}</p>
-                          ) : null}
-                        </div>
-                      </SettingsRow>
+
 
                     <div className="flex items-center justify-between gap-4 border-t border-border py-5">
                       <div><div className="text-sm font-medium">App Version</div><p className="mt-1 text-[13px] text-muted-foreground">{RELEASE_EDITION} Version {appVersion}</p></div>
                       <SettingsHeaderButton onClick={retryChangelog} disabled={changelogStatus === "loading"} icon={<RefreshCw className={cn("h-4 w-4", changelogStatus === "loading" && "animate-spin")} />}>Check for Updates</SettingsHeaderButton>
                     </div>
-                    {showStorage() && <StorageSettings />}
-                    <h2 className="py-5 text-base font-semibold">Release notes</h2>
+
                   <ChangelogSection
+                    showNotes={sectionId === "changelog"}
                     onVersion={setAppVersion}
                     machineName={confirmedMachineName ?? undefined}
                     socket={state.socket}

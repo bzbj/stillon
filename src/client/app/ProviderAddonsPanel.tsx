@@ -45,7 +45,7 @@ export function ProviderAddonsPanel() {
       {addon.busy && <p className="text-sm text-muted-foreground">Finish or stop this agent's active chats before disabling it.</p>}
       {addon.enabled && addon.compatible && isAddonProvider(addon.id) && <div className="space-y-3 border-t border-border pt-3">
         <AgentSetupPanel initialProvider={addon.id} showProviderPicker={false} hideUseWhenReady collapseWhenReady onStatus={() => { void refresh().catch(error => setError(error.message)) }} onUse={async () => {}} />
-        <Link className="inline-block text-sm underline" to={`/settings/providers?provider=${addon.id}`}>Configure Harness models and credentials</Link>
+        <Link className="inline-block text-sm underline" to={`/settings/providers?provider=${addon.id}&models=1`}>Configure Harness models and credentials</Link>
       </div>}
     </article>})}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

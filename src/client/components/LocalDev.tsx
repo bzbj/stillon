@@ -1,5 +1,6 @@
 import type { ChatInputHandle } from "./chat-ui/ChatInput"
 import { FileDropOverlay } from "./chat-ui/FileDropOverlay"
+import { cn } from "../lib/utils"
 import { usePageFileDrop } from "../lib/usePageFileDrop"
 import { useWorkspaceSharingStore, isSharedWorkspaceBrowser } from "../stores/workspaceSharingStore"
 import { lazy, Suspense, useEffect, useState, useRef, type ComponentType, type ReactNode } from "react"
@@ -25,6 +26,7 @@ import type { StillOnState } from "../app/useStillOnState"
 import { PageHeader } from "../app/PageHeader"
 import { StartupPart } from "../app/StartupReadiness"
 import { loadHomeComposer } from "../lib/homeComposer"
+import { playWorkspaceExpression } from "./workspaceExpression"
 import { WorkspaceAvatar, useWorkspaceColor } from "./WorkspaceAvatar"
 import { Button } from "./ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover"
@@ -183,6 +185,41 @@ export function LocalDev({
   const workspaceName = selectedProject?.sidebarTitle || selectedProject?.title
   const [projectMenuOpen, setProjectMenuOpen] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const page = useRef<HTMLDivElement>(null)
+  const [keyboard, setKeyboard] = useState<{ height: number; top: number } | null>(null)
+  useEffect(() => {
+    // Mobile browsers can pan and shrink only the visual viewport, leaving dvh unchanged.
+    const viewport = window.visualViewport
+    if (!viewport || !ready) return
+    const sync = () => {
+      const { height, offsetTop, scale } = viewport
+      setKeyboard(scale === 1 && height < window.innerHeight - 1
+        ? { height, top: offsetTop } : null)
+    }
+    sync()
+    viewport.addEventListener("resize", sync)
+    viewport.addEventListener("scroll", sync)
+    window.addEventListener("resize", sync)
+    return () => {
+      viewport.removeEventListener("resize", sync)
+      viewport.removeEventListener("scroll", sync)
+      window.removeEventListener("resize", sync)
+    }
+  }, [ready])
+  useEffect(() => {
+    const container = page.current
+    const composer = textarea.current?.closest('[data-stillon-part="composer"]')
+    if (!container || !composer || !keyboard) return
+    const observer = new ResizeObserver(() => {
+      if (document.activeElement !== textarea.current) return
+      const overflow = composer.getBoundingClientRect().bottom - container.getBoundingClientRect().bottom
+      if (overflow > -8) container.scrollTop += overflow + 8
+    })
+    observer.observe(composer)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [keyboard, selectedProject?.groupKey])
+  const compact = !!keyboard && keyboard.height <= 550
   useEffect(() => {
     if (!composeKey || newProjectOpen) return
     const frame = requestAnimationFrame(() => textarea.current?.focus())
@@ -203,6 +240,8 @@ export function LocalDev({
 
   return (
     <div
+      ref={page}
+      style={keyboard ? { marginTop: keyboard.top, maxHeight: keyboard.height } : undefined}
       data-stillon-part="page"
       aria-busy={isStartingConversation}
       className="relative flex-1 flex flex-col min-w-0 bg-background overflow-y-auto"
@@ -290,18 +329,23 @@ export function LocalDev({
           </div>
         </>
       ) : (
-        <div className="flex flex-1 flex-col px-1 py-4 max-sm:[@media(max-height:500px)]:pt-16 sm:px-8 sm:py-16">
+        <div className={cn("flex flex-1 flex-col px-1",
+          compact ? "pt-16 pb-3 [&_textarea]:max-h-24" : "py-4 max-sm:[@media(max-height:500px)]:pt-16 sm:px-8 sm:py-16",
+        )}>
           <div className="m-auto w-full max-w-[740px]">
-            <div className="mb-[clamp(1rem,calc(12dvh-2rem),5rem)] flex flex-col items-center gap-2 px-3 text-center sm:mb-7">
+            <div className={cn("flex flex-col items-center gap-2 px-3 text-center",
+              compact ? "mb-4" : "mb-[clamp(1rem,calc(12dvh-2rem),5rem)] sm:mb-7",
+            )}>
               <Popover open={projectMenuOpen} onOpenChange={setProjectMenuOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
                     aria-label="Choose workspace"
+                    onClick={playWorkspaceExpression}
                     disabled={!sidebarReady || guest || isStartingConversation}
-                    className="group flex max-w-full flex-col items-center gap-4 max-sm:[@media(max-height:500px)]:flex-row rounded-xl px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className={`group flex max-w-full items-center gap-4 rounded-xl px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${compact ? "flex-row" : "flex-col max-sm:[@media(max-height:500px)]:flex-row"}`}
                   >
-                    {selectedProject ? <WorkspaceAvatar workspaceId={selectedProject.groupKey} className="size-20 shrink-0 max-sm:[@media(max-height:500px)]:size-10 sm:size-24" /> : <FolderOpen className="size-14" />}
+                    {selectedProject ? <WorkspaceAvatar workspaceId={selectedProject.groupKey} className={compact ? "size-10 shrink-0" : "size-20 shrink-0 max-sm:[@media(max-height:500px)]:size-10 sm:size-24"} /> : <FolderOpen className="size-14" />}
                     <span className="flex max-w-full items-center gap-2 text-3xl font-semibold tracking-tight group-hover:text-primary sm:text-4xl">
                       <span className="truncate">{workspaceName ?? (sidebarReady ? "Choose a workspace" : "Loading workspaces")}</span>
                       {!guest && <ChevronDown className="size-5 shrink-0 text-muted-foreground" />}
@@ -350,7 +394,7 @@ export function LocalDev({
                   </button>
                 </PopoverContent>
               </Popover>
-              {selectedProject?.description && <p className="line-clamp-2 max-w-lg break-words text-sm text-muted-foreground sm:text-base" title={selectedProject.description}>{selectedProject.description}</p>}
+              {selectedProject?.description && (!keyboard || keyboard.height >= 380) && <p className="line-clamp-2 max-w-lg break-words text-sm text-muted-foreground sm:text-base" title={selectedProject.description}>{selectedProject.description}</p>}
               {setupAction && <div>{setupAction}</div>}
             </div>
 
@@ -398,7 +442,7 @@ export function LocalDev({
         onResolveLocalPath={onResolveLocalPath}
       /></Suspense> : null}
 
-      <div className="py-4 text-center">
+      <div hidden={compact} className="py-4 text-center">
         <span className="text-xs text-muted-foreground/50">{RELEASE_EDITION} v{APP_VERSION}</span>
       </div>
     </div>

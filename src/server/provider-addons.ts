@@ -184,7 +184,7 @@ export class ProviderAddons {
   require(provider: AgentProvider) {
     const record = this.records.get(provider)
     if (!record?.manifest || !record.installation.enabled || record.error || this.loadError || this.bundleErrors.has(provider)) {
-      throw new Error(this.bundleErrors.get(provider) ?? record?.error ?? this.loadError ?? "Enable DeepSeek Harness in Settings → Integrations to continue this chat.")
+      throw new Error(this.bundleErrors.get(provider) ?? record?.error ?? this.loadError ?? "Enable DeepSeek Harness in Settings → Advanced → Integrations to continue this chat.")
     }
     return record.manifest
   }
