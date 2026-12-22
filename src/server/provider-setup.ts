@@ -60,6 +60,7 @@ export function createProviderSetup(options: {
   const executable = async (provider: AgentProvider, environment: NodeJS.ProcessEnv) => findCliExecutable(provider === "codex" ? await getCodexCliCommand(platform, environment) : getClaudeCliCommand({ platform, environment }), environment, platform)
   function source(file: string) {
     if (file.startsWith(path.join(options.dataDir, "engines", "codex") + path.sep)) return "StillOn" as const
+    if (/\/ChatGPT\.app\/Contents\/Resources\//i.test(file)) return "ChatGPT" as const
     if (/Codex\.app\/Contents\/Resources\/codex$|WindowsApps[\\/]OpenAI\.Codex_/i.test(file)) return "Codex App" as const
     return "External" as const
   }

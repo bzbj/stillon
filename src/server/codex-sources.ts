@@ -4,7 +4,7 @@ import { realpath, stat } from "node:fs/promises"
 import path from "node:path"
 import type { CodexSourcesStatus } from "../shared/codex-sources"
 import { environmentPath, findCliExecutable, withEnvironmentPath } from "./cli-environment"
-import { codexResolver, desktopCodex } from "./codex-cli-command"
+import { chatGPTCodex, codexResolver, desktopCodex } from "./codex-cli-command"
 import { inspectCliInstallation, newerCliVersion, npmUpdateCommand, runCli } from "./provider-cli-installation"
 import type { ProviderCliSettings } from "./provider-cli-settings"
 
@@ -13,8 +13,8 @@ async function fingerprint(file: string) {
   const info = await stat(file).catch(() => undefined)
   return info && JSON.stringify([file, info.ino, info.size, info.mtimeMs])
 }
-export async function discoverSources(env: NodeJS.ProcessEnv, discover = desktopCodex) {
-  const app = await discover()
+export async function discoverSources(env: NodeJS.ProcessEnv, discover = desktopCodex, discoverChatGPT = chatGPTCodex) {
+  const [app, chat] = await Promise.all([discover(), discoverChatGPT()])
   const files = new Map<string, string>()
   for (const directory of environmentPath(env).split(path.delimiter)) {
     if (!path.isAbsolute(directory.replace(/^"|"$/gu, ""))) continue
@@ -24,16 +24,18 @@ export async function discoverSources(env: NodeJS.ProcessEnv, discover = desktop
     if (!files.has(actual)) files.set(actual, file)
   }
   if (app) files.set(await realpath(app).catch(() => app), app)
+  if (chat) files.set(await realpath(chat).catch(() => chat), chat)
   const results = await Promise.all([...files.values()].map(async file => {
     const environment = { ...env, CODEX_EXECUTABLE: file }
     const info = await inspectCliInstallation("codex", environment)
     if (!info.version || info.damaged) return
-    if (file !== app) await runCli(file, ["app-server", "--help"], environment, 4000)
+    const bundled = file === app || file === chat
+    if (!bundled) await runCli(file, ["app-server", "--help"], environment, 4000)
     const updatable = !!info.method && (info.method.kind !== "npm" ||
       !!await npmUpdateCommand(env, info.method.prefix, "codex", info.version).catch(() => false))
-    return { source: file === app ? desktop : file, path: file, identity: info.identity,
-      label: file === app ? "Codex App" : info.label, version: info.version, updatable,
-      rank: updatable ? 0 : file === app ? 1 : 2 }
+    return { source: file === app ? desktop : file === chat ? "chatgpt" : file, path: file, identity: info.identity,
+      label: file === app ? "Codex App" : file === chat ? "ChatGPT" : info.label, version: info.version, updatable,
+      rank: updatable ? 0 : bundled ? 1 : 2 }
   }).map(result => result.catch(() => undefined)))
   return results.filter(item => item !== undefined)
 }
@@ -44,7 +46,8 @@ export class CodexSources {
   private readonly legacy: boolean
   private verified?: string
   constructor(private settings: ProviderCliSettings, private refresh: () => Promise<NodeJS.ProcessEnv>,
-    private blocked: () => boolean, private discover = desktopCodex, private active = () => false) {
+    private blocked: () => boolean, private discover = desktopCodex, private active = () => false,
+    private discoverChatGPT = chatGPTCodex) {
     const dir = path.dirname(settings.filePath)
     this.legacy = ["snapshot.json", "settings.json"].some(file => existsSync(path.join(dir, file)))
   }
@@ -61,15 +64,16 @@ export class CodexSources {
     const state = this.settings.codex()
     const old = state.choice
     if (state.codex) return state.codex
-    const file = old?.source === desktop ? await this.discover() : old?.source
+    const file = old?.source === desktop ? await this.discover() :
+      old?.source === "chatgpt" ? await this.discoverChatGPT() : old?.source
     if (old?.pinned) {
-      if (!file) throw new Error("Selected Codex App is unavailable. Choose another source in Settings.")
+      if (!file) throw new Error(`Selected ${old.source === "chatgpt" ? "ChatGPT" : "Codex App"} is unavailable. Choose another source in Settings.`)
       return file
     }
     if (file && (this.blocked() || (this.verified && this.verified === await fingerprint(file) && findCliExecutable(file)))) return file
     const fresh = await this.refresh()
     const search = { ...env, PATH: fresh.PATH }
-    const candidates = await discoverSources(search, this.discover)
+    const candidates = await discoverSources(search, this.discover, this.discoverChatGPT)
     const previous = candidates.find(item => item.source === old?.source)
     const selected = previous ?? (!old && this.legacy ? candidates[0] : candidates.sort((a, b) => a.rank - b.rank)[0])
     if (!selected) {
@@ -94,7 +98,7 @@ export class CodexSources {
     const state = this.settings.codex()
     const expected = JSON.stringify(state)
     const id = (key: string) => createHmac("sha256", this.key).update(JSON.stringify([expected, key])).digest("hex")
-    const items = (await discoverSources(env, this.discover)).sort((a, b) => a.rank - b.rank)
+    const items = (await discoverSources(env, this.discover, this.discoverChatGPT)).sort((a, b) => a.rank - b.rank)
     const mode = env.CODEX_EXECUTABLE?.trim() ? "environment" : state.codex ? "custom" : state.choice?.pinned ? "pinned" : "auto"
     const current = items.find(item => state.codex ? item.path === state.codex :
       mode === "environment" ? item.path === env.CODEX_EXECUTABLE : item.source === state.choice?.source)

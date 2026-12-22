@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { readFile, realpath, stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
@@ -57,11 +58,51 @@ export function createDesktopDiscovery(platform: NodeJS.Platform, home = homedir
   }
 }
 
+// Resolve the package again on each launch. App updates can change the
+// entrypoint while leaving the previous launcher on disk.
+export function createChatGPTDiscovery(platform: NodeJS.Platform, home = homedir(), execute = run,
+  directories = ["/Applications", path.join(home, "Applications")]) {
+  let verified: string | undefined
+  return async () => {
+    if (platform !== "darwin") return
+    for (const directory of directories) {
+      const bundle = path.join(directory, "ChatGPT.app")
+      const resources = path.join(bundle, "Contents/Resources")
+      const pkg = path.join(resources, "codex-cli")
+      try {
+        const root = await realpath(bundle)
+        const inside = async (file: string) => (await realpath(file)).startsWith(root + path.sep)
+        const manifest = path.join(pkg, "codex-package.json")
+        let file = path.join(resources, "codex")
+        if (await stat(manifest).catch(error => {
+          if (error.code !== "ENOENT") throw error
+        })) {
+          if (!await inside(manifest)) continue
+          const { entrypoint } = JSON.parse(await readFile(manifest, "utf8"))
+          if (typeof entrypoint !== "string" || !entrypoint || path.isAbsolute(entrypoint) ||
+            entrypoint.split("/").includes("..")) continue
+          file = path.join(pkg, entrypoint)
+        }
+        if (!findCliExecutable(file) || !await inside(file)) continue
+        const info = await stat(file)
+        const key = JSON.stringify([file, info.ino, info.size, info.mtimeMs])
+        if (key !== verified) {
+          await execute(file, ["app-server", "--help"])
+          verified = key
+        }
+        return file
+      } catch { /* Skip invalid or incompatible bundles. */ }
+    }
+  }
+}
+
+export const chatGPTCodex = createChatGPTDiscovery(process.platform)
+
 export const codexResolver = Symbol("host Codex resolver")
 export const desktopCodex = createDesktopDiscovery(process.platform)
 
 export async function getCodexCliCommand(platform: NodeJS.Platform = process.platform, environment: NodeJS.ProcessEnv = process.env,
-  discover = desktopCodex) {
+  discover = async () => await desktopCodex() ?? await chatGPTCodex()) {
   const resolve = (environment as { [codexResolver]?: () => Promise<string | undefined> })[codexResolver]
   if (resolve && !environment.CODEX_EXECUTABLE?.trim()) return await resolve() ?? (platform === "win32" ? "codex.cmd" : "codex")
   return resolveLocalCli("codex", environment, platform) ?? await discover() ?? (platform === "win32" ? "codex.cmd" : "codex")

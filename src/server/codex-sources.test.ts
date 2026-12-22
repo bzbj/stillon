@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { CodexSources } from "./codex-sources"
-import { getCodexCliCommand } from "./codex-cli-command"
+import { createChatGPTDiscovery, getCodexCliCommand } from "./codex-cli-command"
 import { ProviderCliSettings } from "./provider-cli-settings"
 
 async function fixture(run: (f: Awaited<ReturnType<typeof prepare>>) => Promise<void>) {
@@ -24,7 +24,7 @@ async function prepare(home: string) {
   const desktop = await make("Codex.app/Contents/Resources", "2.0.0-alpha.1")
   const env = { HOME: home, PATH: [external, native].map(file => path.dirname(file)).join(path.delimiter) }
   const state = { desktop: desktop as string | undefined, blocked: false }
-  const create = () => new CodexSources(new ProviderCliSettings(home), async () => env, () => state.blocked, async () => state.desktop)
+  const create = () => new CodexSources(new ProviderCliSettings(home), async () => env, () => state.blocked, async () => state.desktop, undefined, async () => undefined)
   const command = (service: CodexSources) => getCodexCliCommand(process.platform, { ...service.environment(env) })
   return { home, native, external, desktop, create, command, state, make }
 }
@@ -94,4 +94,40 @@ unix("a damaged automatic launcher is replaced, a missing pinned one stays selec
     await rm(external)
     expect(await command(create())).toBe(external)
     expect((await service.list()).candidates.some(item => item.current)).toBe(false)
+  }))
+
+unix("ChatGPT pins follow the manifest without saving a versioned path or falling through", () =>
+  fixture(async ({ home, make, desktop, command }) => {
+    const apps = path.join(home, "Applications")
+    const pkg = "Applications/ChatGPT.app/Contents/Resources/codex-cli"
+    const first = await make(pkg + "/bin", "1.0.0")
+    const manifest = path.join(home, pkg, "codex-package.json")
+    const point = (entrypoint: string) => writeFile(manifest, JSON.stringify({ entrypoint }))
+    await point("bin/codex")
+    const discover = createChatGPTDiscovery("darwin", home, undefined, [apps])
+    const settings = new ProviderCliSettings(home)
+    const create = () => new CodexSources(settings, async () => ({ HOME: home, PATH: path.dirname(first) }),
+      () => false, async () => desktop, undefined, discover)
+    const service = create()
+    const list = await service.list()
+    expect(list.candidates.map(c => c.label).sort()).toEqual(["ChatGPT", "Codex App"])
+    const item = list.candidates.find(c => c.label === "ChatGPT")!
+    expect(item.updatable).toBe(false)
+    await service.select(item.id)
+    expect(settings.codex().choice).toEqual({ source: "chatgpt", pinned: true })
+    expect(await command(service)).toBe(first)
+    const next = await make(pkg + "/updated", "2.0.0")
+    await point("updated/codex")
+    expect(await command(service)).toBe(next)
+    expect(await command(create())).toBe(next)
+    await point("../codex")
+    await expect(command(service)).rejects.toThrow("ChatGPT")
+    await point(first)
+    expect(await discover()).toBeUndefined()
+    await symlink(desktop, path.join(home, pkg, "outside"))
+    await point("outside")
+    expect(await discover()).toBeUndefined()
+    await rm(manifest)
+    const legacy = await make(path.dirname(pkg), "0.9.0")
+    expect(await command(service)).toBe(legacy)
   }))
