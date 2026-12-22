@@ -477,7 +477,6 @@ function StillOnSidebarImpl({
   const isConnecting = connectionStatus === "connecting" || !ready
   const showInitialLoading = snapshotStatus === "empty" && data.projectGroups.length === 0 && isConnecting
   const connectionPresentation = getConnectionStatusPresentation(connectionStatus, ready, snapshotStatus)
-  const showSwitcher = guest || isConnectBrowser()
   const connectionDescription = guest
     ? connectionStatus === "connected" && ready ? "Connected to this workspace"
       : connectionStatus === "disconnected" ? "Workspace offline" : "Reconnecting to this workspace"
@@ -717,11 +716,10 @@ function StillOnSidebarImpl({
               <Settings className="h-4 w-4 text-muted-foreground" /> Settings
             </button>
             {!guest && <UsagePopover socket={connectionStatus === "connected" ? socket : undefined} />}
-            {showSwitcher && (
-              <ComputerSwitcher guest={guest} href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"} />
-            )}
+            <ComputerSwitcher guest={guest} href={portalUrl ? `${portalUrl}/computers` : "/_connect/computers"}
+              onLocalSettings={guest || isConnectBrowser() ? undefined : () => { navigate("/settings/remote"); onClose() }} />
             <span role="img" aria-label={connectionDescription} title={connectionDescription}
-              className={cn("flex h-4 shrink-0 items-center px-2", showSwitcher && "border-l border-border pl-3")}>
+              className="flex h-4 shrink-0 items-center border-l border-border pl-3 pr-2">
               <span className="sr-only">{connectionPresentation.label}</span>
               <span className={cn("size-2 rounded-full", guest && connectionStatus === "disconnected" ? "bg-slate-400" : connectionPresentation.dotClassName)} />
             </span>

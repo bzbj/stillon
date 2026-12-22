@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import type { SharedWorkspaceEntry } from "../../shared/connect"
+import type { ConnectLocalStatus, SharedWorkspaceEntry } from "../../shared/connect"
 import { sharedChoices, SwitcherView } from "./ComputerSwitcher"
 
 const entry: SharedWorkspaceEntry = {
@@ -47,4 +47,19 @@ test("same-name shares on different computers keep distinct labels and links", (
     ["Private Mac", "Design", entry.url, false],
     ["Office PC", "Design", other.url, true],
   ])
+})
+
+test("local shortcut stays visible and follows the computer binding, including offline access", () => {
+  const render = (state: ConnectLocalStatus["state"], hostId?: string) =>
+    renderToStaticMarkup(<SwitcherView guest={false} href="/_connect/computers" open={false}
+      onLocalSettings={() => {}} onOpenChange={() => {}} data={undefined}
+      status={{ state, hostId, configured: true, name: "Test", origin: "https://example.com" }} />)
+  for (const state of ["unbound", "pending", "revoked", "revocation-pending"] as const) {
+    const html = render(state, state.startsWith("rev") ? "old" : undefined)
+    expect(html).toContain('title="Remote access"')
+    expect(html).not.toContain("Access your computer anywhere")
+  }
+  for (const state of ["online", "offline", "paused", "connecting"] as const) {
+    expect(render(state, "host-a")).toContain('title="Switch computer or workspace"')
+  }
 })
