@@ -6,7 +6,7 @@ export interface ProviderSetupStatus {
   installed: boolean
   executable?: string
   version?: string
-  source?: "StillOn" | "Codex App" | "External"
+  source?: "StillOn" | "Codex App" | "ChatGPT" | "External"
   managedUpdate?: string
   message?: string
   platform: string

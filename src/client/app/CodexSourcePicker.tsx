@@ -29,7 +29,7 @@ export function CodexSourcePicker({ disabled, onChange }: { disabled: boolean; o
     {data && <>
       {data.mode === "environment" ? <p>Set by CODEX_EXECUTABLE on this computer.</p> :
         <label className="flex items-center gap-2"><input type="radio" checked={data.mode === "auto"} onChange={() => void select(data.automatic)} />Automatic</label>}
-      <p className="text-xs text-muted-foreground">Automatic keeps a working CLI. For a new selection it prefers a remotely updatable CLI, then Codex App, then other installations.</p>
+      <p className="text-xs text-muted-foreground">Automatic keeps a working CLI. For a new selection it prefers a remotely updatable CLI, then Codex App or ChatGPT, then other installations.</p>
       {data.fallback && <p role="status">The previous CLI was unavailable. StillOn selected another installation.</p>}
       {data.mode === "custom" && <p>Using a locally configured path.</p>}
       {data.mode === "pinned" && !data.candidates.some(c => c.current) && <p role="alert">Selected source unavailable. Choose another source.</p>}
@@ -37,7 +37,7 @@ export function CodexSourcePicker({ disabled, onChange }: { disabled: boolean; o
         <input className="mt-1" type="radio" checked={data.mode === "pinned" && item.current} onChange={() => void select(item.id)} />
         <span className="min-w-0">{item.label} · {item.version}{item.current && " · In use"}{item.newer && " · Newer version"}
           <span className="block break-all text-xs text-muted-foreground">{item.path}</span>
-          <span className="text-xs text-muted-foreground">{item.updatable ? "Update through StillOn" : item.label === "Codex App" ? "Updates with Codex App" : "Update through original installer"}</span>
+          <span className="text-xs text-muted-foreground">{item.updatable ? "Update through StillOn" : item.label === "ChatGPT" ? "Updates with ChatGPT" : item.label === "Codex App" ? "Updates with Codex App" : "Update through original installer"}</span>
         </span>
       </label>)}
       {data.mode === "auto" && data.candidates.length > 1 && <Button size="sm" variant="outline" onClick={() => void select(data.automatic)}>Reapply priority</Button>}

@@ -18,7 +18,7 @@ updated through their app. Selecting a source is independent of installing a rel
 
 In Agent Engines → Codex → Configure, Automatic checks launcher versions and
 App Server support. It prefers a recognized native or global npm installation
-with its required tools, then Codex App, then other compatible executables.
+with its required tools, then Codex App or ChatGPT, then other compatible executables.
 PATH order breaks ties. Installation permissions and network access still
 determine whether an update succeeds. Higher versions do not trigger a switch.
 
@@ -26,7 +26,7 @@ Profiles with an existing snapshot or settings file retain their first working
 PATH choice on migration. The host remembers the automatic selection across
 restarts. If it becomes unavailable, an idle check can select a replacement
 and report it in Settings. Reapply priority explicitly to reconsider the order.
-Pinning a source prevents fallback. For Codex App the pin follows the installed
+Pinning a source prevents fallback. On macOS StillOn checks ChatGPT.app in /Applications and ~/Applications. It reads the entrypoint from Contents/Resources/codex-cli/codex-package.json when launching a new process and supports the older Contents/Resources/codex layout. For Codex App and ChatGPT the pin follows the installed
 application across versioned directory changes. An existing local custom path
 remains explicit. Host environment overrides disable remote changes.
 
