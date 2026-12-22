@@ -221,9 +221,7 @@ describe("attachment prompt helpers", () => {
 
     const prompt = buildPromptText("Review these", attachments)
     expect(prompt.startsWith("Review these")).toBe(true)
-    expect(prompt.match(/group deliverables by project or task/g)).toHaveLength(1)
-    expect(prompt).toContain("Reuse the matching task folder")
-    expect(prompt).toContain("Leave uploads in place")
+    expect(prompt).not.toContain("<stillon-workspace>")
     expect(prompt.endsWith("</kanna-attachments>")).toBe(true)
     expect(prompt).toContain("<kanna-attachments>")
     expect(prompt).toContain('path="/tmp/project/.kanna/uploads/shot.png"')

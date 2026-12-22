@@ -1,3 +1,4 @@
+import { dreamDraft } from "../../../shared/workspace-care"
 import { useEffect, useRef, useState } from "react"
 import { Clock3, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react"
 import { useNavigate } from "react-router-dom"
@@ -29,13 +30,13 @@ export function SchedulesPanel({ projectId, projectTitle, socket, status, onClos
   const [creating, setCreating] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const draft = "Schedule a task in this workspace and keep its progress and results in this conversation: "
-  const createNew = async () => {
+  const createNew = async (text = draft) => {
     if (creatingRef.current) return
     creatingRef.current = true
     focusComposerRef.current = true
     setCreateOpen(false)
     setCreating(true); setError(null)
-    try { await onNewConversation(draft) }
+    try { await onNewConversation(text) }
     catch { setError("Could not create a conversation. Try again.") }
     finally { creatingRef.current = false; setCreating(false) }
   }
@@ -97,6 +98,7 @@ export function SchedulesPanel({ projectId, projectTitle, socket, status, onClos
       <Popover open={createOpen} onOpenChange={setCreateOpen}><PopoverTrigger asChild><Button variant="ghost" size="icon" className="size-8" aria-label="New automation" disabled={disabled}><Plus className="size-4" /></Button></PopoverTrigger><PopoverContent align="end" className="w-64 p-1" onCloseAutoFocus={event => { if (focusComposerRef.current) { event.preventDefault(); focusComposerRef.current = false } }}>
         {currentChatTitle && onPrefill && <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted" disabled={disabled} onClick={() => { focusComposerRef.current = true; setCreateOpen(false); onPrefill(draft) }}>Use current conversation<span className="block truncate text-xs text-muted-foreground">{currentChatTitle}</span></button>}
         <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted" disabled={disabled} onClick={() => void createNew()}>{creating ? "Creating…" : "Start a new conversation"}</button>
+        <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted" disabled={disabled} onClick={() => void createNew(dreamDraft)}>Dreaming<span className="block text-xs text-muted-foreground">Draft a recurring knowledge review. Runs use model quota.</span></button>
       </PopoverContent></Popover>
       <Button variant="ghost" size="icon" className="size-8" aria-label="Close automations" onClick={onClose}><X className="size-4" /></Button>
     </div>

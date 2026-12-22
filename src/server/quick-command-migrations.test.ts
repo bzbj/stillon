@@ -58,3 +58,10 @@ test("replaces the shipped workspace actions once and leaves local copies and ov
   expect(migrateQuickCommandDefaults({ global: [defaults[0]!, shipped] }).global).toEqual(defaults.slice(0, 2))
   expect(defaults.map(item => item.name)).toEqual(["Set Up Workspace", "Organize Files", "Update Knowledge Base"])
 })
+
+test("focused Dreaming defaults are stable and do not touch custom prompts", () => {
+  const current = defaults.find(c => c.id === "dreaming")!
+  expect(current.prompt).toContain("one changed topic")
+  const edited = { ...current, prompt: current.prompt + " my rule" }
+  expect(migrateQuickCommandDefaults({global:[edited]}).global).toEqual([edited])
+})

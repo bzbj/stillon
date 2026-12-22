@@ -1,3 +1,4 @@
+import { workspaceCare } from "../shared/workspace-care"
 import { checkDestination, DelegationBusyError, type Delegation } from "./delegation"
 import type { Schedule, ScheduleRun, ScheduleRunState } from "../shared/schedules"
 import type { ScheduleToolContext } from "./schedule-service"
@@ -352,8 +353,6 @@ export function buildPromptText(content: string, attachments: ChatAttachment[]) 
   const trimmed = content.trim()
   return [
     trimmed || "Please inspect the attached files.",
-    // Apply at the provider boundary only. Uploaded originals stay at their referenced paths.
-    "If creating files, follow explicit paths and project rules. Reuse the matching task folder. Otherwise group deliverables by project or task in the user's language. Generic folders like input/ or output/ alone do not establish a project convention. Keep disposable scripts and intermediate files in existing scratch space or .agent/ if needed. Leave uploads in place. Do not reorganize existing files unless requested.",
     attachmentHint,
   ].join("\n\n").trim()
 }
@@ -1762,7 +1761,7 @@ export class AgentCoordinator {
     const instructions = bridge && this.workspaceAccess.has(args.chatId)
       ? delegationInstructions(args.fileSource, ownerTurn ? this.workspaceGrant?.(args.chatId) : undefined)
       : ""
-    const content = args.content + (replies ?? "") + instructions +
+    const content = args.content + (ownerTurn ? "\n\n" + workspaceCare : "") + (replies ?? "") + instructions +
       (bridge && (args.scheduleAccess || args.scheduledRun) ? scheduleInstructions() : "")
     let previousToolRequest = Promise.resolve()
     const onToolRequest = async (request: HarnessToolRequest): Promise<unknown> => {

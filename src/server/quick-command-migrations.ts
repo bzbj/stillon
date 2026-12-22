@@ -28,6 +28,9 @@ export function migrateQuickCommandDefaults(value: unknown) {
   // Only replace untouched shipped actions. A custom label, description or body
   // is an explicit edit. Never restore a deleted list or mutate workspace copies.
   const stock = [
+    ["setup-workspace", "Set Up Workspace", "Define this workspace’s purpose, instructions and working preferences.", "95e95a440122102e34cc7d1a98186d593117c6b5e212269c3a9e0b2234cc7346"],
+    ["organize-workspace", "Organize Files", "Organize files and folders and archive earlier versions after approval.", "258a4f9baf5ea6e4bc0cbc671dee82eed98071bea295005e99dca723cbf40abf"],
+    ["dreaming", "Update Knowledge Base", "Build linked, source-backed knowledge from this workspace's materials.", "52a7076b0d5495f1c0ecc590d5f2af466ca3485a9ad47da92a77be6e9c06c73d"],
     ["organize-workspace", "Organize Workspace", "Set up or tidy this folder for ongoing work with agents.", "218bb252c7a78e95d77c7bacc12832d84b9c14511daab4c2e243ca219dbe32bb"],
     ["prepare-handoff", "Prepare Handoff", "Organize the context someone needs to take over.", "1905fd8c763490fca0335507e0ed7feea059cb2158378f57246f2df14a506191"],
     ["dreaming", "Dreaming", "Build linked, source-backed knowledge from this workspace's materials.", "52a7076b0d5495f1c0ecc590d5f2af466ca3485a9ad47da92a77be6e9c06c73d"],

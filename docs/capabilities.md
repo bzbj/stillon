@@ -319,3 +319,17 @@ The workspace browser uses conversation access to show delivery sources.
 Only the owner can remove a path from Outputs. File-only callers receive
 available file entries without conversation titles, message IDs or source
 history. Downloads always recheck current file access.
+
+### Corgi Preview
+Owner execution turns receive file organization guidance on loopback and Connect.
+The guidance is advisory. No extra job, task grant or file permission is created.
+Dreaming under Automations opens an editable draft on both entries. It uses the
+existing schedule permission and confirmation flow. Each run may consume quota.
+
+The optional owner-run stdio MCP adapter takes a private Agent API v1 grant and
+one workspace ID at startup. Both loopback and Connect use the same discovery,
+submit, retry, recovery and task result routes. It restricts discovery and
+submissions to that ID. Only issued or recovered task IDs are accepted.
+No file browsing, conversation access, control or guest tools. This is a filter
+for trusted clients, not a narrower host credential or filesystem sandbox.
+Never share the backing grant. Revoke at the host to end API access.
