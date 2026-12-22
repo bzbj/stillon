@@ -297,7 +297,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
       data-workspace-working={activity.working}
       data-workspace-unread={activity.unreadResult}
       className={cn(
-        "group/section mb-1 overflow-hidden rounded-xl",
+        "group/section mb-2 overflow-hidden rounded-2xl border border-border/70 bg-background/60",
         isDragging && "opacity-50 shadow-lg z-50 relative"
       )}
     >
