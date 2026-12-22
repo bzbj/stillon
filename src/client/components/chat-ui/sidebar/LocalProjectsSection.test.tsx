@@ -292,7 +292,8 @@ describe("LocalProjectsSection", () => {
       expect(html).toContain('data-workspace-id="Research" data-workspace-active="true"')
       expect(html).toContain('data-workspace-id="Planning" data-workspace-active="false"')
       expect(html.match(/aria-current="location"/g)).toHaveLength(1)
-      expect(html).toContain('aria-description="Current workspace"')
+      const action = collapsedSections.has("Research") ? "expand" : "collapse"
+      expect(html).toContain(`aria-description="Current workspace. Double-click to ${action} conversations."`)
       expect(html).not.toContain('leading-4 text-muted-foreground')
     }
     expect(renderSection(groups, { activeProjectId: null })).not.toContain('aria-current="location"')
