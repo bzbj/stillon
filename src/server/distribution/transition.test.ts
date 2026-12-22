@@ -40,7 +40,7 @@ const server=Bun.serve({hostname:'127.0.0.1',port,async fetch(req){
  if(url.pathname==='/health')return Response.json({ok:true,version,port,updateProtocol:1,updateInstance:process.env.STILLON_UPDATE_INSTANCE});
  if(url.pathname.startsWith('/_stillon/update/')){
   if(req.headers.get('authorization')!=='Bearer '+process.env.STILLON_UPDATE_SECRET)return new Response(null,{status:403});
-  if(url.pathname.endsWith('/check')&&await Bun.file(busy).exists())return new Response(null,{status:409});
+  if((url.pathname.endsWith('/check')||url.pathname.endsWith('/pause'))&&req.headers.get('x-stillon-interrupt-work')!=='1'&&await Bun.file(busy).exists())return new Response(null,{status:409});
   if(url.pathname.endsWith('/pause'))setTimeout(()=>server.stop(true),10);
   return new Response('ok');
  }
@@ -149,11 +149,13 @@ desktopTest("source -> installer -> prebuilt update -> installer preserves chats
   const next = { ...f.t.newDeployment, controller: path.join(fourth, "runtime/controller.js"),
     launch: { ...f.t.newDeployment.launch, executable: path.join(fourth, bunRelativePath(process.platform)), workingDirectory: fourth,
       args: f.t.newDeployment.launch.args.map(arg => arg.replace(f.t.newRuntime, fourth)) } }
-  const again: DesktopTransition = { ...f.t, id: "after-online", oldRuntime: active, newRuntime: fourth, oldDeployment: f.t.newDeployment,
+  await writeFile(path.join(f.dataRoot, "busy-fixture"), "active agent")
+  const again: DesktopTransition = { ...f.t, interruptWork: true, id: "after-online", oldRuntime: active, newRuntime: fourth, oldDeployment: f.t.newDeployment,
     newDeployment: next, sourceManifest: await manifest(active, true) }
   await atomicJson(path.join(f.root, TRANSITION_FILE), again)
   await withWorkerLease(again.oldDeployment, () => executeDesktopTransition(again, { ...f.native, install: () => f.start(next) }))
   expect((await json<DesktopTransition>(path.join(f.root, TRANSITION_FILE))).phase).toBe("succeeded")
+  await rm(path.join(f.dataRoot, "busy-fixture"))
   expect((await appStatus(next))?.version).toBe("1.0.3")
   expect(await readFile(path.join(f.dataRoot, "history.json"), "utf8")).toBe("new message after success")
 }, 120_000)
@@ -225,6 +227,7 @@ desktopTest("active work is rejected before the updater or application is stoppe
   expect(f.counts.install).toBe(0)
   expect(f.counts.restore).toBe(0)
   expect((await appStatus(f.t.oldDeployment))?.version).toBe("1.0.0")
+  await rm(path.join(f.dataRoot, "busy-fixture"))
 }, 30_000)
 
 

@@ -12,7 +12,7 @@ import { desktopTransitionPending, FINISHED_PHASES, MAX_IDLE_WAIT_SECONDS, MIN_I
 export interface UpdateEffects {
   prepare: (state: UpdateState) => Promise<void>
   beforePause?: () => Promise<void>
-  pause: (options?: { restoreOnFailure?: boolean }) => Promise<void>
+  pause: (options?: { restoreOnFailure?: boolean; interruptWork?: boolean }) => Promise<void>
   resume: (runtime: string) => Promise<void>
   verify: (runtime: string) => Promise<void>
   /** Authenticated native check for active agent turns, terminals and mutations. */
@@ -147,16 +147,17 @@ export class UpdateEngine {
 
   private async pauseWhenIdle(): Promise<boolean> {
     const deferred = Boolean(this.state.idleWaitSeconds)
+    const interruptWork = this.state.interruptWork === true && this.state.requirePrepared && !this.state.prepareOnly && !deferred
     for (;;) {
       if (deferred) {
         if (!await this.waitForIdleTurn()) return false
-      } else if (this.effects.idle && !await this.assertIdle()) {
+      } else if (!interruptWork && this.effects.idle && !await this.assertIdle()) {
         throw new UpdateBusyError()
       }
       await this.effects.beforePause?.()
       await this.save("pausing", { idleWaitError: undefined })
       try {
-        await this.effects.pause({ restoreOnFailure: true })
+        await this.effects.pause({ restoreOnFailure: true, ...(interruptWork ? { interruptWork } : {}) })
         return true
       } catch (error) {
         // A new agent turn can start between the idle check and pause. The
@@ -371,7 +372,8 @@ async function obsoletePackage(runtime: string, tag: string) {
   return !newerRelease(tag, (await json<{ version: string }>(path.join(runtime, "package.json"))).version)
 }
 
-export async function enqueueUpdate(deployment: UpdateDeployment, target: string, prepareOnly = false, idleWaitSeconds?: number, requirePrepared = false) {
+export async function enqueueUpdate(deployment: UpdateDeployment, target: string, prepareOnly = false, idleWaitSeconds?: number, requirePrepared = false, interruptWork = false) {
+  if (interruptWork && (!requirePrepared || prepareOnly || idleWaitSeconds !== undefined)) throw new Error("Immediate installation requires a prepared update and no idle wait.")
   if (await desktopTransitionPending(deployment.root)) throw new Error("Wait for the desktop migration or recovery to finish.")
   const tag = releaseTag(target)
   if (prepareOnly && idleWaitSeconds !== undefined) throw new Error("A prepare-only request cannot wait for idle.")
@@ -400,6 +402,7 @@ export async function enqueueUpdate(deployment: UpdateDeployment, target: string
     const id = randomUUID()
     const state: UpdateState = { id, targetTag: tag, prepareOnly, requirePrepared, oldRuntime: control.runtime,
       newRuntime: inside(path.join(deployment.root, "releases"), `${id}/${tag}`), phase: "queued", updatedAt: new Date().toISOString(),
+      ...(interruptWork ? { interruptWork } : {}),
       ...(idleWaitSeconds === undefined ? {} : { idleWaitSeconds }) }
     await handle.writeFile(JSON.stringify(state))
     await handle.sync()

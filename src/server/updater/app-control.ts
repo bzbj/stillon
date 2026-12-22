@@ -1,11 +1,22 @@
+import type { StillOnStatus } from "../../shared/types"
+import { showsChatSpinner } from "../../shared/chat-activity"
 import { timingSafeEqual } from "node:crypto"
+
+export const ACTIVE_CHAT_MESSAGE = "Wait for conversations with a spinner in the sidebar to finish, or stop them before updating."
+
+export function hasSpinningChat(statuses: ReadonlyMap<string, StillOnStatus>) {
+  for (const status of statuses.values()) if (showsChatSpinner(status)) return true
+  return false
+}
 
 export function createManagedAppControl(options: {
   instance?: string
   secret?: string
   verifying?: boolean
-  busy: () => boolean
-  shutdown: () => Promise<void>
+  busy: () => boolean | string[]
+  chatStatuses: () => ReadonlyMap<string, StillOnStatus>
+  maintenanceBusy?: () => boolean
+  shutdown: (interruptWork: boolean) => Promise<void>
 }) {
   let paused = Boolean(options.instance && options.secret && options.verifying)
   return {
@@ -21,13 +32,26 @@ export function createManagedAppControl(options: {
         return new Response(null, { status: 403 })
       }
       if (request.method !== "POST") return new Response(null, { status: 405 })
-      if (pathname === "/_stillon/update/check") return Response.json({ busy: options.busy() }, { status: options.busy() ? 409 : 200 })
+      const interruptWork = request.headers.get("x-stillon-interrupt-work") === "1"
+      const blockers = () => {
+        if (interruptWork) {
+          if (hasSpinningChat(options.chatStatuses())) return ["active-conversation"]
+          return options.maintenanceBusy?.() ? ["maintenance"] : []
+        }
+        const work = options.busy()
+        return Array.isArray(work) ? work : work ? ["active-work"] : []
+      }
+      if (pathname === "/_stillon/update/check") {
+        const reasons = blockers()
+        return reasons.length ? Response.json({ busy: true, reasons }, { status: 409 }) : Response.json({ busy: false })
+      }
       if (pathname === "/_stillon/update/resume") { paused = false; return Response.json({ ok: true }) }
       if (pathname !== "/_stillon/update/pause") return new Response(null, { status: 404 })
-      if (options.busy()) return Response.json({ error: "Active work must finish before updating." }, { status: 409 })
+      const reasons = blockers()
+      if (reasons.length) return Response.json({ reasons, error: "Active work must finish before updating." }, { status: 409 })
       paused = true
       // Respond before closing the listener, so the controller can verify consent.
-      setTimeout(() => { void options.shutdown() }, 0)
+      setTimeout(() => { void options.shutdown(interruptWork) }, 0)
       return Response.json({ ok: true })
     },
   }

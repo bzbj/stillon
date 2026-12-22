@@ -26,6 +26,36 @@ test("Connect ingress does not count the updater's own check as active work", as
     }
     expect(response!.status).toBe(200)
     expect(await response!.json()).toEqual({ busy: false })
+
+    // A request whose body has not arrived yet keeps a handler in flight.
+    // Leave it open for both checks, without ever applying a model change.
+    const held = await Bun.connect({
+      hostname: "127.0.0.1", port: server.port,
+      socket: {
+        open(socket) {
+          socket.write([
+            "POST /api/claude/model-policy/apply HTTP/1.1", "Host: " + new URL(origin).host,
+            "Origin: " + origin, "Content-Type: application/json", "Content-Length: 100", "", "{",
+          ].join("\r\n"))
+        },
+        data() {},
+      },
+    })
+    try {
+      const check = (interrupt = false) => fetch(origin + "/_stillon/update/check", {
+        method: "POST", headers: { Authorization: `Bearer ${secret}`, ...(interrupt ? { "x-stillon-interrupt-work": "1" } : {}) },
+      })
+      for (let i = 0; i < 50; i++) {
+        response = await check()
+        if (response.status === 409) break
+        await Bun.sleep(20)
+      }
+      expect(response!.status).toBe(409)
+      expect((await response!.json()).reasons).toContain("pending-operation")
+      expect((await check(true)).status).toBe(200)
+    } finally {
+      held.end()
+    }
     expect((await fetch(`${origin}/_stillon/update/check`, { method: "POST", headers: { Authorization: `Bearer ${secret}`, Origin: "https://evil.example" } })).status).toBe(403)
     expect((await fetch(`${origin}/_stillon/update/check`, { method: "POST" })).status).toBe(403)
   } finally {

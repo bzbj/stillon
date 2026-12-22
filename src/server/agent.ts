@@ -1191,8 +1191,18 @@ export class AgentCoordinator {
   }
 
   hasActiveWork() {
-    const runWindingDown = [...this.runControls.values()].some((control) => control.barrier || control.launching)
-    return this.activeTurns.size > 0 || this.drainingStreams.size > 0 || runWindingDown
+    return this.activeWorkReasons().length > 0
+  }
+
+  activeWorkReasons() {
+    const reasons = new Set<string>()
+    if (this.activeTurns.size) reasons.add("active-turn")
+    if (this.drainingStreams.size) reasons.add("draining-stream")
+    for (const control of this.runControls.values()) {
+      if (control.launching) reasons.add("launching")
+      if (control.barrier) reasons.add(control.barrier.error ? "stop-failed" : "awaiting-exit")
+    }
+    return [...reasons]
   }
 
   private cliMaintenance = false

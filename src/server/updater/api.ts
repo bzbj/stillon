@@ -6,13 +6,13 @@ import { releaseCheck } from "../distribution/release-check"
 import { BUNDLE_FILE } from "../distribution/bundle"
 import { enqueueUpdate } from "./engine"
 import { atomicJson, exists, json } from "./files"
-import { newerRelease, releaseTag, desktopTransitionPending, MAX_IDLE_WAIT_SECONDS, FINISHED_PHASES, updateRoot, type UpdateControl, type UpdateDeployment, type UpdateState } from "./model"
+import { newerRelease, releaseTag, desktopTransitionPending, MAX_IDLE_WAIT_SECONDS, FINISHED_PHASES, updateRoot, type UpdateRunnerStatus, type UpdateControl, type UpdateDeployment, type UpdateState } from "./model"
 import { wakeUpdateWorker } from "./native"
 
 export interface ManagedUpdateApi {
   setAutoDownload?: (enabled: boolean) => Promise<ManagedUpdateStatus>
   read: (discover?: boolean) => Promise<ManagedUpdateStatus>
-  request: (targetTag: string, prepareOnly?: boolean) => Promise<ManagedUpdateStatus>
+  request: (targetTag: string, prepareOnly?: boolean, interruptWork?: boolean) => Promise<ManagedUpdateStatus>
 }
 
 export function createManagedUpdateApi(runtime: string, root = updateRoot(), wake = wakeUpdateWorker, check = releaseCheck()): ManagedUpdateApi {
@@ -46,14 +46,15 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
   let availableTag: string | undefined
   // Loopback and Connect all share this API. Join simultaneous confirmations
   // before the exclusive request file has even been flushed.
-  let submitting: { tag: string; prepareOnly: boolean; result: Promise<ManagedUpdateStatus> } | undefined
-  async function submit(tag: string, prepareOnly: boolean): Promise<ManagedUpdateStatus> {
+  let submitting: { tag: string; prepareOnly: boolean; interruptWork: boolean; result: Promise<ManagedUpdateStatus> } | undefined
+  async function submit(tag: string, prepareOnly: boolean, interruptWork: boolean): Promise<ManagedUpdateStatus> {
     const deployment = await configuredDeployment()
     if (!deployment) throw new Error("This running instance is not configured for managed updates.")
     const status = await api.read()
     if (status.channel === "package" && !deployment.launch.args.includes("--no-open")) {
       throw new Error("This installation cannot restart silently. Update locally with the desktop installer.")
     }
+    if (interruptWork && (prepareOnly || !status.immediateInstall)) throw new Error("Immediate installation is unavailable.")
     if (!status.deferredInstall) throw new Error("This controller does not support deferred installation.")
     if (status.channel === "package") {
       if (!newerRelease(tag, APP_VERSION)) return status
@@ -61,8 +62,8 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
       // Existing installations can still run a controller from a previous release.
       if (!prepareOnly && status.phase === "prepared" && status.targetTag === tag) await onlinePreflight(deployment)
     }
-    await enqueueUpdate(deployment, tag, prepareOnly, prepareOnly ? undefined : MAX_IDLE_WAIT_SECONDS,
-      !prepareOnly)
+    await enqueueUpdate(deployment, tag, prepareOnly, prepareOnly || interruptWork ? undefined : MAX_IDLE_WAIT_SECONDS,
+      !prepareOnly, interruptWork)
     await wake(deployment)
     return { ...status, message: undefined, downloadPercent: undefined, phase: "queued", targetTag: tag, prepareOnly, busy: true }
   }
@@ -88,6 +89,9 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
         if (await exists(progress)) downloadPercent = (await json<{ percent: number }>(progress)).percent
       }
       const deferredInstall = (channel !== "package" || deployment.launch.args.includes("--no-open")) && await supportsIdleWait(deployment.controller)
+      const runner = path.join(root, "runner.json")
+      const immediateInstall = channel === "package" && deferredInstall && await exists(runner)
+        && (await json<UpdateRunnerStatus>(runner)).supportsInterrupt === true
       const pending = await desktopTransitionPending(root)
       if (!pending && discover && channel === "package" && deferredInstall && (!state || FINISHED_PHASES.has(state.phase))) {
         const tag = await check({ enabled: true, platform: deployment.platform, architecture: deployment.architecture })
@@ -102,20 +106,20 @@ export function createManagedUpdateApi(runtime: string, root = updateRoot(), wak
         return current
       }
       const autoDownload = channel === "package" ? await automatic() : undefined
-      return { enabled: true, runningVersion: APP_VERSION, autoDownload, availableTag, deferredInstall, downloadPercent, channel, platform: deployment.platform, architecture: deployment.architecture,
+      return { enabled: true, runningVersion: APP_VERSION, autoDownload, availableTag, immediateInstall, deferredInstall, downloadPercent, channel, platform: deployment.platform, architecture: deployment.architecture,
         busy: pending || !!(state && !FINISHED_PHASES.has(state.phase)),
         ...(pending ? { message: "Desktop installation in progress." } : state ? { phase: state.phase, targetTag: state.targetTag, prepareOnly: state.prepareOnly,
           message: [state.error, state.recoveryError ? `Recovery: ${state.recoveryError}` : null].filter(Boolean).join(" ") || undefined } : {}),
       }
     },
-    async request(targetTag, prepareOnly) {
+    async request(targetTag, prepareOnly, interruptWork = false) {
       if (typeof prepareOnly !== "boolean") throw new Error("Choose preparation or explicitly confirm installation.")
       const tag = releaseTag(targetTag)
       if (submitting) {
-        if (submitting.tag === tag && submitting.prepareOnly === prepareOnly) return submitting.result
+        if (submitting.tag === tag && submitting.prepareOnly === prepareOnly && submitting.interruptWork === interruptWork) return submitting.result
         throw new Error("Another update request is being submitted.")
       }
-      submitting = { tag, prepareOnly, result: submit(tag, prepareOnly) }
+      submitting = { tag, prepareOnly, interruptWork, result: submit(tag, prepareOnly, interruptWork) }
       try { return await submitting.result } finally { submitting = undefined }
     },
   }

@@ -1,3 +1,4 @@
+import { ACTIVE_CHAT_MESSAGE, hasSpinningChat } from "./updater/app-control"
 import { normalizeSidebarView } from "../shared/sidebar-view"
 import { encodeSidebarEnvelope } from "../shared/sidebar-wire"
 import { workspaceState, workspaceTopicAllowed, workspaceCommandAllowed } from "./workspace-access"
@@ -1362,7 +1363,10 @@ export function createWsRouter({
         }
         case "settings.requestManagedUpdate": {
           if (!managedUpdate) throw new Error("Managed updates are not available for this installation.")
-          const result = await managedUpdate.request(command.targetTag, command.prepareOnly)
+          // Preserve the prepared package when a conversation is already running.
+          // The controller checks again at pause in case a new turn starts.
+          if (command.interruptWork === true && hasSpinningChat(agent.getActiveStatuses())) throw new Error(ACTIVE_CHAT_MESSAGE)
+          const result = await managedUpdate.request(command.targetTag, command.prepareOnly, command.interruptWork === true)
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
           return
         }

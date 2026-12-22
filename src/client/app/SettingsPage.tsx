@@ -488,13 +488,15 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
     ? status.phase === "waiting-for-idle" ? "Waiting for idle…" : status.phase === "preparing"
       ? percent === undefined ? "Preparing…" : percent === 100 ? "Verifying…" : `Downloading ${percent}%`
       : status.prepareOnly ? "Preparing…" : "Updating…"
+    : prepared && status.immediateInstall ? "Update now"
     : desktop ? prepared ? "Update when idle" : "Prepare" : prepared ? "Update" : "Download update"
   async function submit() {
     if (busy || !tag) return
     setPending(true)
     setError("")
     try {
-      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.requestManagedUpdate", targetTag: tag, prepareOnly: !prepared }))
+      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.requestManagedUpdate", targetTag: tag, prepareOnly: !prepared,
+        ...(prepared && status?.immediateInstall ? { interruptWork: true } : {}) }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not submit update.")
     } finally {
@@ -509,6 +511,7 @@ function AboutUpdate({ socket, releases, release, currentVersion, onVersion, mac
       : status.phase === "backing-up" ? "Backing up your data before restarting."
       : status.phase === "waiting-for-idle" ? "Finish active tasks and close embedded terminals. You can close this page."
       : status.busy && !status.prepareOnly ? "You can close this page. StillOn will restart automatically. Return to About to check the result."
+      : prepared && status.immediateInstall ? "Wait for conversations with a spinner to finish or stop them. Updating closes embedded terminals and may interrupt background tasks."
       : prepared ? "Confirm here to restart when idle. No one needs to click anything on the computer."
       : "Preparation downloads and verifies the update without restarting StillOn."}</p>}
     {outcome}

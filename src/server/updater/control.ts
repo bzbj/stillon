@@ -1,3 +1,4 @@
+import { ACTIVE_CHAT_MESSAGE } from "./app-control"
 import { captureApplicationStderr, recordApplicationExit } from "./startup-diagnostics"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
@@ -53,10 +54,15 @@ export class UpdateBusyError extends Error {
   }
 }
 
-export async function appCommand(deployment: UpdateDeployment, secret: string, command: "pause" | "resume" | "check") {
+export async function appCommand(deployment: UpdateDeployment, secret: string, command: "pause" | "resume" | "check", interruptWork = false) {
   const response = await localFetch(`http://127.0.0.1:${deployment.port}/_stillon/update/${command}`, {
-    method: "POST", headers: { Authorization: `Bearer ${secret}` },
+    method: "POST", headers: { Authorization: `Bearer ${secret}`, ...(interruptWork ? { "x-stillon-interrupt-work": "1" } : {}) },
   })
+  if (interruptWork && response.status === 409) {
+    const body = await response.json().catch(() => null)
+    if (body?.reasons?.includes("active-conversation")) throw new UpdateBusyError(ACTIVE_CHAT_MESSAGE)
+    if (body?.reasons?.includes("maintenance")) throw new UpdateBusyError("StillOn maintenance is in progress. Try again when it finishes.")
+  }
   if (!response.ok) throw response.status === 409
     ? new UpdateBusyError()
     : new Error("The managed server did not acknowledge the update controller.")
@@ -99,11 +105,11 @@ export async function runServerController(deployment: UpdateDeployment, advanceU
   last.stopped = true
   await atomicJson(statusFile, last)
 
-  async function stopApp() {
+  async function stopApp(interruptWork: boolean) {
     const live = await appStatus(deployment)
     if (live) {
       if (live.updateInstance !== last.instance) throw new Error("The server instance changed unexpectedly.")
-      await appCommand(deployment, last.secret, "pause")
+      await appCommand(deployment, last.secret, "pause", interruptWork)
       await waitUntil(async () => !await appStatus(deployment))
     }
     if (child) {
@@ -129,7 +135,7 @@ export async function runServerController(deployment: UpdateDeployment, advanceU
       const control = await json<UpdateControl>(path.join(root, "control.json"))
       const permitted = await launchAllowed(root)
       if (control.paused || !permitted || (child && last.runtime !== control.runtime)) {
-        await stopApp()
+        await stopApp(control.paused && control.interruptWork === true && last.runtime === control.runtime)
       } else {
         if (child && child.exitCode !== null) {
           await stderr?.finish()
@@ -138,7 +144,7 @@ export async function runServerController(deployment: UpdateDeployment, advanceU
           child = null
         }
         if (!child) {
-          last = { runtime: control.runtime, stopped: false, instance: randomUUID(), secret: randomUUID() }
+          last = { supportsInterrupt: true, runtime: control.runtime, stopped: false, instance: randomUUID(), secret: randomUUID() }
           // Persist identity before spawn, so an interrupted spawn can be recovered.
           await atomicJson(statusFile, last)
           const envArgs = deployment.launch.environmentFile ? ["--env-file", deployment.launch.environmentFile] : ["--no-env-file"]
@@ -168,10 +174,10 @@ export async function runServerController(deployment: UpdateDeployment, advanceU
   }
 }
 
-export async function pauseManagedServer(deployment: UpdateDeployment, options: { restoreOnFailure?: boolean } = {}) {
+export async function pauseManagedServer(deployment: UpdateDeployment, options: { restoreOnFailure?: boolean; interruptWork?: boolean } = {}) {
   const controlFile = path.join(deployment.root, "control.json")
   const control = await json<UpdateControl>(controlFile)
-  await atomicJson(controlFile, { ...control, paused: true })
+  await atomicJson(controlFile, { ...control, paused: true, interruptWork: options.interruptWork || undefined })
   try {
     await waitUntil(async () => {
       const status = await json<UpdateRunnerStatus>(path.join(deployment.root, "runner.json"))

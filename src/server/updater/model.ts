@@ -27,6 +27,7 @@ export interface UpdateState {
   phase: UpdatePhase
   targetTag: string
   prepareOnly: boolean
+  interruptWork?: boolean
   requirePrepared?: boolean
   oldRuntime: string
   newRuntime: string
@@ -49,10 +50,12 @@ export interface UpdateState {
 export interface UpdateControl {
   runtime: string
   paused: boolean
+  interruptWork?: boolean
 }
 
 export interface UpdateLease { port: number; token: string }
 export interface UpdateRunnerStatus {
+  supportsInterrupt?: boolean
   runtime: string
   stopped: boolean
   instance: string

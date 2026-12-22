@@ -485,12 +485,24 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
 
   const MAX_PORT_ATTEMPTS = 20
   let actualPort = port
+  function updateBlockers() {
+    const reasons = agent.activeWorkReasons()
+    if (terminals.hasRunningSessions()) reasons.push("terminal")
+    if (pendingServerOperations.size) reasons.push("pending-operation")
+    if (codexModelPolicy.busy || claudeModelPolicy.busy) reasons.push("model-policy")
+    if (providerCliUpdates.busy) reasons.push("cli-update")
+    if (switchingSource) reasons.push("source-switch")
+    if (maintainingHistory) reasons.push("history-maintenance")
+    return reasons
+  }
   const managedUpdate = createManagedAppControl({
     instance: process.env.STILLON_UPDATE_INSTANCE,
     secret: process.env.STILLON_UPDATE_SECRET,
     verifying: process.env.STILLON_UPDATE_VERIFYING === "1",
-    busy: () => agent.hasActiveWork() || terminals.hasRunningSessions() || pendingServerOperations.size > 0 || codexModelPolicy.busy || claudeModelPolicy.busy || providerCliUpdates.busy || switchingSource,
-    shutdown: async () => { await shutdown(); process.emit("SIGTERM") },
+    busy: updateBlockers,
+    chatStatuses: () => agent.getActiveStatuses(),
+    maintenanceBusy: () => switchingSource || maintainingHistory || providerCliUpdates.busy,
+    shutdown: async interruptWork => { await shutdown(interruptWork); process.emit("SIGTERM") },
   })
 
   for (let attempt = 0; attempt < MAX_PORT_ATTEMPTS; attempt++) {
@@ -770,7 +782,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             return Response.json({ ok: true, port: actualPort,
               ...(url.searchParams.get("update-setup") === "1" ? { managedUpdateProtocol: 1,
                 runtimeProfile: getRuntimeProfile(),
-                busy: agent.hasActiveWork() || terminals.hasRunningSessions() || pendingServerOperations.size > 0 || codexModelPolicy.busy || claudeModelPolicy.busy || providerCliUpdates.busy || switchingSource } : {}),
+                busy: updateBlockers().length > 0 } : {}),
               ...(managedUpdate.instance ? { updateInstance: managedUpdate.instance, updateProtocol: 1, version: APP_VERSION } : {}),
             })
           }
@@ -1068,12 +1080,19 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   historyTimer?.unref()
 
   let shutdownPromise: Promise<void> | null = null
-  const shutdown = () => {
+  const shutdown = (interruptWork = false) => {
     if (shutdownPromise) return shutdownPromise
 
     shutdownPromise = (async () => {
       shuttingDown = true
       clearInterval(historyTimer)
+      // Stop interactive work before waiting for handlers that depend on it.
+      const closingListener = interruptWork ? stopConnectListener(server) : undefined
+      if (interruptWork) {
+        serverOperationAbortController.abort()
+        terminals.closeAll()
+      }
+      const stoppingAgent = interruptWork ? agent.shutdown() : undefined
       await schedules?.stop()
       clearTimeout(backgroundDiscoveryTimer)
       clearInterval(staleEmptyChatPruneInterval)
@@ -1088,7 +1107,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       // Stop new network work first, then let handlers that already entered
       // the server unwind before compacting EventStore or returning to callers
       // that may remove the data directory.
-      await stopConnectListener(server)
+      await (closingListener ?? stopConnectListener(server))
       await chunkedUploads.close()
       await codexModelPolicy.close()
       await claudeModelPolicy.close()
@@ -1096,7 +1115,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       await providerCliUpdates.close()
       await discoveryRefresh
       // Stop every run and wait for its processes, so none outlives the service.
-      await agent.shutdown()
+      await (stoppingAgent ?? agent.shutdown())
       await scheduleBridge?.close()
       schedules?.close()
       router.dispose()
