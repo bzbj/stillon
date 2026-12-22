@@ -8,8 +8,32 @@ on:
 permissions:
   contents: read
 
+# Only automatic pushes compete. Manual checks and reruns keep their own group.
+concurrency:
+  group: ci-${{ github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.run_attempt == '1' }}
+
 jobs:
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Allow consecutive merges to settle before starting the matrix
+        if: github.event_name == 'push' && github.run_attempt == '1'
+        run: sleep 90
+      - run: echo "Checking $GITHUB_SHA"
+
+  security:
+    needs: batch
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+
   validate:
+    needs: batch
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +78,7 @@ jobs:
       - run: bun run audit
 
   macos-integrations:
+    needs: batch
     strategy:
       fail-fast: false
       matrix:
@@ -84,6 +109,7 @@ jobs:
           EXPECTED_ARCH: ${{ matrix.architecture }}
 
   windows-integrations:
+    needs: batch
     strategy:
       fail-fast: false
       matrix:
@@ -117,6 +143,7 @@ jobs:
           EXPECTED_ARCH: ${{ matrix.architecture }}
 
   async-answer-browser:
+    needs: batch
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -137,6 +164,7 @@ jobs:
       - run: bun run test:remote-auth:browser --firefox
 
   workspace-preview-browser:
+    needs: batch
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -186,6 +214,7 @@ jobs:
             test-artifacts/workspace-previews/**/failure.txt
 
   workspace-preview-windows:
+    needs: batch
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -215,6 +244,7 @@ jobs:
             test-artifacts/workspace-previews/**/*-input-standalone.png
 
   settings-browser:
+    needs: batch
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -235,6 +265,7 @@ jobs:
       - run: bun run test:statistics:browser
 
   artifact-roundtrip:
+    needs: batch
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

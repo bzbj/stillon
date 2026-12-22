@@ -39,7 +39,12 @@ Non-draft PRs that touch packaging, installation, services, updater code or
 related build inputs also build temporary desktop installers. See the path list
 in [desktop.yml](.github/workflows/desktop.yml).
 
-Pushes to main run the full cross-platform CI matrix and CodeQL. Use **Run
+Each push to main starts one CI run. A new push cancels the previous automatic
+run. CI waits 90 seconds before starting the cross-platform matrix and CodeQL
+so consecutive merges can share one full check. Manual runs and reruns are
+independent and skip the wait. Weekly and release CodeQL scans stay separate.
+
+Use **Run
 workflow** in Actions for **CI**, **CodeQL** or **Desktop installers** to check
 a branch on demand. Only an explicit [release](docs/releasing.md) publishes assets.
 
