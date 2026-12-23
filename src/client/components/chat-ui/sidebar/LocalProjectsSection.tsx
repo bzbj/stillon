@@ -1,3 +1,4 @@
+import { WorkspaceAgentDialog } from "../../WorkspaceAgentDialog"
 import { showsChatSpinner } from "../../../../shared/chat-activity"
 import { WorkspaceShareDialog } from "../../WorkspaceShareDialog"
 import { useWorkspaceSharingStore, isSharedWorkspaceBrowser, SHARING_CHANGED_EVENT } from "../../../stores/workspaceSharingStore"
@@ -215,6 +216,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
 }: SortableProjectGroupProps) {
   const { groupKey, localPath, title } = group
   const [avatarOpen, setAvatarOpen] = useState(false)
+  const [agentOpen, setAgentOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const guest = useWorkspaceSharingStore(s => s.view?.mode === "guest") || isSharedWorkspaceBrowser()
   const projectTitle = title || getPathBasename(localPath)
@@ -303,6 +305,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
     >
       {hasProjectMenu ? (
         <ProjectSectionMenu
+          onConnectAgent={guest ? undefined : () => setAgentOpen(true)}
           onShareWorkspace={guest ? undefined : () => setShareOpen(true)}
           canManageWorkspace={!guest}
           onRename={() => onRenameProject?.(groupKey, group.sidebarTitle, group.realTitle || getPathBasename(localPath))}
@@ -351,6 +354,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
             </>
         </div>
       )}
+      {agentOpen && !guest ? <WorkspaceAgentDialog workspaceId={groupKey} title={projectTitle} onOpenChange={setAgentOpen} /> : null}
       {shareOpen ? <WorkspaceShareDialog workspaceId={groupKey} title={projectTitle} open={shareOpen} onOpenChange={setShareOpen} /> : null}
       <WorkspaceAvatarPicker workspaceId={groupKey} title={projectTitle} open={avatarOpen} onOpenChange={setAvatarOpen} />
     </div>

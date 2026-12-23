@@ -340,3 +340,11 @@ submissions to that ID. Only issued or recovered task IDs are accepted.
 No file browsing, conversation access, control or guest tools. This is a filter
 for trusted clients, not a narrower host credential or filesystem sandbox.
 Never share the backing grant. Revoke at the host to end API access.
+
+Owners can choose **Connect Your Agent** in a workspace menu on either
+entry and paste the copied message into their trusted agent's chat. The
+message asks for a read-only check using existing StillOn tools and the
+selected workspace ID. It omits names, descriptions, paths and credentials.
+Guests have no setup action. Copying cannot install tools, grant access,
+verify a connection or submit a task. An external agent without StillOn
+tools or existing authorization still needs setup.

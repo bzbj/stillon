@@ -249,3 +249,11 @@ replace --list with the selected workspace ID. Configure one instance per target
 Use a dedicated grant for each remote client. Require user approval for writes.
 The adapter never creates grants. list_tasks recovers up to ten recent threads
 for the backing grant. The adapter does not isolate clients sharing a grant.
+
+Owners can choose **Connect Your Agent** in a workspace menu on either
+entry and paste the copied message into their trusted agent's chat. The
+message asks for a read-only check using existing StillOn tools and the
+selected workspace ID. It omits names, descriptions, paths and credentials.
+Guests have no setup action. Copying cannot install tools, grant access,
+verify a connection or submit a task. An external agent without StillOn
+tools or existing authorization still needs setup.

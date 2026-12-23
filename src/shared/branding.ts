@@ -35,7 +35,7 @@ export const RUNTIME_PROFILE_ENV_VAR = "STILLON_RUNTIME_PROFILE"
 // Read version from package.json — JSON import works in both Bun and Vite
 import pkg from "../../package.json"
 export const APP_VERSION = pkg.version
-export const PREVIEW_LABEL = APP_VERSION === "0.9.0.2" ? "0.10 Preview 2" : undefined
+export const PREVIEW_LABEL = APP_VERSION === "0.9.0.3" ? "0.10 Preview 3" : undefined
 export const SDK_CLIENT_APP = `stillon/${pkg.version}`
 export const LOG_PREFIX = "[stillon]"
 // Keep the filesystem default stable even when the user-facing wordmark changes.
