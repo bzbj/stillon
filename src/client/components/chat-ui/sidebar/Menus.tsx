@@ -49,9 +49,9 @@ export function ProjectSectionMenu({
   const narrow = useSyncExternalStore(subscribeToNarrowMenu, isNarrowMenu, () => false)
   const [showCommands, setShowCommands] = useState(false)
   const quickItems = <>
-    {commands.global.map(command => <ContextMenuItem key={`global:${command.id}`} disabled={!onRunQuickCommand} title={command.description || command.name} onSelect={() => onRunQuickCommand?.({ ...command })}><span className="max-w-72 truncate">{command.name}</span></ContextMenuItem>)}
+    {commands.global.map(command => <ContextMenuItem key={`global:${command.id}`} disabled={!onRunQuickCommand} title={command.description || command.name} onSelect={() => onRunQuickCommand?.({ ...command })}><span className="max-w-80 whitespace-normal break-words">{command.name}</span></ContextMenuItem>)}
     {commands.global.length && local.length ? <ContextMenuSeparator className="mx-2 bg-border/50" /> : null}
-    {local.map(command => <ContextMenuItem key={`workspace:${command.id}`} disabled={!onRunQuickCommand} title={command.description || command.name} onSelect={() => onRunQuickCommand?.({ ...command })}><span className="max-w-72 truncate">{command.name}</span></ContextMenuItem>)}
+    {local.map(command => <ContextMenuItem key={`workspace:${command.id}`} disabled={!onRunQuickCommand} title={command.description || command.name} onSelect={() => onRunQuickCommand?.({ ...command })}><span className="max-w-80 whitespace-normal break-words">{command.name}</span></ContextMenuItem>)}
     {commands.global.length || local.length ? <ContextMenuSeparator className="mx-2 bg-border/50" /> : null}
     <ContextMenuItem onSelect={event => { event.preventDefault(); onManageCommands?.() }}><Settings2 className="size-3.5" />Manage Actions…</ContextMenuItem>
   </>

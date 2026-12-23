@@ -3,7 +3,7 @@ import { useEffect, useState } from "react"
 import type { QuickCommand } from "../../shared/quick-commands"
 import type { SidebarProjectGroup } from "../../shared/types"
 import type { ProjectSchedulesSnapshot } from "../../shared/schedules"
-import { isDreaming } from "../../shared/workspace-care"
+import { dreamingLabel, isDreaming } from "../../shared/workspace-care"
 import type { StillOnSocket } from "../app/socket"
 import { workspaceSuggestion, conversationCount, deferOrganization } from "../lib/workspaceSuggestion"
 import { DreamingDialog } from "./DreamingDialog"
@@ -58,7 +58,7 @@ export function WorkspaceSetup({ project, setup, organize, onRun, disabled, sock
   const action = choice === "setup" ? setup : organize
   if (choice !== "dreaming" && !action) return null
   const Icon = choice === "setup" ? ListChecks : choice === "organize" ? FolderTree : Moon
-  const label = choice === "setup" ? "Set Up Workspace" : choice === "organize" ? "Organize Workspace" : "Set Up Dreaming"
+  const label = choice === "setup" ? "Set Up Workspace" : choice === "organize" ? "Organize Workspace" : `Set Up ${dreamingLabel}`
   return <div className="flex items-center justify-center text-[13px] text-muted-foreground">
     <button type="button" className="flex items-center gap-1.5 rounded-lg px-2 py-2 hover:bg-muted disabled:opacity-50"
       disabled={disabled} title={choice === "dreaming" ? "Choose when to review your workspace" : action?.description}

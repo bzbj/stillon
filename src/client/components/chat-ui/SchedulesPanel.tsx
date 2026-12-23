@@ -1,4 +1,4 @@
-import { isDreaming } from "../../../shared/workspace-care"
+import { dreamingLabel, isDreaming } from "../../../shared/workspace-care"
 import { DreamingDialog } from "../DreamingDialog"
 import { useEffect, useRef, useState } from "react"
 import { Clock3, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react"
@@ -101,7 +101,7 @@ export function SchedulesPanel({ projectId, projectTitle, socket, status, onClos
       <Popover open={createOpen} onOpenChange={setCreateOpen}><PopoverTrigger asChild><Button variant="ghost" size="icon" className="size-8" aria-label="New automation" disabled={disabled}><Plus className="size-4" /></Button></PopoverTrigger><PopoverContent align="end" className="w-64 p-1" onCloseAutoFocus={event => { if (focusComposerRef.current) { event.preventDefault(); focusComposerRef.current = false } }}>
         {currentChatTitle && onPrefill && <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted" disabled={disabled} onClick={() => { focusComposerRef.current = true; setCreateOpen(false); onPrefill(draft) }}>Use current conversation<span className="block truncate text-xs text-muted-foreground">{currentChatTitle}</span></button>}
         <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted" disabled={disabled} onClick={() => void createNew()}>{creating ? "Creating…" : "Start a new conversation"}</button>
-        <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted" disabled={disabled || snapshot?.schedules.some(isDreaming)} onClick={() => { setCreateOpen(false); setDreamOpen(true) }}>Dreaming<span className="block text-xs text-muted-foreground">{snapshot?.schedules.some(isDreaming) ? "Already configured" : "Set a recurring review. Runs use model quota."}</span></button>
+        <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted" disabled={disabled || snapshot?.schedules.some(isDreaming)} onClick={() => { setCreateOpen(false); setDreamOpen(true) }}>{dreamingLabel}<span className="block text-xs text-muted-foreground">{snapshot?.schedules.some(isDreaming) ? "Already configured" : "Set a recurring review. Runs use model quota."}</span></button>
       </PopoverContent></Popover>
       <Button variant="ghost" size="icon" className="size-8" aria-label="Close automations" onClick={onClose}><X className="size-4" /></Button>
     </div>

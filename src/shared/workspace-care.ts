@@ -4,6 +4,9 @@ For questions alone, don't create files. When producing files, follow explicit p
 On substantive delivery, link the current result and sources from the existing agent-maintained record when useful. If the workspace purpose is established and no entry exists (including legacy Agent.md), create a brief AGENTS.md only where permitted and useful for future work. Never infer enduring preferences from a single request. Don't scaffold empty directories or publish a purpose.
 </stillon-workspace>`
 
+export const dreamingSteps = ["Review", "Reflect", "Refine"] as const
+export const dreamingLabel = `Dreaming (${dreamingSteps[0]}, ${dreamingSteps[1]} & ${dreamingSteps[2]})`
+
 export const dreamTask = `First, read the workspace guidance and check how people and agents actually use recent task folders. Can people find and use their work without sorting through agent scratch files? Can another agent find the decisions, sources, and next steps needed to resume? The presence of .agent/ alone answers neither question.
 
 Keep a working layout intact. Where gaps exist, improve it as you go. Reuse the established agent support folder, or create .agent/ when there is material to store. Group agent-only notes, task history, and working files by task. Link to human work in place. Make the support records discoverable from the agent-maintained part of the workspace entry where permitted. Avoid empty folders and duplicate records.

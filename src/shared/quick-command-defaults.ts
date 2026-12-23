@@ -1,5 +1,5 @@
 // Default command text is editable in Settings. These prompts never run on load.
-import { dreamTask } from "./workspace-care"
+import { dreamingLabel, dreamTask } from "./workspace-care"
 import type { QuickCommand } from "./quick-commands"
 
 const WORKSPACE_ENTRY_GUIDANCE = `Use AGENTS.md as the workspace entry point. Read it first when present, and also read any existing Agent.md or agent.md for context. If only a legacy entry exists, use it in place until migration is authorized; do not create a second root entry or a redirect file. Preserve existing instructions and human-authored content.`
@@ -62,13 +62,8 @@ Use the user's established language preference or the workspace's usual language
   },
   {
     id: "dreaming",
-    name: "Update Knowledge Base",
-    description: "Build linked, source-backed knowledge from this workspace's materials.",
-    prompt: `${WORKSPACE_ENTRY_GUIDANCE}
-
-${dreamTask}
-
-Do not change access, publish preferences, or treat a one-time exception as a permanent rule. Never promote an agent summary as independent evidence. If the user explicitly requests a broader review, expand by topic in bounded batches and record remaining gaps.`,
+    name: `Run ${dreamingLabel}`,
+    description: "Review past work, capture lessons, and organize this workspace.",
+    prompt: dreamTask,
   },
-
 ]

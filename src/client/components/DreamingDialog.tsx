@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Moon } from "lucide-react"
-import type { DreamTarget } from "../../shared/workspace-care"
+import { dreamingSteps, type DreamTarget } from "../../shared/workspace-care"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter, DialogPrimaryButton } from "./ui/dialog"
 
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -57,7 +57,8 @@ export function DreamingDialog({ projectId, title, onClose, onEnabled }: {
     <DialogContent size="sm" className="w-[calc(100%-1.5rem)]">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2"><Moon className="size-4"/>Dreaming</DialogTitle>
-        <DialogDescription className="break-words">Your agent keeps notes on key decisions in {title} so you don’t have to repeat yourself.</DialogDescription>
+        <p className="text-sm font-medium">{dreamingSteps.join(" · ")}</p>
+        <DialogDescription className="break-words">Your agent reviews past work, learns from experience, and keeps {title} organized.</DialogDescription>
       </DialogHeader>
       <DialogBody className="space-y-4 text-sm">
         <div className="rounded-xl bg-muted p-3">
