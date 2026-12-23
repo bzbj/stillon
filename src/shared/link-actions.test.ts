@@ -33,7 +33,8 @@ test("B01–B08 default actions and menu order", () => {
 })
 test("renderer registry uses explicit types and includes image paths without executing other files", () => {
   for (const extension of IMAGE_EXTENSIONS) expect(fileRenderer(`中文 image.${extension.toUpperCase()}`)).toBe("image")
-  expect(fileRenderer("report.DOCX")).toBeUndefined()
+  for (const type of ["doc", "docx", "xlsx", "csv", "tsv", "xls", "pptx", "pdf"] as const) expect(fileRenderer("report." + type.toUpperCase())).toBe(type)
+  expect(fileRenderer("report.xlsm")).toBeUndefined()
   expect(fileRenderer("image.RAW")).toBeUndefined()
   expect(fileRenderer("app.json")).toBe("text")
   expect(fileRenderer("index.HTM")).toBe("html")

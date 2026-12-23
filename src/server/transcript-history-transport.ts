@@ -1,5 +1,5 @@
 import type { ToolSummaryEntry, TranscriptEntry } from "../shared/types"
-import { SPECIAL_TRANSCRIPT_TOOL_NAMES } from "../shared/transcript-history"
+import { latestActivityRows, SPECIAL_TRANSCRIPT_TOOL_NAMES } from "../shared/transcript-history"
 
 export function getHistoricalTransportBudgetBytes(entry: TranscriptEntry) {
   if (entry.kind === "tool_call" && !SPECIAL_TRANSCRIPT_TOOL_NAMES.has(entry.tool.toolName)) return 256
@@ -17,6 +17,7 @@ export function isCollapsibleTranscriptTool(entry: TranscriptEntry) {
 /** Counts rows the transcript can actually render, after hidden records are removed
  * and adjacent ordinary tool calls are collapsed into one row. */
 export function countVisibleTranscriptRows(entries: ReadonlyArray<TranscriptEntry>) {
+  const activityRows = latestActivityRows(entries)
   let count = 0
   let ordinaryToolRun = false
   let sawSystem = false
@@ -38,8 +39,7 @@ export function countVisibleTranscriptRows(entries: ReadonlyArray<TranscriptEntr
       case "compact_boundary":
         continue
       case "status":
-        // Only the final transcript status is rendered.
-        if (index !== entries.length - 1) continue
+        if (index !== entries.length - 1 && !activityRows.has(index)) continue
         break
       case "result":
         if (!entry.isError && entry.durationMs <= 60_000) continue

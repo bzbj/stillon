@@ -103,7 +103,7 @@ const discovered = () => ({ cliVersion: "0.159.2", models: [
   { id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "Sol", supportedReasoningEfforts: [{ reasoningEffort: "high" }] },
   { id: "gpt-6-sol", model: "gpt-6-sol", displayName: "Previous Sol", supportedReasoningEfforts: [{ reasoningEffort: "medium" }] },
   { id: "future", model: "future", displayName: "Future", supportedReasoningEfforts: [{ reasoningEffort: "high" }, { reasoningEffort: "persistent" }, { reasoningEffort: "new-effort" }] },
-  { id: "incompatible", model: "incompatible", displayName: "Incompatible", supportedReasoningEfforts: [{ reasoningEffort: "new-effort" }] },
+  { id: "incompatible", model: "incompatible", displayName: "Incompatible", supportedReasoningEfforts: [{ reasoningEffort: "bad\"value" }] },
   { id: "no-effort", model: "no-effort", displayName: "No effort", supportedReasoningEfforts: [] },
 ] })
 
@@ -120,14 +120,16 @@ test("discovery is a read-only draft; explicit selection persists capabilities, 
   expect(draft.candidates.find((candidate) => candidate.model.id === "incompatible")?.disabledReason).toBeDefined()
   expect(draft.candidates.find((candidate) => candidate.model.id === "future")?.model.supportsFastMode).toBe(false)
   expect(draft.candidates.find((candidate) => candidate.model.id === "no-effort")?.disabledReason).toBeDefined()
-  expect(draft.warnings.length).toBe(2)
+  expect(draft.warnings.length).toBe(1)
   const selection = { draftId: draft.id, modelIds: ["gpt-6.2-sol", "gpt-6-sol", "future"], roles: { conversation: "gpt-6.2-sol", background: "future" } }
   const accepted = await manager.applySelection(selection)
   expect(accepted.policy.models.map((model) => model.id)).toEqual(selection.modelIds)
   expect(accepted.policy.models[0]?.aliases).not.toContain("gpt-6-sol")
   expect(accepted.policy.models[0]?.aliases).toContain("gpt-5.6-sol")
   expect(accepted.policy.models[0]?.supportsFastMode).toBe(true)
-  expect(accepted.policy.models[2]?.supportedReasoningEfforts).toEqual(["high", "persistent"])
+  expect(accepted.policy.models[2]?.supportedReasoningEfforts).toEqual(["high", "persistent", "new-effort"])
+  expect(normalizeCodexPreference({ model: "future", modelOptions: { reasoningEffort: "new-effort" } }).modelOptions.reasoningEffort).toBe("new-effort")
+  expect(normalizeCodexPreference({ model: "gpt-6-sol", modelOptions: { reasoningEffort: "new-effort" } }).modelOptions.reasoningEffort).toBe("medium")
   expect(accepted.policy.roles).toEqual(selection.roles)
   const restarted = new CodexModelPolicyManager(directory)
   await restarted.initialize()

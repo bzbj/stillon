@@ -1,3 +1,4 @@
+import { answerMcpForm } from "./codex-elicitation"
 import { scheduleMcpArgs } from "./schedule-tools"
 import { ProviderStatistics, providerUsage } from "./provider-statistics"
 import { spawn } from "node:child_process"
@@ -89,7 +90,14 @@ interface PendingRequest<TResult> {
   reject: (error: Error) => void
 }
 
+function revokePrompts(turn: PendingTurn | null) {
+  if (!turn) return
+  for (const controller of turn.prompts.values()) controller.abort()
+  turn.prompts.clear()
+}
+
 interface PendingTurn {
+  prompts: Map<CodexRequestId, AbortController>
   statistics: ProviderStatistics | null
   collectStatistics: () => boolean
   lastUsageSignature?: string
@@ -943,6 +951,7 @@ export class CodexAppServerManager {
     queue.push({ type: "transcript", entry: codexSystemInitEntry(args.model) })
 
     const pendingTurn: PendingTurn = {
+      prompts: new Map(),
       statistics: args.collectStatistics?.() ? new ProviderStatistics(event => queue.push(event)) : null,
       collectStatistics: args.collectStatistics ?? (() => false),
       usageBeforeStart: [],
@@ -1002,6 +1011,7 @@ export class CodexAppServerManager {
         if (usage.notification.turnId === response.turn.id) this.handleTokenUsageUpdated(pendingTurn, usage.notification, usage.receivedAt)
       }
     } catch (error) {
+      revokePrompts(context.pendingTurn)
       context.pendingTurn = null
       queue.finish()
       throw error
@@ -1014,6 +1024,7 @@ export class CodexAppServerManager {
         const pendingTurn = context.pendingTurn
         if (!pendingTurn) return
 
+        revokePrompts(context.pendingTurn)
         context.pendingTurn = null
         pendingTurn.resolved = true
         pendingTurn.queue.finish()
@@ -1253,14 +1264,24 @@ export class CodexAppServerManager {
           continue
         }
 
-        if (isServerRequest(parsed)) {
-          void this.handleServerRequest(context, parsed).catch((error) => {
-            if (context.closed) return
-            this.writeMessage(context, {
-              id: parsed.id,
-              error: { message: error instanceof Error ? error.message : String(error) },
+        const frame = asRecord(parsed)
+        if (frame && typeof frame.method === "string" && (typeof frame.id === "string" || typeof frame.id === "number")) {
+          if (!isServerRequest(parsed)) {
+            this.writeMessage(context, { id: frame.id, error: { code: -32601, message: "Unsupported server request" } })
+            continue
+          }
+          const prompts = context.pendingTurn?.prompts
+          if (prompts?.has(parsed.id)) continue
+          const controller = new AbortController()
+          prompts?.set(parsed.id, controller)
+          const reply = (message: Record<string, unknown>) => {
+            if (!context.closed && !controller.signal.aborted) this.writeMessage(context, message)
+          }
+          void this.handleServerRequest(context, parsed, controller.signal, reply)
+            .catch(() => reply({ id: parsed.id, error: { code: -32603, message: "Could not handle server request" } }))
+            .finally(() => {
+              if (prompts?.get(parsed.id) === controller) prompts.delete(parsed.id)
             })
-          })
           continue
         }
 
@@ -1307,21 +1328,36 @@ export class CodexAppServerManager {
     pending.resolve(response.result)
   }
 
-  private async handleServerRequest(context: SessionContext, request: ServerRequest) {
+  private async handleServerRequest(context: SessionContext, request: ServerRequest, signal: AbortSignal, reply: (message: Record<string, unknown>) => void) {
     const pendingTurn = context.pendingTurn
-    if (!pendingTurn) {
-      this.writeMessage(context, {
+    if (!pendingTurn || !request.params || request.params.threadId !== context.sessionToken ||
+        (pendingTurn.turnId && request.params.turnId && request.params.turnId !== pendingTurn.turnId)) {
+      reply({
         id: request.id,
         error: {
-          message: "No active turn",
+          code: -32001, message: "No matching active turn",
         },
       })
       return
     }
 
+    if (request.method === "item/permissions/requestApproval") {
+      // Match Orca's least-privilege fallback. A generic approval cannot express filesystem scope.
+      reply({ id: request.id, result: { permissions: {}, scope: "turn", strictAutoReview: true } })
+      return
+    }
+    if (request.method === "mcpServer/elicitation/request") {
+      const result = await answerMcpForm(request.params, async tool => {
+        pendingTurn.queue.push({ type: "transcript", entry: timestamped({ kind: "tool_call", tool }) })
+        return pendingTurn.onToolRequest({ tool, signal })
+      })
+      reply({ id: request.id, result })
+      return
+    }
+
     if (request.method === "item/tool/requestUserInput") {
       const questions = toAskUserQuestionItems(request.params)
-      const toolId = request.params.itemId
+      const toolId = request.params.itemId + "-" + crypto.randomUUID()
       const toolRequest: HarnessToolRequest = {
         tool: {
           kind: "tool",
@@ -1342,8 +1378,8 @@ export class CodexAppServerManager {
         }),
       })
 
-      const result = await pendingTurn.onToolRequest(toolRequest)
-      this.writeMessage(context, {
+      const result = await pendingTurn.onToolRequest({ ...toolRequest, signal })
+      reply({
         id: request.id,
         result: toToolRequestUserInputResponse(result, request.params.questions),
       })
@@ -1389,7 +1425,7 @@ export class CodexAppServerManager {
           })
         }
 
-        this.writeMessage(context, {
+        reply({
           id: request.id,
           result: {
             contentItems: [],
@@ -1414,7 +1450,7 @@ export class CodexAppServerManager {
           isError: true,
         }),
       })
-      this.writeMessage(context, {
+      reply({
         id: request.id,
         result: {
           contentItems: [{ type: "inputText", text: errorMessage }],
@@ -1429,8 +1465,8 @@ export class CodexAppServerManager {
         requestId: request.id,
         kind: "command_execution",
         params: request.params,
-      }) ?? await this.requestApprovalFromUser(pendingTurn, request.id, "command_execution", request.params)
-      this.writeMessage(context, {
+      }) ?? await this.requestApprovalFromUser(pendingTurn, signal, "command_execution", request.params)
+      reply({
         id: request.id,
         result: {
           decision,
@@ -1443,8 +1479,8 @@ export class CodexAppServerManager {
       requestId: request.id,
       kind: "file_change",
       params: request.params,
-    }) ?? await this.requestApprovalFromUser(pendingTurn, request.id, "file_change", request.params)
-    this.writeMessage(context, {
+    }) ?? await this.requestApprovalFromUser(pendingTurn, signal, "file_change", request.params)
+    reply({
       id: request.id,
       result: {
         decision,
@@ -1454,7 +1490,7 @@ export class CodexAppServerManager {
 
   private async requestApprovalFromUser(
     pendingTurn: PendingTurn,
-    requestId: CodexRequestId,
+    signal: AbortSignal,
     kind: "command_execution" | "file_change",
     params: CommandExecutionRequestApprovalParams | FileChangeRequestApprovalParams,
   ): Promise<CommandExecutionApprovalDecision> {
@@ -1468,7 +1504,7 @@ export class CodexAppServerManager {
         ? (params as CommandExecutionRequestApprovalParams).cwd
         : (params as FileChangeRequestApprovalParams).grantRoot,
     ].filter(Boolean).join("\n")
-    const toolId = `approval-${requestId}`
+    const toolId = `approval-${crypto.randomUUID()}`
     const question = {
       id: "decision",
       header: "Codex approval",
@@ -1491,7 +1527,7 @@ export class CodexAppServerManager {
       type: "transcript",
       entry: timestamped({ kind: "tool_call", tool }),
     })
-    const result = await pendingTurn.onToolRequest({ tool })
+    const result = await pendingTurn.onToolRequest({ tool, signal })
     const answers = (result as { answers?: Record<string, string[]> } | null)?.answers
     const choice = answers?.decision?.[0]
     if (choice === "Allow once") return "accept"
@@ -1500,6 +1536,7 @@ export class CodexAppServerManager {
   }
 
   private async handleNotification(context: SessionContext, notification: ServerNotification) {
+    if (!asRecord(notification.params)) return
     if (notification.method === "thread/started") {
       context.sessionToken = notification.params.thread.id
       if (context.pendingTurn) {
@@ -1519,6 +1556,21 @@ export class CodexAppServerManager {
     if (scope.turnId && pendingTurn.turnId && scope.turnId !== pendingTurn.turnId) return
 
     switch (notification.method) {
+      case "serverRequest/resolved": {
+        const id = notification.params.requestId
+        pendingTurn.prompts.get(id)?.abort()
+        pendingTurn.prompts.delete(id)
+        return
+      }
+      case "thread/goal/updated": {
+        const goal = notification.params.goal
+        if (typeof goal?.status === "string" && typeof goal.objective === "string")
+          pendingTurn.queue.push({ type: "transcript", entry: timestamped({ kind: "status", activityKey: "codex-goal", status: `Goal (${goal.status}): ${goal.objective}` }) })
+        return
+      }
+      case "thread/goal/cleared":
+        pendingTurn.queue.push({ type: "transcript", entry: timestamped({ kind: "status", activityKey: "codex-goal", status: "Goal cleared" }) })
+        return
       case "item/agentMessage/delta":
       case "item/reasoning/summaryTextDelta":
       case "item/reasoning/textDelta":
@@ -1743,6 +1795,8 @@ export class CodexAppServerManager {
   private async handleTurnCompleted(context: SessionContext, notification: TurnCompletedNotification) {
     const pendingTurn = context.pendingTurn
     if (!pendingTurn) return
+    if (pendingTurn.turnId && notification.turn.id !== pendingTurn.turnId) return
+    revokePrompts(pendingTurn)
     pendingTurn.statistics?.end()
     const status = notification.turn.status
     const isCancelled = status === "interrupted"
@@ -1779,6 +1833,7 @@ export class CodexAppServerManager {
         await pendingTurn.onToolRequest({ tool })
         pendingTurn.resolved = true
         pendingTurn.queue.finish()
+        revokePrompts(context.pendingTurn)
         context.pendingTurn = null
         return
       }
@@ -1813,6 +1868,7 @@ export class CodexAppServerManager {
         }),
       })
       pendingTurn.queue.finish()
+      revokePrompts(context.pendingTurn)
       context.pendingTurn = null
     }
 

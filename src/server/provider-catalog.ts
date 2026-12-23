@@ -23,9 +23,11 @@ import {
 import type { CodexModelPolicy } from "../shared/codex-model-policy"
 
 export interface ClaudeSdkModelInfo {
+  resolvedModel?: string
   value: string
   displayName?: string
   description?: string
+  supportsFastMode?: boolean
   supportsEffort?: boolean
   supportedEffortLevels?: readonly string[]
   supportsAdaptiveThinking?: boolean
@@ -59,7 +61,7 @@ function modelFamily(value: string) {
 }
 
 function sdkModelMatchScore(model: ClaudeSdkModelInfo, option: ProviderModelOption) {
-  const modelValue = model.value.toLowerCase()
+  const modelValue = (model.resolvedModel || model.value).toLowerCase()
   if (modelValue === option.id.toLowerCase()) return 3
   if (option.aliases?.some((alias) => alias.toLowerCase() === modelValue)) return 2
   const optionKeys = [option.id, ...(option.aliases ?? [])].map(modelFamily)
@@ -89,6 +91,7 @@ export function applyClaudeSdkModels(models: readonly ClaudeSdkModelInfo[]) {
     if (!sdkModel) return option
     return {
       ...option,
+      ...(sdkModelMatchScore(sdkModel, option) >= 2 ? { supportsFastMode: sdkModel.supportsFastMode === true } : {}),
       label: sdkModel.displayName?.trim() || option.label,
       supportsEffort: sdkModel.supportsEffort ?? option.supportsEffort,
     }
@@ -134,6 +137,9 @@ export function normalizeClaudeModelOptions(
       : isClaudeReasoningEffort(legacyEffort)
         ? legacyEffort
         : DEFAULT_CLAUDE_MODEL_OPTIONS.reasoningEffort,
+    ...(typeof modelOptions?.claude?.fastMode === "boolean" &&
+      getServerProviderCatalog("claude").models.some(option => option.id === model && option.supportsFastMode)
+      ? { fastMode: modelOptions.claude.fastMode } : {}),
     contextWindow: normalizeClaudeContextWindow(model, modelOptions?.claude?.contextWindow as ClaudeContextWindow | undefined),
   }
 }

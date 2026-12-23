@@ -250,9 +250,8 @@ Use a dedicated grant for each remote client. Require user approval for writes.
 The adapter never creates grants. list_tasks recovers up to ten recent threads
 for the backing grant. The adapter does not isolate clients sharing a grant.
 
-Owners can copy one Connect workspace link for themselves or a teammate.
-The signed-in browser account determines access. Connect checks the exact
-computer and workspace against the owner catalog or an accepted membership.
-The link grants no permissions and includes no credentials. It requires a
-linked computer, a compatible portal and an agent with browser access.
-Local operation and the existing Agent API remain independent of this link.
+In local and managed owner views, Connect Your Agent opens the linked portal’s
+Agent access page to review the computer and workspace. Use OAuth with a compatible desktop client or download manual configuration.
+The prompt requests discovery and explains how to wait for approved tasks.
+Check the selected ID and reject missing or ambiguous matches. Membership alone
+does not authorize external agents. No credentials are included in the link.

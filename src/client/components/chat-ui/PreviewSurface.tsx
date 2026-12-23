@@ -4,6 +4,7 @@ import { parsePreviewTarget } from "../../../shared/preview-target"
 import { fileRenderer } from "../../../shared/file-renderers"
 import { preparePreviewEntry, type ResolvedPreviewEntry } from "../../lib/previewTarget"
 export type { ResolvedPreviewEntry } from "../../lib/previewTarget"
+const OfficePreview = lazy(() => import("./OfficePreview"))
 const MarkdownPreviewPanel = lazy(() => import("./MarkdownPreviewPanel").then(module => ({ default: module.MarkdownPreviewPanel })))
 const HostServicePreview = lazy(() => import("./HostServicePreview").then(module => ({ default: module.HostServicePreview })))
 const ImagePreviewPanel = lazy(() => import("./ImagePreviewPanel").then(module => ({ default: module.ImagePreviewPanel })))
@@ -39,6 +40,8 @@ function FileSurface({ address, projectId, refreshVersion = 0, zoom = 1, onNavig
   if (!entry || entry.address !== address || !("filePath" in entry.target) || !entry.target.filePath) return <p className="p-6">Loading file preview…</p>
   const target = entry.target, filePath = target.filePath!, renderer = fileRenderer(target.canonicalPath ?? filePath)
   const contentUrl = `/api/preview-targets/${entry.id}/content`
+  if (renderer === "doc" || renderer === "docx" || renderer === "xlsx" || renderer === "xls" || renderer === "csv" || renderer === "tsv" || renderer === "pptx" || renderer === "pdf")
+    return <OfficePreview key={contentUrl + ":" + refreshVersion} src={contentUrl} kind={renderer} zoom={zoom} />
   if (renderer === "markdown") return <MarkdownPreviewPanel
     source={target.kind === "project-file" ? { kind: "project", filePath, projectId: target.projectId } : { kind: "local", filePath }}
     contentUrl={contentUrl} address={address} workspaceId={projectId} refreshVersion={refreshVersion} zoom={zoom} onNavigate={onNavigate}

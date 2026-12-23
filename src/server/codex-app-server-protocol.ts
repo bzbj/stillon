@@ -320,6 +320,8 @@ export interface FileChangeRequestApprovalRequest {
 }
 
 export type ServerRequest =
+  | { id: CodexRequestId; method: "item/permissions/requestApproval"; params: { threadId: string; turnId: string } }
+  | { id: CodexRequestId; method: "mcpServer/elicitation/request"; params: { threadId: string; turnId: string | null } }
   | ToolRequestUserInputRequest
   | DynamicToolCallRequest
   | CommandExecutionRequestApprovalRequest
@@ -480,6 +482,9 @@ export interface ErrorNotification {
 }
 
 export type ServerNotification =
+  | { method: "serverRequest/resolved"; params: { threadId: string; requestId: CodexRequestId } }
+  | { method: "thread/goal/updated"; params: { threadId: string; goal: { status: string; objective: string } } }
+  | { method: "thread/goal/cleared"; params: { threadId: string } }
   | { method: "item/agentMessage/delta" | "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta"; params: { threadId: string; turnId: string; itemId: string; delta: string } }
   | { method: "thread/started"; params: ThreadStartedNotification }
   | { method: "thread/tokenUsage/updated"; params: ThreadTokenUsageUpdatedNotification }
@@ -502,7 +507,9 @@ export function isServerRequest(value: unknown): value is ServerRequest {
   if (!value || typeof value !== "object") return false
   const candidate = value as Record<string, unknown>
   if (typeof candidate.method !== "string" || !("id" in candidate)) return false
-  return candidate.method === "item/tool/requestUserInput"
+  return candidate.method === "item/permissions/requestApproval"
+    || candidate.method === "mcpServer/elicitation/request"
+    || candidate.method === "item/tool/requestUserInput"
     || candidate.method === "item/tool/call"
     || candidate.method === "item/commandExecution/requestApproval"
     || candidate.method === "item/fileChange/requestApproval"
@@ -512,7 +519,10 @@ export function isServerNotification(value: unknown): value is ServerNotificatio
   if (!value || typeof value !== "object") return false
   const candidate = value as Record<string, unknown>
   if (typeof candidate.method !== "string" || "id" in candidate) return false
-  return candidate.method === "thread/started"
+  return candidate.method === "serverRequest/resolved"
+    || candidate.method === "thread/goal/updated"
+    || candidate.method === "thread/goal/cleared"
+    || candidate.method === "thread/started"
     || candidate.method === "thread/tokenUsage/updated"
     || candidate.method === "item/agentMessage/delta"
     || candidate.method === "item/reasoning/summaryTextDelta"

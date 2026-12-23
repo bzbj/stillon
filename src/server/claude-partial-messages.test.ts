@@ -309,3 +309,15 @@ describe("AgentCoordinator applies partial-message delivery at query creation", 
     }
   })
 })
+
+test("Claude Fast preference reaches the SDK launch only when explicitly chosen", async () => {
+  for (const fastMode of [true, false, undefined]) {
+    const logPath = join(await tempRoot(), "fast.jsonl")
+    const handle = await startClaudeSession({ ...sessionArgs(logPath, () => false), fastMode })
+    try {
+      await runTurn(handle, "test", [], handle.stream[Symbol.asyncIterator]())
+      const spawn = JSON.parse((await readFile(logPath, "utf8")).split("\n")[0]!)
+      expect(spawn.fastMode).toBe(fastMode)
+    } finally { handle.close() }
+  }
+})

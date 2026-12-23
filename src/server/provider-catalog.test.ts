@@ -111,3 +111,18 @@ describe("provider catalog normalization", () => {
     expect(claude?.models.find((model) => model.id === "claude-opus-4-8")?.label).toBe("Opus from SDK")
   })
 })
+
+test("Claude Fast follows exact resolved model capabilities and never a family match", () => {
+  const model = "claude-opus-4-8"
+  const normalize = (fastMode: boolean) => normalizeClaudeModelOptions(model, { claude: { fastMode } }).fastMode
+  try {
+    applyClaudeSdkModels([{ value: "opus", resolvedModel: "claude-opus-4-9", supportsFastMode: true }])
+    expect(normalize(true)).toBeUndefined()
+    applyClaudeSdkModels([{ value: "opus", resolvedModel: model, supportsFastMode: true }])
+    expect(normalize(true)).toBe(true)
+    expect(normalize(false)).toBe(false)
+    expect(normalizeClaudeModelOptions(model).fastMode).toBeUndefined()
+    applyClaudeSdkModels([{ value: model, supportsFastMode: false }])
+    expect(normalize(true)).toBeUndefined()
+  } finally { resetServerProvidersForTests() }
+})

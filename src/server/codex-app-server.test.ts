@@ -2018,3 +2018,50 @@ test.each([[true, ""], [false, ""], [true, "old-turn"], [false, "old-turn"]] as 
     expect(state.snapshot.sessionStats.steps).toBe(1)
   } finally { manager.stopAll() }
 })
+
+test("routes blocking requests, revokes stale approvals and keeps goal updates", async () => {
+  const child = new FakeCodexProcess((message, process) => {
+    if (message.method === "initialize") process.writeServerMessage({ id: message.id, result: {} })
+    if (message.method === "thread/start") process.writeServerMessage({ id: message.id, result: { thread: { id: "thread" } } })
+    if (message.method === "turn/start") process.writeServerMessage({ id: message.id, result: { turn: { id: "turn", status: "inProgress" } } })
+  })
+  const manager = new CodexAppServerManager({ spawnProcess: () => child as never })
+  await manager.startSession({ chatId: "demo", cwd: "/tmp", model: "demo", sessionToken: null })
+  const approvals: string[] = []
+  const turn = await manager.startTurn({ chatId: "demo", model: "demo", content: "hi", planMode: false,
+    onToolRequest: async ({ tool, signal }) => {
+      if (tool.toolId.startsWith("approval-")) {
+        approvals.push(tool.toolId)
+        if (approvals.length === 1) await new Promise<void>(resolve => signal!.addEventListener("abort", () => resolve()))
+        return { answers: { decision: ["Allow once"] } }
+      }
+      return { answers: { field0: ["Yes"], field1: ["blue"], confirm: ["Submit"] } }
+    },
+  })
+  const send = (method: string, id?: string, params: object = {}) =>
+    child.writeServerMessage({ id, method, params: { threadId: "thread", turnId: "turn", ...params } })
+  send("unknown/new", "unknown")
+  send("unknown/notification")
+  send("item/permissions/requestApproval", "permission")
+  send("mcpServer/elicitation/request", "url", { mode: "url" })
+  send("mcpServer/elicitation/request", "form", { mode: "form", message: "Choose", serverName: "demo",
+    requestedSchema: { type: "object", properties: { ok: { type: "boolean" }, color: { type: "string", enum: ["red","blue"] } } } })
+  send("item/commandExecution/requestApproval", "reused")
+  send("serverRequest/resolved", undefined, { requestId: "reused", threadId: "other" })
+  send("item/commandExecution/requestApproval", "reused")
+  send("serverRequest/resolved", undefined, { requestId: "reused" })
+  send("item/commandExecution/requestApproval", "reused")
+  send("thread/goal/updated", undefined, { goal: { status: "active", objective: "verify" } })
+  for (let i = 0; i < 100 && child.messages.filter((m: any) => m.result || m.error).length < 5; i++) await Bun.sleep(5)
+  send("turn/completed", undefined, { turn: { id: "turn", status: "completed", error: null } })
+  const events = await collectStream(turn.stream)
+  const replies = (id: string) => child.messages.filter((m: any) => m.id === id)
+  expect(replies("unknown")).toMatchObject([{ error: { code: -32601 } }])
+  expect(replies("permission")).toEqual([{ id: "permission", result: { permissions: {}, scope: "turn", strictAutoReview: true } }])
+  expect(replies("url")).toMatchObject([{ result: { action: "decline" } }])
+  expect(replies("form")).toMatchObject([{ result: { action: "accept", content: { ok: true, color: "blue" } } }])
+  expect(replies("reused")).toEqual([{ id: "reused", result: { decision: "accept" } }])
+  expect(new Set(approvals).size).toBe(2)
+  expect(events.some(e => e.entry?.status === "Goal (active): verify")).toBe(true)
+  await manager.stopSession("demo")
+})

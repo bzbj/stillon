@@ -83,6 +83,7 @@ const CLAUDE_TOOLSET = [
 ] as const
 
 interface PendingToolRequest {
+  responding?: boolean
   toolUseId: string
   tool: NormalizedToolCall & { toolKind: "ask_user_question" | "exit_plan_mode" }
   resolve: (result: unknown) => void
@@ -125,6 +126,8 @@ interface ClaudeSessionHandle {
 }
 
 interface ClaudeSessionState {
+  expectedResumeToken?: string
+  fastMode?: boolean
     reviewOnly?: boolean
   id: string
   chatId: string
@@ -214,6 +217,7 @@ interface AgentCoordinatorArgs {
     planMode: boolean
     permissionMode: ClaudePermissionMode
     sessionToken: string | null
+    fastMode?: boolean
     forkSession: boolean
     environment: NodeJS.ProcessEnv
     collectStatistics?: () => boolean
@@ -568,6 +572,17 @@ export function normalizeClaudeStreamMessage(message: any): TranscriptEntry[] {
     ]
   }
 
+  if (message.type === "system" && typeof message.task_id === "string"
+      && ["task_started", "task_progress", "task_notification"].includes(message.subtype)) {
+    if (message.ambient || message.skip_transcript) return []
+    const state = message.subtype === "task_started" ? "started"
+      : message.subtype === "task_progress" ? "running" : message.status
+    const summary = message.summary || message.description || message.last_tool_name || ""
+    return [timestamped({ kind: "status", messageId,
+      activityKey: `claude-task:${message.session_id ?? ""}:${message.task_id}`,
+      status: `Task ${message.task_id} (${state}): ${String(summary).slice(0, 300)}`, debugRaw })]
+  }
+
   if (message.type === "system" && message.subtype === "status" && typeof message.status === "string") {
     return [timestamped({ kind: "status", messageId, status: message.status, debugRaw })]
   }
@@ -592,7 +607,8 @@ export function normalizeClaudeStreamMessage(message: any): TranscriptEntry[] {
   return []
 }
 
-async function* createClaudeHarnessStream(q: Query, promptStarts: number[], collectStatistics: () => boolean): AsyncGenerator<HarnessEvent> {
+async function* createClaudeHarnessStream(q: Query, promptStarts: number[], collectStatistics: () => boolean, fastMode?: boolean): AsyncGenerator<HarnessEvent> {
+  let lastFastState: string | undefined
   let statistics: ClaudeStatistics | null = null
   let seenAssistantUsageIds = new Set<string>()
   let latestUsageSnapshot: ContextWindowUsageSnapshot | null = null
@@ -614,6 +630,15 @@ async function* createClaudeHarnessStream(q: Query, promptStarts: number[], coll
     const sessionToken = typeof sdkMessage.session_id === "string" ? sdkMessage.session_id : null
     if (sessionToken) {
       yield { type: "session_token", sessionToken }
+    }
+
+    const fastState = sdkMessage?.fast_mode_state
+    if (fastMode !== undefined && ["off", "on", "cooldown"].includes(fastState) && fastState !== lastFastState) {
+      if (lastFastState || fastState !== (fastMode ? "on" : "off")) {
+        yield { type: "transcript", entry: timestamped({ kind: "status", activityKey: "claude-fast",
+          status: `Claude Fast mode: ${fastState}` }) }
+      }
+      lastFastState = fastState
     }
 
     if (sdkMessage?.type === "assistant") {
@@ -740,6 +765,7 @@ export async function startClaudeSession(args: {
   planMode: boolean
   permissionMode: ClaudePermissionMode
   sessionToken: string | null
+  fastMode?: boolean
   forkSession: boolean
   environment: NodeJS.ProcessEnv
   collectStatistics?: () => boolean
@@ -812,6 +838,7 @@ export async function startClaudeSession(args: {
     prompt: promptQueue,
     options: {
       includePartialMessages,
+      ...(args.fastMode !== undefined ? { settings: { fastMode: args.fastMode } } : {}),
       cwd: args.localPath,
       model: args.model,
       effort: args.effort as EffortLevel | undefined,
@@ -831,7 +858,7 @@ export async function startClaudeSession(args: {
 
   return {
     provider: "claude",
-    stream: createClaudeHarnessStream(q, promptStarts, collectStatistics),
+    stream: createClaudeHarnessStream(q, promptStarts, collectStatistics, args.fastMode),
     getAccountInfo: async () => {
       try {
         return await q.accountInfo()
@@ -1775,21 +1802,37 @@ export class AgentCoordinator {
       await predecessor
 
       try {
+        if (request.signal?.aborted) return discardedToolResult(request.tool)
         const active = this.activeTurns.get(args.chatId)
         if (!active || active.cancelRequested) {
           throw new Error("Chat turn ended unexpectedly")
         }
 
-        active.status = "waiting_for_user"
-        if (active.scheduleRunId) this.onScheduleRunState?.(active.scheduleRunId, "waiting_for_user")
-        this.emitStateChange(args.chatId)
-
         return await new Promise<unknown>((resolve) => {
-          active.pendingTool = {
+          const revoke = () => {
+            if (active.pendingTool !== pending) return
+            active.pendingTool = null
+            active.status = "running"
+            const content = discardedToolResult(request.tool)
+            if (!pending.responding) {
+              void this.store.appendMessage(args.chatId, timestamped({ kind: "tool_result", toolId: pending.toolUseId, content }))
+                .catch(error => this.reportBackgroundError?.(String(error)))
+            }
+            pending.resolve(content)
+            this.emitStateChange(args.chatId)
+          }
+          const pending: PendingToolRequest = {
             toolUseId: request.tool.toolId,
             tool: request.tool,
-            resolve,
+            resolve: value => {
+              request.signal?.removeEventListener("abort", revoke)
+              resolve(value)
+            },
           }
+          active.pendingTool = pending
+          request.signal?.addEventListener("abort", revoke, { once: true })
+          active.status = "waiting_for_user"
+          this.emitStateChange(args.chatId)
         })
       } finally {
         release()
@@ -1820,6 +1863,7 @@ export class AgentCoordinator {
         planMode: args.planMode,
         permissionMode: normalizeClaudePermissionMode(args.permissionMode),
         sessionToken: chat.pendingForkSessionToken ?? chat.sessionToken,
+        fastMode: !args.review && args.preferences?.provider === "claude" ? args.preferences.modelOptions.fastMode : undefined,
         forkSession: Boolean(chat.pendingForkSessionToken),
         onToolRequest,
       })
@@ -1961,12 +2005,13 @@ export class AgentCoordinator {
     planMode: boolean
     permissionMode: ClaudePermissionMode
     sessionToken: string | null
+    fastMode?: boolean
     forkSession: boolean
     onToolRequest: (request: HarnessToolRequest) => Promise<unknown>
   }): Promise<HarnessTurn> {
     let session = this.claudeSessions.get(args.chatId)
 
-    if (!session || !!session.reviewOnly !== !!args.reviewOnly || session.localPath !== args.localPath || session.effort !== args.effort || session.permissionMode !== args.permissionMode || args.forkSession) {
+    if (!session || !!session.reviewOnly !== !!args.reviewOnly || session.localPath !== args.localPath || session.fastMode !== args.fastMode || session.effort !== args.effort || session.permissionMode !== args.permissionMode || args.forkSession) {
       if (session) {
         session.session.close()
         this.claudeSessions.delete(args.chatId)
@@ -1978,6 +2023,7 @@ export class AgentCoordinator {
         localPath: args.localPath,
         model: args.model,
         effort: args.effort,
+        fastMode: args.fastMode,
         planMode: args.planMode,
         permissionMode: args.permissionMode,
         sessionToken: args.sessionToken,
@@ -1994,10 +2040,12 @@ export class AgentCoordinator {
         id: crypto.randomUUID(),
         chatId: args.chatId,
         session: started,
+        expectedResumeToken: args.forkSession ? undefined : args.sessionToken ?? undefined,
         reviewOnly: args.reviewOnly,
         localPath: args.localPath,
         model: args.model,
         effort: args.effort,
+        fastMode: args.fastMode,
         planMode: args.planMode,
         permissionMode: args.permissionMode,
         sessionToken: args.sessionToken,
@@ -2299,7 +2347,12 @@ export class AgentCoordinator {
   private async runClaudeSession(session: ClaudeSessionState) {
     try {
       for await (const event of session.session.stream) {
+        if (this.claudeSessions.get(session.chatId) !== session) break
         if (event.type === "session_token" && event.sessionToken) {
+          if (session.expectedResumeToken && session.expectedResumeToken !== event.sessionToken) {
+            throw new Error("Claude returned a different session. Check the active account and original conversation before retrying.")
+          }
+          session.expectedResumeToken = undefined
           session.sessionToken = event.sessionToken
           await this.store.setSessionToken(session.chatId, event.sessionToken)
           this.emitStateChange(session.chatId)
@@ -2369,6 +2422,7 @@ export class AgentCoordinator {
         this.emitStateChange(session.chatId)
       }
     } catch (error) {
+      if (this.claudeSessions.get(session.chatId) !== session) return
       const active = this.activeTurns.get(session.chatId)
       if (active && !active.cancelRequested) {
         const message = error instanceof Error ? error.message : String(error)
@@ -2386,6 +2440,8 @@ export class AgentCoordinator {
         if (active.scheduleRunId) this.onScheduleRunState?.(active.scheduleRunId, "failed")
       }
     } finally {
+      // A replacement query owns the next turn even when the old SDK stream closes late.
+      if (this.claudeSessions.get(session.chatId) !== session) return
       this.claudeSessions.delete(session.chatId)
       const active = this.activeTurns.get(session.chatId)
       if (active?.provider === "claude") {
@@ -2889,14 +2945,17 @@ export class AgentCoordinator {
       throw new Error("Tool response does not match active request")
     }
 
-    await this.store.appendMessage(
-      command.chatId,
-      timestamped({
-        kind: "tool_result",
-        toolId: command.toolUseId,
-        content: command.result,
-      })
-    )
+    if (pending.responding) throw new Error("Tool response already in progress")
+    pending.responding = true
+    try {
+      await this.store.appendMessage(command.chatId, timestamped({
+        kind: "tool_result", toolId: command.toolUseId, content: command.result,
+      }))
+    } catch (error) {
+      pending.responding = false
+      throw error
+    }
+    if (active.pendingTool !== pending) throw new Error("Tool request expired")
 
     active.pendingTool = null
     active.status = "running"

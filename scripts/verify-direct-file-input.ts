@@ -197,7 +197,7 @@ export async function verifyDirectFileInput(page: Page, chromium: boolean) {
     const before = page.url()
     await input.evaluate(() => {
       parent.postMessage({ type: "stillon:file-navigation", path: "/index.html", query: "/../../private.md", fragment: "" }, "*")
-      parent.postMessage({ type: "stillon:file-link", path: "/sample.docx", query: "", fragment: "" }, "*")
+      parent.postMessage({ type: "stillon:file-link", path: "/unsupported.bin", query: "", fragment: "" }, "*")
     })
     await page.waitForTimeout(100)
     assert.equal(hostActions, 0, "Untrusted document messages cannot launch host applications")

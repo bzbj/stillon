@@ -87,7 +87,7 @@ test("file targets read exact bytes; direct HTML isolates origin and authorizes 
     expect(bytes.headers.get("content-disposition")).toContain("raw.docx")
     expect(bytes.headers.get("x-stillon-file-size")).toBe("4")
     expect([...new Uint8Array(await bytes.arrayBuffer())]).toEqual([0, 1, 2, 255])
-    expect((await files.content(new Request("http://stillon.invalid"), office, false)).status).toBe(415)
+    expect((await files.content(new Request("http://stillon.invalid"), office, false)).status).toBe(200)
     valid = false
     expect((await request("/data.json")).status).toBe(410)
   } finally { await files.close(); await rm(root, { recursive: true, force: true }) }

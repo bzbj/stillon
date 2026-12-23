@@ -175,6 +175,7 @@ export function processTranscriptMessages(entries: TranscriptEntry[], cache?: Tr
           ...createBaseMessage(entry),
           kind: "status",
           status: entry.status,
+          activityKey: entry.activityKey,
         })
         break
       case "context_window_updated":

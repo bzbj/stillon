@@ -11,7 +11,13 @@ export const CODEX_REASONING_OPTIONS = [
   { id: "persistent", label: "Persistent" },
 ] as const
 
-export const codexEffortSchema = z.enum(CODEX_REASONING_OPTIONS.map(({ id }) => id))
+// The CLI owns the list per model. Keep IDs safe for both JSON-RPC and exec's quoted TOML override.
+export const codexEffortSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u)
+
+export function codexEffortLabel(id: string) {
+  return CODEX_REASONING_OPTIONS.find(option => option.id === id)?.label
+    ?? id.replace(/[-_]+/g, " ").replace(/\b[a-z]/g, letter => letter.toUpperCase())
+}
 
 const modelSchema = z.object({
   id: z.string().min(1),
@@ -19,7 +25,7 @@ const modelSchema = z.object({
   description: z.string().optional(),
   aliases: z.array(z.string().min(1)).optional(),
   supportsEffort: z.boolean(),
-  supportedReasoningEfforts: z.array(codexEffortSchema).min(1),
+  supportedReasoningEfforts: z.array(codexEffortSchema).min(1).max(32),
   supportsFastMode: z.boolean(),
 }).strict()
 

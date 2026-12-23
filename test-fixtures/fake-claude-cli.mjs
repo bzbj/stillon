@@ -13,7 +13,8 @@ const write = (frame) => {
   log({ wrote: frame.type, ...(frame.event ? { event: frame.event.type } : {}) })
   process.stdout.write(`${JSON.stringify({ session_id: sessionId, uuid: crypto.randomUUID(), parent_tool_use_id: null, ...frame })}\n`)
 }
-log({ spawned: true, partial })
+const settingsIndex = process.argv.indexOf("--settings")
+log({ spawned: true, partial, fastMode: settingsIndex < 0 ? undefined : JSON.parse(process.argv[settingsIndex + 1]).fastMode })
 
 const usage = (output) => ({ input_tokens: 10, output_tokens: output, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
 const waiting = new Map()

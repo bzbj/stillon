@@ -253,6 +253,22 @@ returns the host policy snapshot. Set `force: true` to bypass the daily cache
 and retry delay. Concurrent calls share discovery. Failures preserve the saved
 catalog. Advanced preview, selection and local file reload remain separate.
 
+### Agent compatibility
+
+Local and authenticated Connect clients use the existing conversation and
+settings permissions. Codex effort choices come from the selected model's
+validated catalog. Refresh retains new identifier-shaped values, including
+those without a bundled label. Claude Fast is an optional preference for
+models advertising support. Changing the default model clears it. Omitted
+values leave the CLI configuration alone. Fast can incur extra charges.
+
+Codex App Server prompts use the existing chat.respondTool scope. Concurrent
+replies and expired IDs are rejected. A resolved request cancels its card.
+Unsupported blocking methods receive errors. Additional permissions receive
+an empty grant. MCP accepts only small choice forms with explicit submission.
+URL, text and unsupported forms are declined. Goal changes during active
+turns and Claude task events share transcript visibility with that chat.
+
 ### Windows upgrade storage
 
 Windows desktop setup defaults to the current account and upgrades in place.
@@ -344,9 +360,22 @@ No file browsing, conversation access, control or guest tools. This is a filter
 for trusted clients, not a narrower host credential or filesystem sandbox.
 Never share the backing grant. Revoke at the host to end API access.
 
-Owners can copy one Connect workspace link for themselves or a teammate.
-The signed-in browser account determines access. Connect checks the exact
-computer and workspace against the owner catalog or an accepted membership.
-The link grants no permissions and includes no credentials. It requires a
-linked computer, a compatible portal and an agent with browser access.
-Local operation and the existing Agent API remain independent of this link.
+In local and managed owner views, Connect Your Agent opens the linked portal’s
+Agent access page to review the computer and workspace. Use OAuth with a compatible desktop client or download manual configuration.
+The prompt requests discovery and explains how to wait for approved tasks.
+Check the selected ID and reject missing or ambiguous matches. Membership alone
+does not authorize external agents. No credentials are included in the link.
+
+## PowerPoint preview
+
+Only a caller authorized to read the preview target can fetch its bytes.
+Local and Connect clients use the same existing content route. The client
+lazy-loads the bundled renderer, passes the bytes to an opaque sandbox over
+a private channel and blocks external resources. Slide navigation, zoom and
+fullscreen stay local. Unsupported or malformed decks can be opened in the
+original application or downloaded subject to existing permissions.
+
+Binary Word uses the same local and Connect preview target grants and size limits.
+Only authorized original bytes reach the browser. A bounded-time worker parses DOC
+and a sandboxed frame displays sanitized markup. Unsupported documents can still
+be opened locally or downloaded remotely. No conversion, editing or upload.

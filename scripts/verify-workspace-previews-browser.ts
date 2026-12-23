@@ -7,14 +7,15 @@ import { spawn } from "node:child_process"
 import { chromium, firefox, type Page } from "playwright"
 import { verifyPreviewInput } from "./verify-preview-input"
 
-const filesOnly = process.argv.includes("--files-only")
+const officeOnly = process.argv.includes("--office-only")
+const filesOnly = officeOnly || process.argv.includes("--files-only")
 const revealLabel = process.platform === "darwin" ? "Show in Finder" : "Show in folder"
 const output = path.resolve("test-artifacts/workspace-previews", process.argv.includes("--firefox") ? "firefox" : "chromium")
 await mkdir(output, { recursive: true })
 const privateFixture = path.join(output, "private-browser-fixture-" + Date.now() + ".json")
 const stopFile = path.join(output, "fixture.stop-" + Date.now())
 const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("STILLON_UPDATE_") && !name.startsWith("STILLON_CONNECT_") && name !== "STILLON_RUNTIME_PROFILE"))
-const child = spawn("bun", ["scripts/verify-workspace-previews.ts", ...process.argv.filter(value => ["--local-only", "--external-sites", "--files-only"].includes(value) || value.startsWith("--connect-fixture-module=")), "--browser-output=" + privateFixture, "--stop-file=" + stopFile], { env: environment, stdio: "inherit", windowsHide: true, detached: process.platform !== "win32" })
+const child = spawn("bun", ["scripts/verify-workspace-previews.ts", ...(officeOnly ? ["--files-only"] : []), ...process.argv.filter(value => ["--local-only", "--external-sites", "--files-only"].includes(value) || value.startsWith("--connect-fixture-module=")), "--browser-output=" + privateFixture, "--stop-file=" + stopFile], { env: environment, stdio: "inherit", windowsHide: true, detached: process.platform !== "win32" })
 let fixtureExited = false
 const fixtureExit = new Promise<void>(resolve => child.once("exit", () => { fixtureExited = true; resolve() }))
 async function waitForFixtureExit(milliseconds: number) {
@@ -270,7 +271,7 @@ try {
       const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
       assert.equal(hash(Buffer.concat(chunks)), hash(await readFile(path.join(config.projectPath, fileName))))
     }
-    for (const [label, fileName, previewable] of [["Text sample", "中文 text.txt", true], ["Image sample", "中文 image.png", true], ["Office sample", "sample.docx", false]] as const) {
+    for (const [label, fileName, previewable] of [["Text sample", "中文 text.txt", true], ["Image sample", "中文 image.png", true], ["Office sample", "sample.docx", true]] as const) {
       const link = page.getByRole("link", { name: label, exact: true })
       await link.click({ button: "right" })
       assert.deepEqual(await resolvedFileMenuLabels(), menuLabels(previewable))
@@ -279,6 +280,7 @@ try {
       if (previewable) {
         await link.click()
         if (label === "Image sample") await page.waitForFunction(() => [...document.images].some(image => image.alt.includes("中文 image.png") && image.naturalWidth > 0))
+        else if (label === "Office sample") await page.locator("[data-office-preview=docx]").getByText("Preview acceptance sample").waitFor()
         else await page.getByText("中文 text <script>", { exact: false }).waitFor()
         await page.getByRole("button", { name: "Back", exact: true }).click()
         await page.getByRole("heading", { name: "Preview guide", exact: true }).waitFor()
@@ -293,12 +295,153 @@ try {
     await page.getByRole("heading", { name: "Preview guide", exact: true }).waitFor()
     const markdownOffice = page.getByRole("link", { name: "Office", exact: true })
     await markdownOffice.click({ button: "right" })
-    assert.deepEqual(await resolvedFileMenuLabels(), menuLabels(false))
+    assert.deepEqual(await resolvedFileMenuLabels(), menuLabels(true))
     if (entry.name !== "loopback") {
       await verifyDownload(() => page.getByRole("menuitem", { name: "Download", exact: true }).click(), "sample.docx")
-      await verifyDownload(() => markdownOffice.click(), "sample.docx")
     } else await page.keyboard.press("Escape")
-    checks.push({ entry: entry.name, check: "Chat/Markdown text, image and Office menu policies; native image sidebar; remote menu/default downloads preserve original bytes", result: "Pass" })
+    for (const name of ["Office","Binary Word","Review","Workbook","CSV","TSV","Legacy","Deck","Pages"]) {
+      stage = entry.name + ":office:" + name
+      await page.getByRole("link", { name, exact: true }).click()
+      if (name === "Binary Word") {
+        const frame = page.frameLocator('iframe[title="Word document"]')
+        await frame.getByText("中文合同测试", { exact: false }).first().waitFor()
+        assert.equal(await page.locator('iframe[title="Word document"]').getAttribute("sandbox"), "")
+        assert.equal(await page.getByLabel("Display for Review").inputValue(), "All Markup")
+        checks.push({entry:entry.name, check:"Binary DOC opens in read-only sidebar", result:"Pass"})
+      } else if (name === "Review") {
+        const panel = page.locator("[data-office-preview=docx]")
+        const mode = panel.getByLabel("Display for Review")
+        const layout = panel.getByRole("combobox", { name: "Comments" })
+        await panel.locator("del").waitFor()
+        assert.equal(await mode.inputValue(), "All Markup")
+        assert.equal(await panel.locator("del").textContent(), "30 days")
+        assert.equal(await panel.locator("ins").textContent(), "15 days")
+        assert.match(await panel.locator("ins").getAttribute("title") ?? "", /Administrator/)
+        assert.equal(await panel.locator("mark").count(), 2)
+        await panel.locator('[data-comments="Inline"]').getByText("Confirm the receipt date.").waitFor()
+        await page.screenshot({ path: path.join(output, entry.name + "-review-inline.png") })
+        await layout.selectOption("Balloons")
+        const balloon = panel.locator('[data-comments="Balloons"]')
+        await balloon.getByText("Use the email timestamp.").waitFor()
+        assert(await balloon.evaluate(el => el.getBoundingClientRect().left > el.nextElementSibling!.getBoundingClientRect().right))
+        await page.screenshot({ path: path.join(output, entry.name + "-review-balloons.png") })
+        for (const view of ["Simple Markup", "No Markup", "Original"]) {
+          await mode.selectOption(view)
+          await page.screenshot({ path: path.join(output, entry.name + "-review-" + view.replace(" ", "-") + ".png") })
+          const text = await panel.locator("article").innerText()
+          assert.equal(text.includes("30 days"), view === "Original")
+          assert.equal(text.includes("15 days"), view !== "Original")
+          assert.equal(await panel.locator("ins,del").count(),0)
+          assert.equal(await panel.locator("[data-change-bar]").count(), view === "Simple Markup" ? 1 : 0)
+          assert.equal(await panel.locator("aside").count(), view === "Simple Markup" ? 1 : 0)
+        }
+        await mode.selectOption("All Markup")
+        await balloon.waitFor()
+        checks.push({entry:entry.name,check:"Word review modes, range, author, inline and margin thread", result:"Pass"})
+      } else if (name === "CSV" || name === "TSV") {
+        const panel = page.locator("[data-office-preview=" + name.toLowerCase() + "]")
+        await panel.getByRole("cell",{name:name==="CSV"?"中文,示例":"中文制表符", exact:true}).waitFor()
+        await panel.getByRole("cell",{name:"00123",exact:true}).waitFor()
+        if (name === "TSV") {
+          const scrolled = await panel.locator("table").evaluate(table => {
+            const container = table.parentElement!
+            container.scrollTo(120, 200)
+            return container.scrollTop > 0 && container.scrollLeft > 0
+          })
+          assert(scrolled, "Wide and tall worksheets must scroll on both axes")
+          await panel.getByRole("button", { name: "›" }).click()
+          await panel.getByText("记录 160", { exact: true }).waitFor()
+        } else {
+          await panel.getByLabel("字符编码").selectOption("gb18030")
+          await panel.getByText("中文,示例", {exact:true}).waitFor()
+        }
+        await page.screenshot({path:path.join(output,entry.name+"-"+name+".png")})
+        await page.getByRole("button",{name:"Zoom out",exact:true}).click()
+        await page.waitForFunction(()=>document.querySelector<HTMLElement>("[data-office-preview] table")?.style.zoom==="0.9")
+        await page.getByRole("button",{name:"Zoom in",exact:true}).click()
+      } else if (name === "Workbook" || name === "Legacy") {
+        await page.getByText("25.0%", {exact:true}).waitFor()
+        if (name === "Legacy") await page.screenshot({path:path.join(output,entry.name+"-XLS.png")})
+        await page.getByLabel("Worksheet").selectOption({label:"明细"})
+        await page.getByRole("cell", {name:"5",exact:true}).waitFor()
+      } else if (name === "Deck") {
+        const slide = page.frameLocator('iframe[title="PowerPoint slide"]')
+        await slide.getByText("Preview acceptance sample", {exact:false}).first().waitFor()
+        const frame = page.locator('iframe[title="PowerPoint slide"]')
+        const box = await frame.boundingBox()
+        assert(box && Math.abs(box.width / box.height - 4/3) < 0.01)
+        assert.equal(await frame.getAttribute("sandbox"), "allow-scripts")
+        const title = await slide.getByText("Preview acceptance sample", {exact:false}).first().boundingBox()
+        assert(title && title.y > box.y && title.y < box.y+box.height && title.x > box.x)
+        await page.getByRole("button", { name: "Zoom in", exact:true }).click()
+        await page.waitForFunction(w => document.querySelector('iframe[title="PowerPoint slide"]')!.getBoundingClientRect().width > w, box.width)
+        await page.getByRole("button", { name: "Zoom out", exact:true }).click()
+        await page.screenshot({path:path.join(output,entry.name+"-deck.png")})
+      } else if (name === "Pages") {
+        await page.getByText("1 / 2", {exact:true}).waitFor()
+        await page.getByRole("button",{name:"下一页"}).click()
+        await page.locator('canvas[data-rendered="2"]').waitFor()
+      } else await page.locator("[data-office-preview]").getByText("Preview acceptance sample").waitFor()
+      await page.getByRole("button", { name: "Back", exact: true }).click()
+      await page.getByRole("heading", { name: "Preview guide", exact: true }).waitFor()
+    }
+    checks.push({ entry: entry.name, check: "Chat/Markdown text, image and Office menu policies; DOCX, XLSX, XLS, CSV, TSV, PPTX, PDF sidebar; remote menu downloads preserve original bytes", result: "Pass" })
+    if (officeOnly) {
+      stage = entry.name + ":files-and-preview"
+      const closePreview = page.getByRole("button", { name: "Close preview", exact: true })
+      const filesButton = page.getByRole("button", { name: "Files", exact: true })
+      const tree = page.locator("[data-files-pane]")
+      const preview = page.locator("[data-preview-pane]")
+      const item = (name: string) => tree.getByRole("treeitem", { name, exact: true })
+      await closePreview.click()
+      await filesButton.click()
+      await item("pages").click()
+      await item("next.html").waitFor()
+      const closeFiles = page.getByRole("button", { name: "Close files", exact: true })
+      // Wait for the sidebar to settle before Playwright scrolls a moving target into view.
+      await closeFiles.hover()
+      const original = await tree.elementHandle()
+      const scrollTop = () => tree.getByRole("tree").evaluate(node => node.scrollTop)
+      await tree.getByRole("tree").evaluate(node => { node.scrollTop = 100 })
+      const offset = await scrollTop()
+      assert(offset > 0)
+      await item("sample.xlsx").click()
+      await preview.getByLabel("Worksheet").waitFor()
+      await tree.waitFor()
+      await closeFiles.hover()
+      assert.equal(await item("sample.xlsx").getAttribute("aria-selected"), "true")
+      assert(await original?.evaluate(node => node.isConnected))
+      assert.equal(await scrollTop(), offset)
+      const left = await tree.boundingBox(), right = await preview.boundingBox()
+      assert(left && right && left.x + left.width <= right.x + 1 && left.width >= 199 && right.width >= 369)
+      await page.screenshot({ path: path.join(output, entry.name + "-split.png") })
+      await item("sample.docx").click()
+      await preview.getByText("Preview acceptance sample").waitFor()
+      await closePreview.click()
+      assert.equal(await scrollTop(), offset)
+      await item("next.html").waitFor()
+      assert(await original?.evaluate(node => node.isConnected))
+      await item("sample.xlsx").click()
+      await preview.getByLabel("Worksheet").selectOption({ label: "明细" })
+      await closeFiles.click()
+      await tree.waitFor({ state: "detached" })
+      assert.equal(await preview.getByLabel("Worksheet").inputValue(), "1")
+      await closePreview.click()
+      checks.push({ entry: entry.name, check: "File tree stays left of preview, switch files and close either pane independently", result: "Pass" })
+
+      stage = entry.name + ":narrow-preview"
+      await page.setViewportSize({ width: 390, height: 844 })
+      await filesButton.click()
+      await item("sample.docx").click()
+      await preview.getByText("Preview acceptance sample").waitFor()
+      await tree.waitFor({ state: "hidden" })
+      await closePreview.click()
+      await item("next.html").waitFor()
+      checks.push({ entry: entry.name, check: "Closing narrow preview restores expanded tree", result: "Pass" })
+      assert.equal(browserRequests, 0)
+      await context.close()
+      continue
+    }
     stage = entry.name + ":external-links"
     const externalPattern = /^https?:\/\/example\.com\/report\.(?:html|md)$/u
     await context.route(externalPattern, route => route.fulfill({ status: 200, contentType: "text/html", headers: { "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'" }, body: '<h1>Controlled external website</h1>' }))
@@ -620,9 +763,9 @@ try {
     }
     await context.close()
   }
-  const report = JSON.stringify({ browser: browser.version(), secondDevice: false, filesOnly, hostOS: process.platform, commit: config.sourceVersion, dirty: config.dirty, clientBuild: config.clientVersion, serverBuild: config.sourceVersion, adapterBuild: config.adapterVersion, gatewayBuild: config.gatewayVersion, checks }, null, 2)
-  await writeFile(path.join(output, (filesOnly ? "browser-results-files-only.json" : "browser-results.json")), report)
-  await writeFile(path.join(output, "browser-results-" + type.name() + (filesOnly ? "-files-only" : "") + ".json"), report)
+  const report = JSON.stringify({ browser: browser.version(), secondDevice: false, officeOnly, filesOnly, hostOS: process.platform, commit: config.sourceVersion, dirty: config.dirty, clientBuild: config.clientVersion, serverBuild: config.sourceVersion, adapterBuild: config.adapterVersion, gatewayBuild: config.gatewayVersion, checks }, null, 2)
+  await writeFile(path.join(output, (officeOnly ? "browser-results-office.json" : filesOnly ? "browser-results-files-only.json" : "browser-results.json")), report)
+  await writeFile(path.join(output, "browser-results-" + type.name() + (officeOnly ? "-office" : filesOnly ? "-files-only" : "") + ".json"), report)
   console.log(JSON.stringify({ browser: browser.version(), secondDevice: false, checks }, null, 2))
 } catch (error) {
   console.error("Browser validation failed at " + stage)

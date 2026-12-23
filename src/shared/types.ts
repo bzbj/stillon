@@ -1,5 +1,5 @@
 import { claudeModelPolicySchema, type ClaudeModelPolicy } from "./claude-model-policy"
-import { CODEX_REASONING_OPTIONS, CODEX_MODEL_POLICY, codexModelPolicySchema, type CodexModelPolicy } from "./codex-model-policy"
+import { codexEffortSchema, CODEX_REASONING_OPTIONS, CODEX_MODEL_POLICY, codexModelPolicySchema, type CodexModelPolicy } from "./codex-model-policy"
 export { CODEX_REASONING_OPTIONS, CODEX_MODEL_POLICY } from "./codex-model-policy"
 
 export const STORE_VERSION = 2 as const
@@ -224,7 +224,7 @@ export const CLAUDE_REASONING_OPTIONS = [
 ] as const satisfies readonly ProviderEffortOption[]
 
 export type ClaudeReasoningEffort = (typeof CLAUDE_REASONING_OPTIONS)[number]["id"]
-export type CodexReasoningEffort = (typeof CODEX_REASONING_OPTIONS)[number]["id"]
+export type CodexReasoningEffort = string
 export const DEEPSEEK_REASONING_OPTIONS = [
   { id: "off", label: "Off" }, { id: "low", label: "Low" },
   { id: "high", label: "High" }, { id: "max", label: "Max" },
@@ -274,6 +274,7 @@ export type CodexPermissionMode = (typeof CODEX_PERMISSION_OPTIONS)[number]["id"
 export type AgentPermissionMode = ClaudePermissionMode | CodexPermissionMode
 
 export interface ClaudeModelOptions {
+  fastMode?: boolean
   reasoningEffort: ClaudeReasoningEffort
   contextWindow: ClaudeContextWindow
 }
@@ -347,7 +348,7 @@ export function isClaudeReasoningEffort(value: unknown): value is ClaudeReasonin
 }
 
 export function isCodexReasoningEffort(value: unknown): value is CodexReasoningEffort {
-  return CODEX_REASONING_OPTIONS.some((option) => option.id === value)
+  return codexEffortSchema.safeParse(value).success
 }
 
 export function isClaudePermissionMode(value: unknown): value is ClaudePermissionMode {
@@ -1099,6 +1100,7 @@ export interface ResultEntry extends TranscriptEntryBase {
 }
 
 export interface StatusEntry extends TranscriptEntryBase {
+  activityKey?: string
   kind: "status"
   status: string
 }
@@ -1285,7 +1287,7 @@ export type HydratedTranscriptMessage =
   | ({ kind: "account_info"; accountInfo: AccountInfo; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ kind: "assistant_text"; finalAnswer?: boolean; text: string; asyncQuestion?: AsyncQuestionContext; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ kind: "result"; success: boolean; cancelled?: boolean; result: string; durationMs: number; costUsd?: number; id: string; messageId?: string; timestamp: string; hidden?: boolean })
-  | ({ kind: "status"; status: string; id: string; messageId?: string; timestamp: string; hidden?: boolean })
+  | ({ kind: "status"; activityKey?: string; status: string; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ kind: "context_window_updated"; usage: ContextWindowUsageSnapshot; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ kind: "compact_boundary"; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ kind: "compact_summary"; summary: string; id: string; messageId?: string; timestamp: string; hidden?: boolean })

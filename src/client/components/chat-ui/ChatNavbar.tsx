@@ -27,7 +27,7 @@ export function ChatNavbar({
   onToggleOutputs,
   onToggleFiles,
 }: Props) {
-  const browserPanelVisible = rightPanel === "browser"
+  const browserPanelVisible = rightPanel === "browser" || rightPanel === "files-browser"
 
   return (
     <CardHeader
@@ -93,7 +93,7 @@ export function WorkspaceTools({ rightPanel, onToggleSchedules, onToggleOutputs,
       ["files", "Files", FolderTree, onToggleFiles],
     ] as const).map(([panel, label, Icon, toggle]) => toggle && (
       <Button key={panel} variant="ghost" size="none" onClick={toggle} title={label} aria-label={label}
-        aria-pressed={rightPanel === panel} className="h-9 shrink-0 border-0 px-1.5 aria-pressed:bg-muted"><Icon className="h-4" /></Button>
+        aria-pressed={rightPanel === panel || (panel === "files" && rightPanel === "files-browser")} className="h-9 shrink-0 border-0 px-1.5 aria-pressed:bg-muted"><Icon className="h-4" /></Button>
     ))}
   </>
 }

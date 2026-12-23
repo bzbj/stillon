@@ -1,9 +1,10 @@
+import { FilePreviewPanes } from "../components/chat-ui/FilePreviewPanes"
 import { Globe } from "lucide-react"
 import { WorkspaceSetup } from "../components/WorkspaceSetup"
 import { WorkspaceTools } from "../components/chat-ui/ChatNavbar"
 import { normalizeQuickCommands } from "../../shared/quick-commands"
 import { DEFAULT_QUICK_COMMANDS } from "../../shared/quick-command-defaults"
-import { sidebarSessionKey, useRightSidebarStore } from "../stores/rightSidebarStore"
+import { toggleWorkspacePanel, sidebarSessionKey, useRightSidebarStore } from "../stores/rightSidebarStore"
 import { buildProjectRenderablePreviewUrl } from "../../shared/project-file-urls"
 import { executeResourceAction, openWorkspaceFile } from "../components/ResourceLink"
 import { useWorkspaceDispatch } from "./useWorkspaceDispatch"
@@ -33,15 +34,16 @@ export function LocalProjectsPage() {
   const sessionKey = sidebarSessionKey(project?.groupKey ?? "", null)
   const navigateBrowser = useRightSidebarStore(store => store.navigateBrowser)
   const panel = searchParams.get("schedules") === "1" ? "schedules" : searchParams.get("panel")
-  const open = !guest && project && (panel === "schedules" || panel === "outputs" || panel === "files" || panel === "browser") ? panel : undefined
+  const open = !guest && project && (panel === "files-browser" || panel === "schedules" || panel === "outputs" || panel === "files" || panel === "browser") ? panel : undefined
   function show(next?: string) {
     if (!project) return
     const params = new URLSearchParams({ workspace: project.groupKey })
-    if (next) params.set("panel", next)
+    if (next && next !== "hidden") params.set("panel", next)
     setSearchParams(params, { replace: true })
   }
   const close = () => show()
-  const toggle = (next: string) => show(open === next ? undefined : next)
+  const paired = open === "files-browser"
+  const toggle = (next: "files" | "browser" | "outputs" | "schedules") => show(toggleWorkspacePanel(open ?? "hidden", next))
   const organize = normalizeQuickCommands(state.appSettings?.quickCommands).global.find(action =>
     action.id === "organize-workspace" && action.prompt === DEFAULT_QUICK_COMMANDS[1]?.prompt)
   const setup = normalizeQuickCommands(state.appSettings?.quickCommands).global.find(action =>
@@ -54,7 +56,7 @@ export function LocalProjectsPage() {
         <WorkspaceTools rightPanel={open} onToggleSchedules={() => toggle("schedules")}
           onToggleOutputs={() => toggle("outputs")} onToggleFiles={() => toggle("files")} />
         <button type="button" className="rounded-lg px-1.5 py-2 aria-pressed:bg-muted" aria-label="Browser"
-          title="Browser" aria-pressed={open === "browser"} onClick={() => toggle("browser")}><Globe className="size-4" /></button>
+          title="Browser" aria-pressed={open === "browser" || paired} onClick={() => toggle("browser")}><Globe className="size-4" /></button>
       </div>}
       <StartupPart name="route" />
       <LocalDev
@@ -92,25 +94,27 @@ export function LocalProjectsPage() {
         onResolveLocalPath={state.handleResolveLocalPath}
       />
     </div>
-    {open && project && <aside key={project.groupKey} aria-label="Workspace tools" className="absolute inset-0 z-30 bg-background lg:static lg:w-[400px] md:shrink-0"><Suspense fallback={<p role="status" className="p-4">Loading…</p>}>
-    {open === "browser" ? <BrowserPanel projectId={project.groupKey} sessionKey={sessionKey}
-      socket={state.socket} localPath={project.localPath} onClose={close} />
-    : open === "schedules" ? <SchedulesPanel
+    {open && project && <aside key={project.groupKey} aria-label="Workspace tools" className={`absolute inset-0 z-30 bg-background lg:static md:shrink-0 ${paired ? "lg:w-[min(680px,68%)]" : "lg:w-[400px]"}`}><Suspense fallback={<p role="status" className="p-4">Loading…</p>}>
+    {open === "schedules" ? <SchedulesPanel
       projectId={project.groupKey} projectTitle={project.title} socket={state.socket} status={state.connectionStatus} onClose={close}
       onNewConversation={text => state.handleCreateScheduledChat(project.groupKey, text)}
       onEditConversation={state.handleOpenScheduleConversation}
-    /> : <FilesPanel projectId={project.groupKey} projectTitle={project.title}
-      running={false} onGoToMessage={source => navigateToSource(`/chat/${encodeURIComponent(source.chatId)}`, { state: { outputSource: source } })}
-      allowRemoval
-      outputsOnly={open === "outputs"} onShowFiles={() => show("files")} onClose={close}
-      onOpenFile={async (path, previewable, action) => {
-        const url = buildProjectRenderablePreviewUrl(project.groupKey, path)
-        if (action && action !== "preview") await executeResourceAction(url, action, project.groupKey)
-        else await openWorkspaceFile(url, previewable, project.groupKey, address => {
-          navigateBrowser(sessionKey, address)
-          show("browser")
-        })
-      }} />}
+    /> : <FilePreviewPanes
+      files={open !== "browser" ? <FilesPanel projectId={project.groupKey} projectTitle={project.title}
+        running={false} onGoToMessage={source => navigateToSource(`/chat/${encodeURIComponent(source.chatId)}`, { state: { outputSource: source } })}
+        allowRemoval
+        outputsOnly={open === "outputs"} onShowFiles={() => show("files")} onClose={paired ? () => show("browser") : close}
+        onOpenFile={async (path, previewable, action) => {
+          const url = buildProjectRenderablePreviewUrl(project.groupKey, path)
+          if (action && action !== "preview") await executeResourceAction(url, action, project.groupKey)
+          else await openWorkspaceFile(url, previewable, project.groupKey, address => {
+            navigateBrowser(sessionKey, address)
+            show(open === "outputs" ? "browser" : "files-browser")
+          })
+      }} /> : null}
+      preview={paired || open === "browser" ? <BrowserPanel projectId={project.groupKey} sessionKey={sessionKey}
+        socket={state.socket} localPath={project.localPath} onClose={paired ? () => show("files") : close} /> : null}
+    />}
     </Suspense></aside>}
     </div>
   )

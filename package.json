@@ -76,14 +76,17 @@
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/headless": "^6.0.0",
     "default-shell": "^2.2.0",
+    "fflate": "^0.8.4",
     "file-type": "^22.0.0",
     "ignore": "^7.0.17",
     "mdast-util-from-markdown": "2.0.3",
     "openai": "^6.34.0",
+    "pdfjs-dist": "^6.5.438",
+    "playwright": "1.62.1",
     "qrcode.react": "4.2.0",
+    "ssf": "^0.11.2",
     "undici": "^7.30.1",
-    "zod": "^4.6.6",
-    "playwright": "1.62.1"
+    "zod": "^4.6.6"
   },
   "overrides": {
     "@babel/core": "^7.29.7",
@@ -106,9 +109,12 @@
     "@typescript/typescript-win32-x64": "7.0.2"
   },
   "devDependencies": {
+    "@aiden0z/pptx-renderer": "1.4.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@e965/xlsx": "0.20.3",
+    "@file-viewer/doc": "3.4.2",
     "@fontsource-variable/bricolage-grotesque": "^5.2.10",
     "@legendapp/list": "3.3.3",
     "@radix-ui/react-context-menu": "^2.2.16",
@@ -120,6 +126,7 @@
     "@tailwindcss/typography": "^0.5.19",
     "@types/bun": "latest",
     "@types/node": "^26.1.1",
+    "@types/papaparse": "^5.5.3",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.3",
@@ -130,6 +137,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.24.0",
+    "papaparse": "^5.7.2",
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-markdown": "^10.1.0",
