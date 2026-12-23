@@ -328,7 +328,10 @@ workspaces without an entry. Organize starts at five conversations and Dreaming
 at twenty. Dismissal and organize cooldown are local browser preferences.
 Dreaming is also available under Automations. Only an owner may read eligible
 conversation settings or confirm creation through the schedules endpoint with
-dreaming=1. The existing conversation supplies provider, model and permissions.
+dreaming=1. The most recent eligible conversation supplies provider, model and permissions.
+Confirmation creates a separate Dreaming conversation for recurring reports,
+without copying session history. The suggested schedule is Sunday at 02:00
+in the browser time zone. Owners can change the schedule before confirming.
 Creation checks origin and target, rejects a second plan (including paused plans)
 and replays an identical operation ID. No model runs at setup. Runs use quota.
 Neither guests nor external API grants can configure it.
@@ -341,10 +344,9 @@ No file browsing, conversation access, control or guest tools. This is a filter
 for trusted clients, not a narrower host credential or filesystem sandbox.
 Never share the backing grant. Revoke at the host to end API access.
 
-Owners can choose **Connect Your Agent** in a workspace menu on either
-entry and paste the copied message into their trusted agent's chat. The
-message asks for a read-only check using existing StillOn tools and the
-selected workspace ID. It omits names, descriptions, paths and credentials.
-Guests have no setup action. Copying cannot install tools, grant access,
-verify a connection or submit a task. An external agent without StillOn
-tools or existing authorization still needs setup.
+Owners can copy one Connect workspace link for themselves or a teammate.
+The signed-in browser account determines access. Connect checks the exact
+computer and workspace against the owner catalog or an accepted membership.
+The link grants no permissions and includes no credentials. It requires a
+linked computer, a compatible portal and an agent with browser access.
+Local operation and the existing Agent API remain independent of this link.

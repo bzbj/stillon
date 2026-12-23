@@ -54,9 +54,16 @@ test("schedule DELETE enforces session, origin, Workspace and revision, and ackn
     expect((await post({...body,chatId:"wrong"})).status).toBe(409)
     expect((await post({...body,timeZone:"Invalid/Invalid"})).status).toBe(400)
     const dream = await (await post(body)).json()
+    expect(dream.chatId).not.toBe(chat.id)
+    const dedicated = server.store.getChat(dream.chatId)!
+    expect(dedicated.title).toBe("Dreaming")
+    expect(dedicated.sessionToken).toBeFalsy()
+    expect(dream.execution.model).toBe(target.model)
+    expect(dream.execution.permissionMode).toBe(target.permissionMode)
     expect(dream.name).toBe("Dreaming")
     expect(dream.trigger.weekdays).toEqual([0])
     expect((await (await post(body)).json()).id).toBe(dream.id)
     expect((await post({...body,operationId:crypto.randomUUID()})).status).toBe(409)
+    expect(server.store.listChatsByProject(project.id)).toHaveLength(2)
   } finally { await server?.stop(); await rm(root, { recursive: true, force: true }) }
 }, 20000)

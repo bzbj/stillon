@@ -664,7 +664,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
                   !(auth ? auth.validateOrigin(req) : req.headers.get("origin") === url.origin))) return new Response(null, {status:403})
                 if (Number(req.headers.get("content-length") ?? Infinity) > 8192) return new Response(null, {status:413})
                 try {
-                  return Response.json(schedules.enableDreaming(projectId, await req.json()))
+                  return Response.json(await schedules.enableDreaming(projectId, await req.json()))
                 } catch (error) {
                   const reason = error instanceof Error ? error.message : ""
                   const conflict = ["DREAMING_EXISTS","TARGET_CHANGED"].includes(reason)

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { dreamTask } from "../shared/workspace-care"
 import { defaultQuickCommands } from "../shared/quick-commands"
 import legacyPrompts from "./test-fixtures/legacy-workspace-presets.json"
 import { migrateQuickCommandDefaults } from "./quick-command-migrations"
@@ -59,9 +60,13 @@ test("replaces the shipped workspace actions once and leaves local copies and ov
   expect(defaults.map(item => item.name)).toEqual(["Set Up Workspace", "Organize Files", "Update Knowledge Base"])
 })
 
-test("focused Dreaming defaults are stable and do not touch custom prompts", () => {
+test("Incremental Dreaming defaults are stable and do not touch custom prompts", () => {
   const current = defaults.find(c => c.id === "dreaming")!
-  expect(current.prompt).toContain("one changed topic")
+  expect(current.prompt).toContain(dreamTask)
+  expect(dreamTask).toStartWith("First, read the workspace guidance")
+  expect(dreamTask).toContain("when authorized and reversible")
+  expect(dreamTask).toContain("since the last Dreaming review")
+  expect(current.prompt).not.toContain("one changed topic")
   const edited = { ...current, prompt: current.prompt + " my rule" }
   expect(migrateQuickCommandDefaults({global:[edited]}).global).toEqual([edited])
 })
