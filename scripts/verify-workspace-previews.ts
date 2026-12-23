@@ -100,7 +100,10 @@ async function fixtureFiles(directory: string) {
   await writeFile(path.join(directory, "unsupported.bin"), new Uint8Array([0, 1, 255]))
   for (const name of ["sample.docx", "sample.doc", "sample.pptx", "sample.xlsx", "sample.pdf", "sample.csv", "sample.tsv", "sample.xls"]) await copyFile(path.resolve("test-fixtures/preview-files", name), path.join(directory, name))
   const extraRows = Array.from({length:160}, (_, i) => ["记录 " + (i+1), String(50000+i), "East", ...Array.from({length: 20}, (_, column) => "Column " + (column + 1))].join("\t"))
-  await writeFile(path.join(directory, "sample.tsv"), extraRows.join("\n"), {flag:"a"})
+  // Git may check out the seed with CRLF. Keep one record separator throughout.
+  const tsv = path.join(directory, "sample.tsv")
+  const seed = (await readFile(tsv, "utf8")).trimEnd().replaceAll("\r\n", "\n")
+  await writeFile(tsv, [seed, ...extraRows].join("\r\n"))
   await writeFile(path.join(directory, "next.md"), '# Next section\n\n[Return](README.md)\n')
 }
 try {
