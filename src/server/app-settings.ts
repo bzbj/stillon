@@ -190,6 +190,7 @@ function normalizeClaudePreference(value?: {
   return {
     model,
     modelOptions: {
+      ...(typeof value?.modelOptions?.fastMode === "boolean" ? { fastMode: value.modelOptions.fastMode } : {}),
       reasoningEffort: !supportsClaudeMaxReasoningEffort(model) && normalizedEffort === "max" ? "high" : normalizedEffort,
       contextWindow: normalizeClaudeContextWindow(model, value?.modelOptions?.contextWindow),
     },
@@ -402,6 +403,8 @@ function applyPatch(
         ...patch.providerDefaults?.claude,
         modelOptions: {
           ...state.providerDefaults.claude.modelOptions,
+          ...(patch.providerDefaults?.claude?.model && patch.providerDefaults.claude.model !== state.providerDefaults.claude.model
+            ? { fastMode: undefined } : {}),
           ...patch.providerDefaults?.claude?.modelOptions,
         },
       },

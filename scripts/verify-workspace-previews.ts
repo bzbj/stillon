@@ -1,3 +1,4 @@
+import { reviewPreviewFixture } from "./review-preview-fixture"
 import { previewImageBytes, longImagePng } from "./preview-image-fixtures"
 import { createHash } from "node:crypto"
 import assert from "node:assert/strict"
@@ -93,9 +94,13 @@ async function fixtureFiles(directory: string) {
   const fonts = path.resolve("node_modules/@fontsource-variable/bricolage-grotesque/files")
   const font = (await readdir(fonts)).find(name => name.endsWith(".woff2"))!
   await copyFile(path.join(fonts, font), path.join(directory, "fixture.woff2"))
-  await writeFile(path.join(directory, "README.md"), '# Preview guide\n\n![Fixture image](中文%20image.png)\n\n| Item | Status |\n|---|---|\n| Markdown | Ready |\n\n```js\nconst preview = true\n```\n\n[Next document](next.md?tab=one#next-section) · [HTML application](index.html) · [Text](中文%20text.txt) · [Image](中文%20image.png) · [Office](sample.docx) · [External](https://example.com/report.html) · [Section](#details)\n\n## Details\n\nA complete rendered document.\n')
+  await writeFile(path.join(directory, "README.md"), '# Preview guide\n\n![Fixture image](中文%20image.png)\n\n| Item | Status |\n|---|---|\n| Markdown | Ready |\n\n```js\nconst preview = true\n```\n\n[Next document](next.md?tab=one#next-section) · [HTML application](index.html) · [Text](中文%20text.txt) · [Image](中文%20image.png) · [Office](sample.docx) · [Binary Word](sample.doc) · [Review](review.docx) · [Workbook](sample.xlsx) · [CSV](sample.csv) · [TSV](sample.tsv) · [Legacy](sample.xls) · [Deck](sample.pptx) · [Pages](sample.pdf) · [External](https://example.com/report.html) · [Section](#details)\n\n## Details\n\nA complete rendered document.\n')
   await writeFile(path.join(directory, "中文 text.txt"), '中文 text <script>throw new Error("must not execute")</script>\n  spaces\n')
-  for (const name of ["sample.docx", "sample.pptx"]) await copyFile(path.resolve("test-fixtures/preview-files", name), path.join(directory, name))
+  await writeFile(path.join(directory,"review.docx"),reviewPreviewFixture())
+  await writeFile(path.join(directory, "unsupported.bin"), new Uint8Array([0, 1, 255]))
+  for (const name of ["sample.docx", "sample.doc", "sample.pptx", "sample.xlsx", "sample.pdf", "sample.csv", "sample.tsv", "sample.xls"]) await copyFile(path.resolve("test-fixtures/preview-files", name), path.join(directory, name))
+  const extraRows = Array.from({length:160}, (_, i) => ["记录 " + (i+1), String(50000+i), "East", "Q1", "Q2", "Q3", "Q4"].join("\t"))
+  await writeFile(path.join(directory, "sample.tsv"), extraRows.join("\n"), {flag:"a"})
   await writeFile(path.join(directory, "next.md"), '# Next section\n\n[Return](README.md)\n')
 }
 try {
@@ -250,7 +255,7 @@ try {
       await request(entry, "/api/preview-browser/" + session.id, undefined, "DELETE")
     }
     stage = entry.name + ":original-downloads-and-host-action-denial"
-    for (const directory of [projectPath, outsidePath]) for (const fileName of ["README.md", "index.html", "中文 text.txt", "中文 image.png", "sample.docx", "sample.pptx"]) {
+    for (const directory of [projectPath, outsidePath]) for (const fileName of ["README.md", "index.html", "中文 text.txt", "中文 image.png", "review.docx", "sample.docx", "sample.doc", "sample.pptx", "sample.xlsx", "sample.pdf", "sample.csv", "sample.tsv", "sample.xls"]) {
       const address = directory === projectPath ? `/api/projects/${project.id}/preview/${encodeURIComponent(fileName)}` : `/api/local-files/preview/${encodeURIComponent(path.join(directory, fileName))}`
       const target = await json(entry, "/api/preview-targets", { projectId: project.id, address })
       const response = await request(entry, `/api/preview-targets/${target.id}/content?download=1`)

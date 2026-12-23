@@ -1,3 +1,4 @@
+import { FilePreviewPanes } from "../../components/chat-ui/FilePreviewPanes"
 import { useWorkspaceDispatch } from "../useWorkspaceDispatch"
 import {updateWorkspaceReplies} from "../../components/chat-ui/DelegatedConversations"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../../stores/workspaceSharingStore"
@@ -515,8 +516,13 @@ export function ChatPage() {
   const isMobileRightSidebarOverlay = useMobileRightSidebarOverlayEnabled()
   const shouldRenderDesktopRightSidebarLayout = shouldRenderRightSidebarLayout && !isMobileRightSidebarOverlay
   const layoutWidth = useLayoutWidth(layoutRootRef)
+  const paired = activeRightPanel === "files-browser"
+  const [pairedSize, setPairedSize] = useState<number>()
+  const sidebarWidth = paired
+    ? Math.min(pairedSize ?? globalRightSidebarSize + 260, Math.max(570, layoutWidth - 320))
+    : globalRightSidebarSize
   const effectiveRightSidebarSize = getRightSidebarSizePercent(
-    globalRightSidebarSize ?? DEFAULT_RIGHT_SIDEBAR_SIZE,
+    sidebarWidth ?? DEFAULT_RIGHT_SIDEBAR_SIZE,
     layoutWidth,
   )
   const fixedTerminalHeight = useFixedTerminalHeight({
@@ -616,8 +622,9 @@ export function ChatPage() {
 
   const handleCloseRightSidebar = useCallback(() => {
     if (!sessionKey) return
-    hideRightPanel(sessionKey)
-  }, [hideRightPanel, sessionKey])
+    if (paired) toggleRightPanel(sessionKey, "browser")
+    else hideRightPanel(sessionKey)
+  }, [hideRightPanel, sessionKey, paired, toggleRightPanel])
 
   const handleToggleBrowserPanel = useCallback(() => {
     if (!sessionKey) return
@@ -648,7 +655,7 @@ export function ChatPage() {
   const previewWorkspaceFile = useCallback((address: string) => {
     if (!projectId || !sessionKey) return
     navigateBrowser(sessionKey, address)
-    if (activeRightPanel !== "browser") toggleRightPanel(sessionKey, "browser")
+    if (activeRightPanel !== "browser" && activeRightPanel !== "files-browser") toggleRightPanel(sessionKey, "browser")
   }, [activeRightPanel, navigateBrowser, projectId, sessionKey, toggleRightPanel])
 
   const handleOpenTranscriptBrowserLink = useCallback((address: string) => {
@@ -852,7 +859,7 @@ export function ChatPage() {
       return
     }
 
-    const clampedRightSidebarSize = getRightSidebarSizePercent(globalRightSidebarSize, layoutWidth)
+    const clampedRightSidebarSize = effectiveRightSidebarSize
     const currentLayout = rightSidebarPanelGroupRef.current?.getLayout()
     if (!currentLayout) return
     if (Math.abs((currentLayout.rightSidebar ?? 0) - clampedRightSidebarSize) < 0.1) {
@@ -864,7 +871,7 @@ export function ChatPage() {
       rightSidebar: clampedRightSidebarSize,
     })
   }, [
-    globalRightSidebarSize,
+    effectiveRightSidebarSize,
     isRightSidebarAnimating,
     layoutWidth,
     rightSidebarPanelGroupRef,
@@ -1003,15 +1010,7 @@ export function ChatPage() {
     chatCard
   )
 
-  const rightPanelContent = activeRightPanel === "schedules" && projectId && showSchedules
-    ? <Suspense fallback={<PanelLoadingFallback label="Loading automations…" />}><SchedulesPanel
-        projectId={projectId} projectTitle={state.sidebarData.projectGroups.find(group => group.groupKey === projectId)?.title ?? "Workspace"}
-        socket={state.socket} status={state.connectionStatus} onClose={handleCloseRightSidebar}
-        currentChatTitle={state.runtime?.title ?? "Current conversation"}
-        onNewConversation={text => { if (isMobileRightSidebarOverlay) handleCloseRightSidebar(); return state.handleCreateScheduledChat(projectId, text) }}
-        onPrefill={text => { if (isMobileRightSidebarOverlay) handleCloseRightSidebar(); chatInputRef.current?.prefillDraft(text) }}
-      /></Suspense>
-    : (activeRightPanel === "files" || activeRightPanel === "outputs") && projectId
+  const filesContent = (paired || activeRightPanel === "files" || activeRightPanel === "outputs") && projectId
     ? <Suspense fallback={<PanelLoadingFallback label="Loading files…" />}><FilesPanel
         projectId={projectId} projectTitle={state.sidebarData.projectGroups.find(group => group.groupKey === projectId)?.title ?? "Workspace"}
         onGoToMessage={source => {
@@ -1020,10 +1019,11 @@ export function ChatPage() {
         }}
         allowRemoval={showSchedules}
         outputsOnly={activeRightPanel === "outputs"} onShowFiles={() => sessionKey && toggleRightPanel(sessionKey, "files")}
-        onClose={handleCloseRightSidebar} onOpenFile={handleOpenTreeFile}
+        onClose={paired && sessionKey ? () => toggleRightPanel(sessionKey, "files") : handleCloseRightSidebar} onOpenFile={handleOpenTreeFile}
         running={state.canCancel} conversationId={state.activeChatId ?? undefined}
       /></Suspense>
-    : activeRightPanel === "browser" && projectId && sessionKey
+    : null
+  const browserContent = (paired || activeRightPanel === "browser") && projectId && sessionKey
     ? (
       <Suspense fallback={<PanelLoadingFallback label="Loading browser…" />}>
         <BrowserPanel
@@ -1040,6 +1040,15 @@ export function ChatPage() {
       </Suspense>
     )
     : null
+  const rightPanelContent = activeRightPanel === "schedules" && projectId && showSchedules
+    ? <Suspense fallback={<PanelLoadingFallback label="Loading automations…" />}><SchedulesPanel
+        projectId={projectId} projectTitle={state.sidebarData.projectGroups.find(group => group.groupKey === projectId)?.title ?? "Workspace"}
+        socket={state.socket} status={state.connectionStatus} onClose={handleCloseRightSidebar}
+        currentChatTitle={state.runtime?.title ?? "Current conversation"}
+        onNewConversation={text => { if (isMobileRightSidebarOverlay) handleCloseRightSidebar(); return state.handleCreateScheduledChat(projectId, text) }}
+        onPrefill={text => { if (isMobileRightSidebarOverlay) handleCloseRightSidebar(); chatInputRef.current?.prefillDraft(text) }}
+      /></Suspense>
+    : <FilePreviewPanes files={filesContent} preview={browserContent} />
 
   return (
     <div ref={layoutRootRef} className="flex-1 flex flex-col min-w-0 relative">
@@ -1055,7 +1064,7 @@ export function ChatPage() {
             }
 
             const clampedRightSidebarSize = getRightSidebarSizePercent(
-              getRightSidebarSizePx(layout.rightSidebar, layoutWidth),
+              Math.max(paired ? 570 : 0, getRightSidebarSizePx(layout.rightSidebar, layoutWidth)),
               layoutWidth,
             )
             if (Math.abs(clampedRightSidebarSize - layout.rightSidebar) < 0.1) {
@@ -1072,7 +1081,9 @@ export function ChatPage() {
               return
             }
 
-            setRightSidebarSize(getRightSidebarSizePx(layout.rightSidebar, layoutWidth))
+            const width = getRightSidebarSizePx(layout.rightSidebar, layoutWidth)
+            if (paired) setPairedSize(Math.max(570, width))
+            else setRightSidebarSize(width)
           }}
         >
           <ResizablePanel

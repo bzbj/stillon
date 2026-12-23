@@ -1,4 +1,4 @@
-import { Minimize } from "lucide-react"
+import { Activity, Minimize } from "lucide-react"
 import type { ProcessedStatusMessage } from "./types"
 import { MetaRow, MetaLabel } from "./shared"
 
@@ -11,6 +11,12 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 export function StatusMessage({ message }: Props) {
+  if (message.activityKey) return (
+    <MetaRow className="flex items-start gap-2 text-sm text-muted-foreground">
+      <Activity className="mt-0.5 size-4 shrink-0" />
+      <span className="min-w-0 break-words">{message.status}</span>
+    </MetaRow>
+  )
   const label = STATUS_LABELS[message.status] || message.status
 
   return (

@@ -2296,7 +2296,7 @@ function createFakeStore() {
     async recordTurnFinished() {
       this.turnFinishedCount += 1
     },
-    async recordTurnFailed() {
+    async recordTurnFailed(): Promise<void> {
       throw new Error("Did not expect turn failure")
     },
     async recordTurnCancelled() {},
@@ -2434,4 +2434,37 @@ describe("AgentCoordinator chat.send defaults for remote callers", () => {
     await expect(coordinator.send({ type: "chat.send", chatId: "chat-1", content: "hi", provider: "codex", model: "gpt-6-luna", effort: "ultra" })).rejects.toThrow("Available efforts: low, medium, high, xhigh, max")
     expect(store.chat.provider).toBeNull()
   })
+})
+
+test("Claude task events preserve identity and omit ambient work", () => {
+  const base = { type: "system", task_id: "child-1", description: "Inspect" }
+  for (const subtype of ["task_started", "task_progress", "task_notification"]) {
+    expect(normalizeClaudeStreamMessage({ ...base, subtype, status: "completed" })).toMatchObject([
+      { kind: "status", status: expect.stringContaining("child-1") },
+    ])
+    expect(normalizeClaudeStreamMessage({ ...base, subtype, ambient: true })).toEqual([])
+  }
+})
+
+test("Claude refuses to replace a resumed session with an unexpected identity", async () => {
+  const store = createFakeStore()
+  store.chat.sessionToken = "saved"
+  store.chat.provider = "claude"
+  let failed = false
+  store.recordTurnFailed = async () => { failed = true }
+  const events = new AsyncEventQueue<any>()
+  const coordinator = new AgentCoordinator({
+    store: store as never, onStateChange: () => {},
+    startClaudeSession: async () => ({
+      provider: "claude", stream: events, getAccountInfo: async () => null,
+      interrupt: async () => {}, close: () => events.close(), setModel: async () => {}, setPermissionMode: async () => {},
+      sendPrompt: async () => { events.push({ type: "session_token", sessionToken: "wrong" }) },
+    }),
+  })
+  try {
+    await coordinator.send({ type: "chat.send", chatId: "chat-1", provider: "claude", content: "resume" })
+    await waitFor(() => failed)
+    expect(store.chat.sessionToken).toBe("saved")
+    expect(store.turnFinishedCount).toBe(0)
+  } finally { await coordinator.shutdown() }
 })

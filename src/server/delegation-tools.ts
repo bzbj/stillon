@@ -1,4 +1,5 @@
-import { CLAUDE_PERMISSION_OPTIONS, CODEX_PERMISSION_OPTIONS, CLAUDE_REASONING_OPTIONS, CODEX_REASONING_OPTIONS } from "../shared/types"
+import { codexEffortSchema } from "../shared/codex-model-policy"
+import { CLAUDE_PERMISSION_OPTIONS, CODEX_PERMISSION_OPTIONS, CLAUDE_REASONING_OPTIONS } from "../shared/types"
 import { WorkspaceSelection, selection } from "./workspace-selection"
 import type {TaskFollowups} from "./task-followup"
 import { listInput, messagesInput, cancelInput, answerInput, conversationId } from "./conversation-api"
@@ -176,9 +177,10 @@ export class DelegationTools {
         claude:z.object({
           reasoningEffort:z.enum(CLAUDE_REASONING_OPTIONS.map(option=>option.id)),
           contextWindow:z.enum(["200k","1m"]),
+          fastMode:z.boolean().optional(),
         }).optional(),
         codex:z.object({
-          reasoningEffort:z.enum(CODEX_REASONING_OPTIONS.map(option=>option.id)),
+          reasoningEffort:codexEffortSchema,
           fastMode:z.boolean(),
         }).optional(),
       }).optional()

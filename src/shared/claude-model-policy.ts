@@ -6,6 +6,7 @@ export const claudeModelSchema = z.object({
   label: z.string().trim().min(1).max(200),
   description: z.string().max(2000).optional(),
   aliases: z.array(claudeModelIdSchema).max(30).optional(),
+  supportsFastMode: z.boolean().optional(),
   supportsEffort: z.boolean(),
   supportsMaxReasoningEffort: z.boolean().optional(),
   contextWindowOptions: z.array(z.object({ id: z.enum(["200k", "1m"]), label: z.string().min(1).max(30) })).max(2).optional(),

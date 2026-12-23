@@ -91,6 +91,7 @@ function sameProviders(left: ProviderCatalogEntry[] | null | undefined, right: P
         return Boolean(otherModel)
           && model.id === otherModel.id
           && model.label === otherModel.label
+          && model.supportsFastMode === otherModel.supportsFastMode
           && model.supportsEffort === otherModel.supportsEffort
       })
   })
@@ -556,6 +557,7 @@ function composerStateFromSendOptions(options?: {
       model: options.model,
       modelOptions: {
         reasoningEffort: options.modelOptions.claude.reasoningEffort ?? "high",
+        fastMode: options.modelOptions.claude.fastMode,
         contextWindow: options.modelOptions.claude.contextWindow ?? "200k",
       },
       permissionMode: options.permissionMode === "default"
@@ -1363,7 +1365,10 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
   const availableProviders = useMemo(() => installedProviders.map((provider) => (
     provider.id === "codex" && modelPolicy ? { ...provider, models: modelPolicy.policy.models,
       defaultModel: modelPolicy.policy.roles.conversation }
-      : provider.id === "claude" && claudeModelPolicy ? { ...provider, models: claudeModelPolicy.policy.models, defaultModel: claudeModelPolicy.policy.defaultModel } : provider
+      : provider.id === "claude" && claudeModelPolicy ? { ...provider, models: claudeModelPolicy.policy.models.map(model => {
+          const live = provider.models.find(row => row.id === model.id)
+          return live?.supportsFastMode === undefined ? model : { ...model, supportsFastMode: live.supportsFastMode }
+        }), defaultModel: claudeModelPolicy.policy.defaultModel } : provider
   )), [installedProviders, modelPolicy, claudeModelPolicy])
   const asyncQuestionResponses: AsyncQuestionResponse[] = activeChatSnapshot?.asyncQuestionResponses ?? []
   const isProcessing = isProcessingStatus(effectiveRuntimeStatus ?? undefined)

@@ -1,3 +1,4 @@
+import { codexEffortLabel } from "../../../shared/codex-model-policy"
 import { useState, type ComponentType, type SVGProps } from "react"
 import { Bot, Box, Brain, Gauge, LockOpen, Shield, ShieldCheck, ShieldQuestion, ShieldX, SquareMenu, SquareMinus, Wrench, Zap } from "lucide-react"
 import {
@@ -11,7 +12,6 @@ import {
   CLAUDE_PERMISSION_OPTIONS,
   CLAUDE_REASONING_OPTIONS,
   CODEX_PERMISSION_OPTIONS,
-  CODEX_REASONING_OPTIONS,
   DEFAULT_CLAUDE_PERMISSION_MODE,
   DEFAULT_CODEX_PERMISSION_MODE,
   getCodexReasoningOptions,
@@ -211,8 +211,10 @@ export function ChatPreferenceControls({
   const claudeModelOptions = selectedProvider === "claude" ? modelOptions as ClaudeModelOptions : null
   const codexModelOptions = selectedProvider === "codex" ? modelOptions as CodexModelOptions : null
   const contextWindowOptions = providerConfig.models.find((candidate) => candidate.id === model)?.contextWindowOptions ?? []
-  const codexReasoningOptions = getCodexReasoningOptions(model)
-  const codexFastModeSupported = supportsCodexFastMode(model)
+  const codexReasoningOptions = getCodexReasoningOptions(model).map(id => ({ id, label: codexEffortLabel(id) }))
+  const claudeFast = selectedProvider === "claude" && providerConfig.models.some(option => option.id === model && option.supportsFastMode)
+  const fastModeSupported = claudeFast || (selectedProvider === "codex" && supportsCodexFastMode(model))
+  const fastMode = (claudeModelOptions ?? codexModelOptions)?.fastMode
   const selectedContextWindow = claudeModelOptions?.contextWindow ?? CLAUDE_CONTEXT_WINDOW_OPTIONS[0].id
   const ContextWindowIcon = selectedContextWindow === "1m" ? SquareMenu : SquareMinus
   const permissionOptions = isAddonProvider(selectedProvider) ? DEEPSEEK_PERMISSION_OPTIONS.filter(option => !providerConfig.capabilities || providerConfig.capabilities.permissions.some(id => id === option.id)) : selectedProvider === "claude" ? CLAUDE_PERMISSION_OPTIONS : CODEX_PERMISSION_OPTIONS
@@ -317,7 +319,7 @@ export function ChatPreferenceControls({
             <span className={secondaryLabel}>{
               selectedProvider === "claude"
                 ? CLAUDE_REASONING_OPTIONS.find((effort) => effort.id === modelOptions.reasoningEffort)?.label ?? modelOptions.reasoningEffort
-                : (isAddonProvider(selectedProvider) ? addonEfforts : CODEX_REASONING_OPTIONS).find((effort) => effort.id === modelOptions.reasoningEffort)?.label ?? modelOptions.reasoningEffort
+                : (isAddonProvider(selectedProvider) ? addonEfforts : codexReasoningOptions).find((effort) => effort.id === modelOptions.reasoningEffort)?.label ?? modelOptions.reasoningEffort
             }</span>
           </>
         )}
@@ -341,8 +343,7 @@ export function ChatPreferenceControls({
                 disabled={effort.id === "max" && !supportsClaudeMaxReasoningEffort(model)}
               />
             ))
-            : CODEX_REASONING_OPTIONS
-              .filter((effort) => codexReasoningOptions.includes(effort.id))
+            : codexReasoningOptions
               .map((effort) => (
               <PopoverMenuItem
                 key={effort.id}
@@ -385,18 +386,18 @@ export function ChatPreferenceControls({
         </InputPopover>
       ) : null}
 
-      {selectedProvider === "codex" ? (
+      {selectedProvider === "codex" || claudeFast ? (
         <InputPopover
-          disabled={!codexFastModeSupported}
+          disabled={!fastModeSupported}
           trigger={(
             <>
-              {codexFastModeSupported && codexModelOptions?.fastMode
+              {fastModeSupported && fastMode
                 ? <Zap fill="currentColor" className="h-3.5 w-3.5" />
                 : <Gauge className="h-3.5 w-3.5 -scale-x-100" />}
-              <span className={secondaryLabel}>{codexFastModeSupported && codexModelOptions?.fastMode ? "Fast" : "Standard"}</span>
+              <span className={secondaryLabel}>{fastModeSupported && fastMode ? "Fast" : "Standard"}</span>
             </>
           )}
-          triggerClassName={codexFastModeSupported && codexModelOptions?.fastMode ? "text-emerald-500 dark:text-emerald-400" : undefined}
+          triggerClassName={fastModeSupported && fastMode ? "text-emerald-500 dark:text-emerald-400" : undefined}
         >
           {(close) => (
             <>
@@ -405,7 +406,7 @@ export function ChatPreferenceControls({
                   onModelOptionChange({ type: "fastMode", fastMode: false })
                   close()
                 }}
-                selected={!codexModelOptions?.fastMode}
+                selected={!fastMode}
                 icon={<Gauge className="h-4 w-4 text-muted-foreground -scale-x-100" />}
                 label="Standard"
               />
@@ -414,8 +415,9 @@ export function ChatPreferenceControls({
                   onModelOptionChange({ type: "fastMode", fastMode: true })
                   close()
                 }}
-                selected={Boolean(codexModelOptions?.fastMode)}
+                selected={Boolean(fastMode)}
                 icon={<Zap fill="currentColor" className="h-4 w-4 text-muted-foreground" />}
+                description={claudeFast ? "May incur additional usage charges" : undefined}
                 label="Fast"
               />
             </>

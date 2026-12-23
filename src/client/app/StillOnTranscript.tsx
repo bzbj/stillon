@@ -1,3 +1,4 @@
+import { latestActivityRows } from "../../shared/transcript-history"
 import { ChevronRight } from "lucide-react"
 import React, { memo, useCallback, useMemo, useRef, useState } from "react"
 import type { AskUserQuestionItem, ProcessedToolCall } from "../components/messages/types"
@@ -187,6 +188,7 @@ function buildTranscriptMessageRenderStates(
   messages: HydratedTranscriptMessage[],
   latestToolIds: Record<string, string | null>
 ) {
+  const activityRows = latestActivityRows(messages)
   const firstSystemIndex = messages.findIndex((entry) => entry.kind === "system_init")
   const firstAccountIndex = messages.findIndex((entry) => entry.kind === "account_info")
 
@@ -198,7 +200,7 @@ function buildTranscriptMessageRenderStates(
       isFirstAccount: firstAccountIndex === index,
       isLatestTodoWrite: message.id === latestToolIds.TodoWrite,
       hideResult: nextMessage?.kind === "context_cleared" || previousMessage?.kind === "context_cleared",
-      isFinalStatus: index === messages.length - 1,
+      isFinalStatus: index === messages.length - 1 || activityRows.has(index),
     })
   })
 }
@@ -328,7 +330,7 @@ function sameMessage(left: HydratedTranscriptMessage, right: HydratedTranscriptM
         && left.durationMs === right.durationMs
         && left.costUsd === right.costUsd
     case "status":
-      return right.kind === "status" && left.status === right.status
+      return right.kind === "status" && left.status === right.status && left.activityKey === right.activityKey
     case "compact_summary":
       return right.kind === "compact_summary" && left.summary === right.summary
     case "context_window_updated":

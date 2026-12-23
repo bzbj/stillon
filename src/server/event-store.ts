@@ -73,7 +73,7 @@ function sameChatTurnPreferences(left: ChatTurnPreferences | null | undefined, r
     && left.permissionMode === right.permissionMode
     && left.modelOptions.reasoningEffort === right.modelOptions.reasoningEffort
     && (left.provider === "deepseek" ? right.provider === "deepseek" : left.provider === "claude"
-      ? right.provider === "claude" && left.modelOptions.contextWindow === right.modelOptions.contextWindow
+      ? right.provider === "claude" && left.modelOptions.contextWindow === right.modelOptions.contextWindow && left.modelOptions.fastMode === right.modelOptions.fastMode
       : right.provider === "codex" && left.modelOptions.fastMode === right.modelOptions.fastMode)
 }
 

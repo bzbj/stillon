@@ -4,7 +4,7 @@ import { createJSONStorage, persist } from "zustand/middleware"
 import { isConnectBrowser, privateBrowserStorage } from "../lib/remoteSession"
 
 export interface ProjectRightSidebarVisibilityState {
-  rightPanel: "hidden" | "browser" | "schedules" | "files" | "outputs"
+  rightPanel: "hidden" | "files-browser" | "browser" | "schedules" | "files" | "outputs"
 }
 
 export interface ProjectBrowserPanelState {
@@ -12,6 +12,18 @@ export interface ProjectBrowserPanelState {
   history: string[]
   historyIndex: number
   zoom: number
+}
+
+type Panel = ProjectRightSidebarVisibilityState["rightPanel"]
+
+export function toggleWorkspacePanel(current: Panel, next: Exclude<Panel, "hidden" | "files-browser">): Panel {
+  if (current === next) return "hidden"
+  if (current === "files-browser") {
+    if (next === "files") return "browser"
+    if (next === "browser") return "files"
+  }
+  if ((current === "files" && next === "browser") || (current === "browser" && next === "files")) return "files-browser"
+  return next
 }
 
 interface RightSidebarState {
@@ -22,7 +34,7 @@ interface RightSidebarState {
   projectBrowser: Record<string, ProjectBrowserPanelState>
   projectFiles: Record<string, { expanded: string[] }>
   setFileExpanded: (projectId: string, path: string, open: boolean) => void
-  togglePanel: (sessionKey: string, panel: Exclude<ProjectRightSidebarVisibilityState["rightPanel"], "hidden">) => void
+  togglePanel: (sessionKey: string, panel: Exclude<Panel, "hidden" | "files-browser">) => void
   hidePanel: (sessionKey: string) => void
   setSize: (size: number) => void
   navigateBrowser: (sessionKey: string, address: string) => void
@@ -107,7 +119,7 @@ export function migrateRightSidebarStore(persistedState: unknown, version = 0) {
     Object.entries(state.projects ?? {}).map(([projectId, layout]) => [
       projectId,
       {
-        rightPanel: layout.rightPanel === "browser" || layout.rightPanel === "schedules" || layout.rightPanel === "files" || layout.rightPanel === "outputs" ? layout.rightPanel : "hidden" as const,
+        rightPanel: layout.rightPanel === "files-browser" || layout.rightPanel === "browser" || layout.rightPanel === "schedules" || layout.rightPanel === "files" || layout.rightPanel === "outputs" ? layout.rightPanel : "hidden" as const,
       },
     ])
   )
@@ -181,7 +193,7 @@ export const useRightSidebarStore = create<RightSidebarState>()(
             ...state.projects,
             [sessionKey]: {
               ...getProjectVisibilityState(state.projects, sessionKey),
-              rightPanel: getProjectVisibilityState(state.projects, sessionKey).rightPanel === panel ? "hidden" : panel,
+              rightPanel: toggleWorkspacePanel(getProjectVisibilityState(state.projects, sessionKey).rightPanel, panel),
             },
           },
         })),
@@ -301,7 +313,9 @@ export const useRightSidebarStore = create<RightSidebarState>()(
         if (!isConnectBrowser()) return { size, projects, projectBrowser, projectFiles }
         return {
           size: DEFAULT_RIGHT_SIDEBAR_SIZE,
-          projects: Object.fromEntries(Object.entries(projects).filter(([, value]) => value.rightPanel === "files" || value.rightPanel === "outputs")),
+          projects: Object.fromEntries(Object.entries(projects)
+            .filter(([, value]) => ["files", "outputs", "files-browser"].includes(value.rightPanel))
+            .map(([key, value]) => [key, value.rightPanel === "files-browser" ? { rightPanel: "files" as const } : value])),
           projectBrowser: {},
           projectFiles,
         }

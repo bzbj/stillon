@@ -8,6 +8,7 @@ export interface HarnessEvent {
 }
 
 export interface HarnessToolRequest {
+  signal?: AbortSignal
   tool: NormalizedToolCall & { toolKind: "ask_user_question" | "exit_plan_mode" }
 }
 

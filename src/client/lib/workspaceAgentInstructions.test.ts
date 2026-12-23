@@ -1,14 +1,17 @@
 import { expect, test } from "bun:test"
-import { workspaceAgentInstructions as instructions } from "./workspaceAgentInstructions"
+import { workspaceAgentInstructions as instructions, workspaceAgentSetup } from "./workspaceAgentInstructions"
 
-test("one public Connect link regardless of recipient", () => {
+test("keep setup separate from the MCP prompt", () => {
   const text = instructions("ws-A", "pc-B")
-  expect(text.split("\n")[1]).toBe("https://connect.stillon.cc/workspace?host=pc-B&workspace=ws-A")
-  expect(text).not.toMatch(/Bearer|agent-token|api\/agent|sharedWorkspaces|localhost|MCP/)
-})
-
-test("linked private services keep identifiers on their own origin", () => {
-  expect(instructions("abc", "host", "https://private.example.org")).toContain("https://private.example.org/workspace?")
+  expect(text).toContain("list_workspaces")
+  expect(text).toContain("ws-A")
+  expect(text).toContain("https://connect.stillon.cc/api/agent/v1/mcp")
+  expect(text).toContain("OAuth")
+  expect(text).toContain("wait_task")
+  expect(text).not.toMatch(/Bearer|agent-token|browser/)
+  expect(instructions("abc","host","https://private.example.org")).toContain("https://private.example.org/api/agent/v1/mcp")
+  expect(workspaceAgentSetup("ws-A","pc-B")).toBe("https://connect.stillon.cc/agent-access?host=pc-B&workspace=ws-A")
+  expect(workspaceAgentSetup("abc","host","https://private.example.org")).toContain("https://private.example.org/agent-access?")
 })
 
 test("reject invalid IDs and secret-bearing or insecure addresses", () => {

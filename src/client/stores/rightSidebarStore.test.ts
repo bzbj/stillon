@@ -216,3 +216,28 @@ describe("rightSidebarStore", () => {
     })
   })
 })
+
+test("files and browser can coexist and close independently in a single chat", () => {
+  const store = useRightSidebarStore
+  const panel = () => store.getState().projects["chat-split"]?.rightPanel
+  const toggle = (next: "files" | "browser" | "outputs" | "schedules") => store.getState().togglePanel("chat-split", next)
+  toggle("files")
+  toggle("browser")
+  expect(panel()).toBe("files-browser")
+  store.getState().navigateBrowser("chat-split", "/api/projects/p/preview/one.md")
+  store.getState().navigateBrowser("chat-split", "/api/projects/p/preview/two.md")
+  expect(panel()).toBe("files-browser")
+  toggle("files")
+  expect(panel()).toBe("browser")
+  toggle("files")
+  expect(panel()).toBe("files-browser")
+  toggle("browser")
+  expect(panel()).toBe("files")
+  toggle("outputs")
+  toggle("browser")
+  expect(panel()).toBe("browser")
+  toggle("files")
+  toggle("schedules")
+  expect(panel()).toBe("schedules")
+  store.getState().hidePanel("chat-split")
+})

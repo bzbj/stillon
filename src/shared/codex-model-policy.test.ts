@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import policy from "./codex-model-policy.json"
-import { codexModelPolicySchema } from "./codex-model-policy"
+import { codexEffortLabel, codexEffortSchema, codexModelPolicySchema } from "./codex-model-policy"
 
 describe("Codex model policy configuration", () => {
   test("rejects colliding IDs and aliases", () => {
@@ -20,8 +20,14 @@ describe("Codex model policy configuration", () => {
     }
   })
 
+  test("future effort identifiers stay safe for CLI config and have readable labels", () => {
+    for (const invalid of ["", "a b", "x\ny", "a\"b", "=", "x".repeat(65)]) expect(codexEffortSchema.safeParse(invalid).success).toBe(false)
+    expect(codexEffortLabel("new-effort")).toBe("New Effort")
+    expect(codexEffortLabel("xhigh")).toBe("XHigh")
+  })
+
   test("rejects invalid capabilities", () => {
-    const model = { ...policy.models[1], supportedReasoningEfforts: ["unsupported"] }
+    const model = { ...policy.models[1], supportedReasoningEfforts: ["bad value"] }
     expect(codexModelPolicySchema.safeParse({ ...policy, models: [model] }).success).toBe(false)
     expect(codexModelPolicySchema.safeParse({ ...policy, models: [{ ...model, supportsFastMode: "true" }] }).success).toBe(false)
   })

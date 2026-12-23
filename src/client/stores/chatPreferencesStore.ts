@@ -120,6 +120,7 @@ export function normalizeClaudePreference(value?: {
   return {
     model,
     modelOptions: {
+      ...(typeof value?.modelOptions?.fastMode === "boolean" ? { fastMode: value.modelOptions.fastMode } : {}),
       reasoningEffort: !supportsClaudeMaxReasoningEffort(model) && normalizedEffort === "max" ? "high" : normalizedEffort,
       contextWindow,
     },
@@ -223,7 +224,7 @@ function sameComposerState(left: ComposerState | undefined, right: ComposerState
 
   if (left.provider === "claude" && right.provider === "claude") {
     return left.modelOptions.reasoningEffort === right.modelOptions.reasoningEffort
-      && left.modelOptions.contextWindow === right.modelOptions.contextWindow
+      && left.modelOptions.contextWindow === right.modelOptions.contextWindow && left.modelOptions.fastMode === right.modelOptions.fastMode
   }
 
   if (left.provider === "deepseek" && right.provider === "deepseek") return left.modelOptions.reasoningEffort === right.modelOptions.reasoningEffort
@@ -460,7 +461,10 @@ export const useChatPreferencesStore = create<ChatPreferencesState>()(
           [provider]: isAddonProvider(provider)
             ? normalizeAddonPreference(provider, { ...state.providerDefaults[provider], model })
             : provider === "claude"
-            ? normalizeClaudePreference({ ...state.providerDefaults.claude, model })
+            ? normalizeClaudePreference({ ...state.providerDefaults.claude, model, modelOptions: {
+                ...state.providerDefaults.claude.modelOptions,
+                ...(model !== state.providerDefaults.claude.model ? { fastMode: undefined } : {}),
+              } })
             : normalizeCodexPreference({ ...state.providerDefaults.codex, model }),
         })
       },

@@ -7,7 +7,7 @@ import {
 describe("transcript local link policy", () => {
   test("previews status JSON and text inside the workspace on Mac, Windows and remote clients", () => {
     for (const hostname of ["127.0.0.1", "localhost", "stillon.example.com"]) {
-      for (const filePath of ["/workspace/output/status.json", "C:/workspace/中文 folder/status.json", "/workspace/app.ts", "/workspace/.gitignore"]) {
+      for (const filePath of ["/workspace/output/status.json", "C:/workspace/中文 folder/status.json", "/workspace/app.ts", "/workspace/report.docx", "C:/project/report.xlsx", "/workspace/file.pdf", "/workspace/.gitignore"]) {
         expect(resolveTranscriptLocalFileDisposition({hostname,filePath,isProjectFile:true})).toBe("preview")
       }
     }
@@ -34,12 +34,12 @@ describe("transcript local link policy", () => {
   })
 
   test("opens other files on the host only during loopback access", () => {
-    expect(resolveTranscriptLocalFileDisposition({ hostname: "localhost", filePath: "/project/report.pdf", isProjectFile: true })).toBe("open_host")
-    expect(resolveTranscriptLocalFileDisposition({ hostname: "127.0.0.1", filePath: "C:/project/report.xlsx", isProjectFile: true })).toBe("open_host")
+    expect(resolveTranscriptLocalFileDisposition({ hostname: "localhost", filePath: "/project/report.psd", isProjectFile: true })).toBe("open_host")
+    expect(resolveTranscriptLocalFileDisposition({ hostname: "127.0.0.1", filePath: "C:/project/report.bin", isProjectFile: true })).toBe("open_host")
   })
 
   test("routes project and authorized host-file downloads through the server during remote access", () => {
-    expect(resolveTranscriptLocalFileDisposition({ hostname: "stillon.example.com", filePath: "/project/report.pdf", isProjectFile: true })).toBe("download")
-    expect(resolveTranscriptLocalFileDisposition({ hostname: "stillon.example.com", filePath: "C:/temp/report.xlsx", isProjectFile: false })).toBe("download")
+    expect(resolveTranscriptLocalFileDisposition({ hostname: "stillon.example.com", filePath: "/project/report.psd", isProjectFile: true })).toBe("download")
+    expect(resolveTranscriptLocalFileDisposition({ hostname: "stillon.example.com", filePath: "C:/temp/report.bin", isProjectFile: false })).toBe("download")
   })
 })

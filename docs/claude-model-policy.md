@@ -14,6 +14,12 @@ IDs must be supported by the installed CLI and account; adding an ID does not
 verify remote availability. New models use only the capabilities reported by the
 CLI; manual models start without effort or extended-context controls.
 
+Models advertising `supportsFastMode` offer Standard and Fast in the composer
+and defaults. Fast may incur extra charges. Choosing a speed passes the
+preference to the next SDK session. With no explicit choice, the CLI settings
+apply. A reported cooldown or a different effective mode appears in the chat.
+StillOn checks exact model identifiers and aliases before enabling this option.
+
 Choose **Configure models** to edit the enabled selection without discovery.
 The fallback chat model is used when a saved preference is absent or no longer
 selectable. Valid saved preferences take priority: set the desired model under

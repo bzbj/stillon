@@ -373,6 +373,7 @@ function withNormalizedContextWindow(
     model,
     modelOptions: {
       ...state.modelOptions,
+      ...(state.model !== model ? { fastMode: undefined } : {}),
       contextWindow: normalizeClaudeContextWindow(model, state.modelOptions.contextWindow),
     },
   }
@@ -1033,9 +1034,12 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 break
               case "fastMode":
                 updateComposerState(
-                  (state) => state.provider !== "codex"
-                    ? state
-                    : { ...state, modelOptions: { ...state.modelOptions, fastMode: change.fastMode } }
+                  (state) => {
+                    if (state.provider === "deepseek") return state
+                    const next = structuredClone(state)
+                    next.modelOptions.fastMode = change.fastMode
+                    return next
+                  }
                 )
                 break
             }

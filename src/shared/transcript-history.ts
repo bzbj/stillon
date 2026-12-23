@@ -19,3 +19,12 @@ export const CHAT_HISTORY_PAGE_ENTRY_LIMIT = 60
 export const CHAT_HISTORY_RAW_ENTRY_SAFETY_LIMIT = 500
 
 export const SPECIAL_TRANSCRIPT_TOOL_NAMES = new Set(["AskUserQuestion", "ExitPlanMode", "TodoWrite"])
+
+/** Preserve one event per provider task or goal, independent of transient chat status. */
+export function latestActivityRows(entries: readonly { kind: string; activityKey?: string; hidden?: boolean }[]) {
+  const rows = new Map<string, number>()
+  entries.forEach((entry, index) => {
+    if (entry.kind === "status" && entry.activityKey && !entry.hidden) rows.set(entry.activityKey, index)
+  })
+  return new Set(rows.values())
+}

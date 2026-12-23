@@ -14,6 +14,7 @@ export interface ClaudeDiscoveredModel {
   resolvedModel?: string
   displayName?: string
   description?: string
+  supportsFastMode?: boolean
   supportsEffort?: boolean
   supportedEffortLevels?: readonly string[]
 }
@@ -84,6 +85,7 @@ export class ClaudeModelPolicyManager {
           ...previous, id: previous?.id ?? id,
           label: candidate.displayName?.trim() || previous?.label || id,
           description: candidate.description ?? previous?.description,
+          supportsFastMode: candidate.supportsFastMode === true,
           supportsEffort: candidate.supportsEffort ?? previous?.supportsEffort ?? false,
           supportsMaxReasoningEffort: candidate.supportedEffortLevels?.includes("max") ?? previous?.supportsMaxReasoningEffort ?? false,
         }

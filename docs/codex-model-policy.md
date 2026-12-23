@@ -44,8 +44,10 @@ and recovery journal across application restarts and upgrades. Codex's returned
 catalog depends on the installed CLI, account and global provider configuration;
 it is not a guarantee of global newest models or continuing remote availability.
 
-Reasoning options come from discovery; unsupported options are omitted with a
-warning, and models with no compatible options are disabled. Fast capability is
+The picker uses each model's discovered reasoning levels, including new IDs
+without a bundled label. IDs contain up to 64 ASCII letters, digits, underscores
+or hyphens and start with a letter or digit. Invalid IDs are omitted with a
+warning. Models without usable levels are disabled. Fast capability is
 read from the model's service tiers, with support for the older additional
 speed tiers field. If neither field is available, StillOn uses its bundled
 capability for known models, then any existing local capability. Fast remains

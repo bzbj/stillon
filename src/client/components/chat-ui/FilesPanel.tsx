@@ -201,7 +201,10 @@ function ProjectFilesPanel({ onGoToMessage, allowRemoval, outputsOnly, onShowFil
   }
   const activate = (row: TreeRow, action?: FileAction) => {
     if (row.entry.kind === "directory") setExpanded(projectId, row.path, !openPaths.has(row.path))
-    else void runAction(() => onOpenFile(row.path, row.entry.previewable, action))
+    else {
+      if (row.entry.previewable && (!action || action === "preview")) setSelectedPath(row.path)
+      void runAction(() => onOpenFile(row.path, row.entry.previewable, action))
+    }
   }
   const copyPath = (path: string) => void runAction(async () => {
     if (!await copyTextToClipboard(path)) throw new Error("Couldn’t copy the relative path.")
@@ -271,7 +274,7 @@ function ProjectFilesPanel({ onGoToMessage, allowRemoval, outputsOnly, onShowFil
     event.stopPropagation()
   }
 
-  return <div className="flex h-full min-h-0 flex-col border-l border-border bg-background md:min-w-[370px]">
+  return <div className="flex h-full min-h-0 flex-col border-l border-border bg-background min-w-0">
     <div className="flex h-[49px] shrink-0 items-center gap-2 border-b border-border px-3">
       {outputsOnly ? <Layers className="size-4 shrink-0" /> : <FolderTree className="size-4 shrink-0" />}
       <span className="flex-1 truncate text-sm font-medium" title={projectTitle}>{outputsOnly ? "Outputs · " : ""}{projectTitle}</span>
