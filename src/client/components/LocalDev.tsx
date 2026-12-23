@@ -406,7 +406,6 @@ export function LocalDev({
                 </PopoverContent>
               </Popover>
               {selectedProject?.description && (!keyboard || keyboard.height >= 380) && <p className="line-clamp-2 max-w-lg break-words text-sm text-muted-foreground sm:text-base" title={selectedProject.description}>{selectedProject.description}</p>}
-              {setupAction && <div>{setupAction}</div>}
             </div>
 
             {sidebarReady && projectGroups.length === 0 ? (
@@ -433,6 +432,7 @@ export function LocalDev({
               />
               <StartupPart name="composer" ready={preferencesReady} />
             </Suspense>
+            {setupAction}
             {commandError ? (
               <div role="alert" className="text-sm text-destructive border border-destructive/20 bg-destructive/5 rounded-xl px-4 py-3 mt-4">
                 {commandError}

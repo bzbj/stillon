@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
-import { Archive, ChevronLeft, ChevronRight, Copy, X, FolderOpen, Palette, Pencil, Pin, PinOff, Settings2, Sparkles, Split, Trash2, UserRoundPlus } from "lucide-react"
+import { Archive, ChevronLeft, ChevronRight, Copy, X, FolderOpen, Palette, Pencil, Plug, Pin, PinOff, Settings2, Sparkles, Split, Trash2, UserRoundPlus } from "lucide-react"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -27,7 +27,7 @@ function isNarrowMenu() {
 
 export function ProjectSectionMenu({
   workspaceId, onRunQuickCommand, onManageCommands, onRename, onCopyPath,
-  onShowArchived, onHide, onIntroduction, onCustomizeAvatar, onShareWorkspace, canManageWorkspace = true, children,
+  onShowArchived, onHide, onIntroduction, onCustomizeAvatar, onShareWorkspace, onConnectAgent, canManageWorkspace = true, children,
 }: {
   workspaceId?: string
   onRunQuickCommand?: (command: QuickCommand) => void
@@ -36,6 +36,7 @@ export function ProjectSectionMenu({
   onCopyPath: () => void
   onShowArchived: () => void
   onHide: () => void
+  onConnectAgent?: () => void
   onShareWorkspace?: () => void
   canManageWorkspace?: boolean
   onIntroduction?: () => void
@@ -48,9 +49,9 @@ export function ProjectSectionMenu({
   const narrow = useSyncExternalStore(subscribeToNarrowMenu, isNarrowMenu, () => false)
   const [showCommands, setShowCommands] = useState(false)
   const quickItems = <>
-    {commands.global.map(command => <ContextMenuItem key={`global:${command.id}`} disabled={!onRunQuickCommand} title={command.description || command.name} onSelect={() => onRunQuickCommand?.({ ...command })}><span className="max-w-72 truncate">{command.name}</span></ContextMenuItem>)}
+    {commands.global.map(command => <ContextMenuItem key={`global:${command.id}`} disabled={!onRunQuickCommand} title={command.description || command.name} onSelect={() => onRunQuickCommand?.({ ...command })}><span className="max-w-80 whitespace-normal break-words">{command.name}</span></ContextMenuItem>)}
     {commands.global.length && local.length ? <ContextMenuSeparator className="mx-2 bg-border/50" /> : null}
-    {local.map(command => <ContextMenuItem key={`workspace:${command.id}`} disabled={!onRunQuickCommand} title={command.description || command.name} onSelect={() => onRunQuickCommand?.({ ...command })}><span className="max-w-72 truncate">{command.name}</span></ContextMenuItem>)}
+    {local.map(command => <ContextMenuItem key={`workspace:${command.id}`} disabled={!onRunQuickCommand} title={command.description || command.name} onSelect={() => onRunQuickCommand?.({ ...command })}><span className="max-w-80 whitespace-normal break-words">{command.name}</span></ContextMenuItem>)}
     {commands.global.length || local.length ? <ContextMenuSeparator className="mx-2 bg-border/50" /> : null}
     <ContextMenuItem onSelect={event => { event.preventDefault(); onManageCommands?.() }}><Settings2 className="size-3.5" />Manage Actions…</ContextMenuItem>
   </>
@@ -72,6 +73,7 @@ export function ProjectSectionMenu({
           </ContextMenuSub>
         ) : null}
         {onShareWorkspace ? <ContextMenuItem onSelect={event => { event.preventDefault(); onShareWorkspace() }}><UserRoundPlus className="size-3.5" />Share</ContextMenuItem> : null}
+        {onConnectAgent ? <ContextMenuItem onSelect={event => { event.preventDefault(); onConnectAgent() }}><Plug className="size-3.5" />Connect Your Agent</ContextMenuItem> : null}
         <ContextMenuSeparator />
         {canManageWorkspace ? <ContextMenuItem onSelect={event => { event.preventDefault(); (onIntroduction ?? onRename)() }}><Pencil className="size-3.5" />{onIntroduction ? "Workspace Settings" : "Rename"}</ContextMenuItem> : null}
         {canManageWorkspace && !onIntroduction && onCustomizeAvatar ? <ContextMenuItem onSelect={event => { event.preventDefault(); onCustomizeAvatar() }}><Palette className="size-3.5" />Change avatar</ContextMenuItem> : null}

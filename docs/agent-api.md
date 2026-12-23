@@ -240,3 +240,19 @@ An HTTP client joins the current Unix time in milliseconds, a hyphen and a
 fresh UUID. Reuse the operation ID only to retry the identical request.
 A stale run ID cannot interrupt later work. A queued answer still awaits
 delivery. Inspect the returned status and check the conversation when uncertain.
+
+### Owner stdio adapter (Preview)
+Build with `bun build --compile scripts/workspace-mcp.ts --outfile stillon-mcp`.
+Run `stillon-mcp --local --list` or `stillon-mcp /absolute/private.json --list`
+in the owner terminal. In a trusted MCP host use the executable as command and
+replace --list with the selected workspace ID. Configure one instance per target.
+Use a dedicated grant for each remote client. Require user approval for writes.
+The adapter never creates grants. list_tasks recovers up to ten recent threads
+for the backing grant. The adapter does not isolate clients sharing a grant.
+
+Owners can copy one Connect workspace link for themselves or a teammate.
+The signed-in browser account determines access. Connect checks the exact
+computer and workspace against the owner catalog or an accepted membership.
+The link grants no permissions and includes no credentials. It requires a
+linked computer, a compatible portal and an agent with browser access.
+Local operation and the existing Agent API remain independent of this link.

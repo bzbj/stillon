@@ -319,3 +319,34 @@ The workspace browser uses conversation access to show delivery sources.
 Only the owner can remove a path from Outputs. File-only callers receive
 available file entries without conversation titles, message IDs or source
 history. Downloads always recheck current file access.
+
+### 0.10 Preview 2
+Only first owner execution turns without a workspace entry receive organization guidance on loopback and Connect.
+The guidance is advisory. No extra job, task grant or file permission is created.
+New Conversation offers one optional action at a time. Setup is for empty
+workspaces without an entry. Organize starts at five conversations and Dreaming
+at twenty. Dismissal and organize cooldown are local browser preferences.
+Dreaming is also available under Automations. Only an owner may read eligible
+conversation settings or confirm creation through the schedules endpoint with
+dreaming=1. The most recent eligible conversation supplies provider, model and permissions.
+Confirmation creates a separate Dreaming conversation for recurring reports,
+without copying session history. The suggested schedule is Sunday at 02:00
+in the browser time zone. Owners can change the schedule before confirming.
+Creation checks origin and target, rejects a second plan (including paused plans)
+and replays an identical operation ID. No model runs at setup. Runs use quota.
+Neither guests nor external API grants can configure it.
+
+The optional owner-run stdio MCP adapter takes a private Agent API v1 grant and
+one workspace ID at startup. Both loopback and Connect use the same discovery,
+submit, retry, recovery and task result routes. It restricts discovery and
+submissions to that ID. Only issued or recovered task IDs are accepted.
+No file browsing, conversation access, control or guest tools. This is a filter
+for trusted clients, not a narrower host credential or filesystem sandbox.
+Never share the backing grant. Revoke at the host to end API access.
+
+Owners can copy one Connect workspace link for themselves or a teammate.
+The signed-in browser account determines access. Connect checks the exact
+computer and workspace against the owner catalog or an accepted membership.
+The link grants no permissions and includes no credentials. It requires a
+linked computer, a compatible portal and an agent with browser access.
+Local operation and the existing Agent API remain independent of this link.

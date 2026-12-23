@@ -191,6 +191,10 @@ describe("normalizeClaudeStreamMessage", () => {
 })
 
 describe("attachment prompt helpers", () => {
+  test("leaves turns without uploads unchanged", () => {
+    expect(buildPromptText("  Continue the report  ", [])).toBe("Continue the report")
+  })
+
   test("appends a structured attachment hint block for all attachment kinds", () => {
     const attachments: ChatAttachment[] = [
       {
@@ -216,6 +220,9 @@ describe("attachment prompt helpers", () => {
     ]
 
     const prompt = buildPromptText("Review these", attachments)
+    expect(prompt.startsWith("Review these")).toBe(true)
+    expect(prompt).not.toContain("<stillon-workspace>")
+    expect(prompt.endsWith("</kanna-attachments>")).toBe(true)
     expect(prompt).toContain("<kanna-attachments>")
     expect(prompt).toContain('path="/tmp/project/.kanna/uploads/shot.png"')
     expect(prompt).toContain('project_path="./.kanna/uploads/spec.pdf"')

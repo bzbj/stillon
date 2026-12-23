@@ -31,14 +31,19 @@ export class ScheduleStore {
     } catch (error) { this.guard?.close(); this.db.close(); throw error }
   }
   private requireWriter() { if (!this.writable) throw new Error("Another StillOn process owns this scheduler") }
+  operationReceipt(id: string, payload: string) {
+    this.requireWriter()
+    const old = this.db.query<{ payload: string; result: string }, [string]>("SELECT payload,result FROM operation WHERE id=?").get(id)
+    if (old) {
+      if (old.payload !== payload) throw new Error("Operation id already used with different arguments")
+      return JSON.parse(old.result)
+    }
+  }
   operation(id: string, payload: string, execute: () => unknown) {
     this.requireWriter()
     return this.db.transaction(() => {
-      const old = this.db.query<{ payload: string; result: string }, [string]>("SELECT payload,result FROM operation WHERE id=?").get(id)
-      if (old) {
-        if (old.payload !== payload) throw new Error("Operation id already used with different arguments")
-        return JSON.parse(old.result)
-      }
+      const receipt = this.operationReceipt(id, payload)
+      if (receipt !== undefined) return receipt
       const result = execute()
       this.db.query("INSERT INTO operation VALUES(?,?,?,?)").run(id, payload, JSON.stringify(result), Date.now())
       return result

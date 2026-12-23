@@ -44,5 +44,26 @@ test("schedule DELETE enforces session, origin, Workspace and revision, and ackn
     const view = await (await fetch(`${origin}/api/projects/${project.id}/schedules`, { headers: { Cookie: cookie } })).json()
     expect(view.schedules).toHaveLength(0)
     expect(server.store.getChat(chat.id)).not.toBeNull()
+    const url = origin + "/api/projects/" + project.id + "/schedules?dreaming=1"
+    const [target] = await (await fetch(url, {headers:{Cookie:cookie}})).json()
+    expect(target.chatId).toBe(chat.id)
+    const {title, ...settings} = target
+    const body = {...settings, operationId:crypto.randomUUID(), day:0, dailyAt:"02:00", timeZone:"Asia/Singapore"}
+    const post = (input:object, from=origin) => fetch(url,{method:"POST",headers:{Origin:from,Cookie:cookie,"Content-Type":"application/json"},body:JSON.stringify(input)})
+    expect((await post(body,"https://invalid.example")).status).toBe(403)
+    expect((await post({...body,chatId:"wrong"})).status).toBe(409)
+    expect((await post({...body,timeZone:"Invalid/Invalid"})).status).toBe(400)
+    const dream = await (await post(body)).json()
+    expect(dream.chatId).not.toBe(chat.id)
+    const dedicated = server.store.getChat(dream.chatId)!
+    expect(dedicated.title).toBe("Dreaming")
+    expect(dedicated.sessionToken).toBeFalsy()
+    expect(dream.execution.model).toBe(target.model)
+    expect(dream.execution.permissionMode).toBe(target.permissionMode)
+    expect(dream.name).toBe("Dreaming")
+    expect(dream.trigger.weekdays).toEqual([0])
+    expect((await (await post(body)).json()).id).toBe(dream.id)
+    expect((await post({...body,operationId:crypto.randomUUID()})).status).toBe(409)
+    expect(server.store.listChatsByProject(project.id)).toHaveLength(2)
   } finally { await server?.stop(); await rm(root, { recursive: true, force: true }) }
 }, 20000)

@@ -1,3 +1,4 @@
+import { dreamTask, isDreaming, type DreamTarget } from "../shared/workspace-care"
 import { z } from "zod"
 import type { EventStore } from "./event-store"
 import { scheduleTriggerSchema, type ProjectSchedulesSnapshot, type Schedule, type ScheduleRun, type ScheduleRunState } from "../shared/schedules"
@@ -35,6 +36,59 @@ export class ScheduleService {
       ...(!this.store.writable ? { error: "Another StillOn process owns this scheduler" } : {}),
       schedules: this.store.list(projectId).map(schedule => ({ ...schedule, chatTitle: this.deps.events.getChat(schedule.chatId)?.title ?? "Deleted conversation" })), runs: this.store.runs(projectId) }
   }
+  dreamTargets(projectId: string): DreamTarget[] {
+    return this.deps.events.listChatsByProject(projectId).flatMap(chat => {
+      const prefs = chat.lastTurnPreferences
+      if (!prefs || chat.provider !== prefs.provider || chat.planMode) return []
+      return [{chatId: chat.id, title: chat.title, provider: prefs.provider, model: prefs.model, permissionMode: prefs.permissionMode}]
+    })
+  }
+
+  async enableDreaming(projectId: string, raw: unknown) {
+    const input = z.object({
+      operationId: z.string().uuid(), chatId: z.string().min(1), provider: z.string(),
+      model: z.string(), permissionMode: z.string(), dailyAt: z.string(), timeZone: z.string(),
+      day: z.number().int().min(0).max(6).nullable(),
+    }).strict().parse(raw)
+    const {operationId, ...payload} = input
+    const key = `${projectId}:dreaming-ui:${operationId}`
+    const args = JSON.stringify(payload)
+    const receipt = this.store.operationReceipt(key, args)
+    if (receipt !== undefined) return receipt
+    const validate = () => {
+      if (this.store.list(projectId).some(isDreaming)) throw Error("DREAMING_EXISTS")
+      const source = this.deps.events.getChat(input.chatId)
+      const prefs = source?.lastTurnPreferences
+      if (!source || source.projectId !== projectId || source.archivedAt || source.deletedAt || source.planMode ||
+          source.provider !== input.provider || !prefs || prefs.provider !== input.provider ||
+          prefs.model !== input.model || prefs.permissionMode !== input.permissionMode) throw Error("TARGET_CHANGED")
+      return prefs
+    }
+    const prefs = validate()
+    validateTimeZone(input.timeZone)
+    scheduleInput.parse({ dailyAt: input.dailyAt, timeZone: input.timeZone })
+    // Only copy execution preferences. Never fork the source session or its messages.
+    const events = this.deps.events
+    const chat = await events.createChat(projectId)
+    let saved = false
+    try {
+      await events.renameChat(chat.id, "Dreaming")
+      await events.setChatTurnPreferences(chat.id, prefs)
+      const result = this.store.operation(key, args, () => {
+        validate()
+        return this.executeCore("set_schedule", {
+          name: "Dreaming", message: dreamTask, dailyAt: input.dailyAt, timeZone: input.timeZone,
+          weekdays: input.day === null ? [0,1,2,3,4,5,6] : [input.day],
+        }, {projectId, chatId: chat.id, planning: false, automated: false})
+      })
+      saved = result.chatId === chat.id
+      return result
+    } finally {
+      // A concurrent retry may have committed first.
+      if (!saved) await events.deleteChat(chat.id)
+    }
+  }
+
   deleteFromWorkspace(projectId: string, scheduleId: string, raw: unknown) {
     const input = z.object({ operationId: z.string().uuid(), expectedRevision: z.number().int().positive() }).strict().parse(raw)
     // UI deletion has owner authorization at the HTTP boundary, independently

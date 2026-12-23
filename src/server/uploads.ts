@@ -23,20 +23,25 @@ const TEXT_LIKE_EXTENSIONS = new Set([
   ".scss", ".sh", ".sql", ".swift", ".toml", ".ts", ".tsx", ".txt", ".vue", ".xml", ".yaml", ".yml", ".zsh",
 ])
 
-function sanitizeFileName(fileName: string) {
-  const baseName = path.basename(fileName).trim()
-  const cleaned = baseName.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "")
-  return cleaned || "upload"
-}
-
 function getUploadCandidateNames(originalName: string) {
-  const sanitizedName = sanitizeFileName(originalName)
-  const parsed = path.parse(sanitizedName)
-  const extension = parsed.ext
-  const name = parsed.name || "upload"
+  const base = path.win32.basename(originalName.trim())
+  // Keep Unicode words, but never turn a stripped stem into a hidden ".csv".
+  const clean = (value: string) => value.normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, "-").replace(/^[.-]+|[.-]+$/g, "")
+  const parsed = path.parse(base)
+  const suffix = clean(parsed.ext)
+  const extension = suffix && Buffer.byteLength(suffix) <= 32 ? "." + suffix : ""
+  const stem = clean(extension ? parsed.name : base) || "upload"
+  // Leave room for duplicate counters and the extension on byte-limited filesystems.
+  let name = ""
+  for (const char of stem) {
+    if (Buffer.byteLength(name) + Buffer.byteLength(char) > 208) break
+    name += char
+  }
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = "_" + name
 
   return {
-    first: sanitizedName,
+    first: name + extension,
     withCounter(counter: number) {
       return `${name}-${counter}${extension}`
     },

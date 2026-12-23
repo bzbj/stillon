@@ -1,3 +1,4 @@
+import { dreamTask } from "./workspace-care"
 import { describe, expect, test } from "bun:test"
 import { defaultQuickCommands, mergeQuickCommands, normalizeQuickCommands } from "./quick-commands"
 
@@ -5,7 +6,12 @@ const local = { id: "custom", name: "Client Update", prompt: "Summarize the clie
 
 describe("quick command configuration", () => {
   test("uses AGENTS.md and avoids duplicate entries when legacy instructions exist", () => {
-    for (const { prompt } of defaultQuickCommands().global) {
+    for (const { id, prompt } of defaultQuickCommands().global) {
+      if (id === "dreaming") {
+        expect(prompt).toBe(dreamTask)
+        expect(prompt).toStartWith("First, read the workspace guidance")
+        continue
+      }
       expect(prompt).toContain("Use AGENTS.md as the workspace entry point")
       expect(prompt).toContain("Agent.md or agent.md")
       expect(prompt).toContain("do not create a second root entry or a redirect file")

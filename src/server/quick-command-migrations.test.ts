@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { dreamTask } from "../shared/workspace-care"
 import { defaultQuickCommands } from "../shared/quick-commands"
+import preview4Dreaming from "./test-fixtures/preview4-dreaming.json"
 import legacyPrompts from "./test-fixtures/legacy-workspace-presets.json"
 import { migrateQuickCommandDefaults } from "./quick-command-migrations"
 
@@ -56,5 +58,21 @@ test("replaces the shipped workspace actions once and leaves local copies and ov
   expect(migrated.workspaces.mine).toEqual([shipped])
   expect(migrateQuickCommandDefaults(migrated)).toEqual(migrated)
   expect(migrateQuickCommandDefaults({ global: [defaults[0]!, shipped] }).global).toEqual(defaults.slice(0, 2))
-  expect(defaults.map(item => item.name)).toEqual(["Set Up Workspace", "Organize Files", "Update Knowledge Base"])
+  expect(defaults.map(item => item.name)).toEqual(["Set Up Workspace", "Organize Files", "Run Dreaming (Review, Reflect & Refine)"])
+})
+
+test("Incremental Dreaming defaults are stable and do not touch custom prompts", () => {
+  const current = defaults.find(c => c.id === "dreaming")!
+  expect(current.prompt).toBe(dreamTask)
+  expect(dreamTask).toStartWith("First, read the workspace guidance")
+  expect(dreamTask).toContain("when authorized and reversible")
+  expect(dreamTask).toContain("since the last Dreaming review")
+  expect(current.prompt).not.toContain("one changed topic")
+  expect(migrateQuickCommandDefaults({global:[preview4Dreaming]}).global).toEqual([current])
+  const previous = { ...current, name: "Run Dreaming (Review Recent Work)", description: "Review recent work once and save key decisions and lessons for next time." }
+  expect(migrateQuickCommandDefaults({ global: [previous] }).global).toEqual([current])
+  const renamed = { ...previous, name: "My review" }
+  expect(migrateQuickCommandDefaults({ global: [renamed] }).global).toEqual([renamed])
+  const edited = { ...preview4Dreaming, prompt: preview4Dreaming.prompt + " my rule" }
+  expect(migrateQuickCommandDefaults({global:[edited]}).global).toEqual([edited])
 })

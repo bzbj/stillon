@@ -42,6 +42,8 @@ export function LocalProjectsPage() {
   }
   const close = () => show()
   const toggle = (next: string) => show(open === next ? undefined : next)
+  const organize = normalizeQuickCommands(state.appSettings?.quickCommands).global.find(action =>
+    action.id === "organize-workspace" && action.prompt === DEFAULT_QUICK_COMMANDS[1]?.prompt)
   const setup = normalizeQuickCommands(state.appSettings?.quickCommands).global.find(action =>
     action.id === "setup-workspace" && action.name === "Set Up Workspace" && action.prompt === DEFAULT_QUICK_COMMANDS[0]?.prompt)
 
@@ -64,8 +66,8 @@ export function LocalProjectsPage() {
         sidebarReady={state.sidebarReady}
         selectedProject={selectedProject}
         composeKey={!panel ? location.key : undefined}
-        setupAction={!guest && project && setup && state.appSettings && state.sidebarReady &&
-          <WorkspaceSetup key={project.groupKey} project={project} action={setup} onRun={state.handleRunQuickCommand}
+        setupAction={!guest && project && state.appSettings && state.sidebarReady &&
+          <WorkspaceSetup key={project.groupKey} project={project} setup={setup} organize={organize} socket={state.socket} onEnabled={() => show("schedules")} onRun={state.handleRunQuickCommand}
             disabled={state.quickCommandStarting || state.isStartingNewConversation || !state.composerPreferencesReady} />}
         onDispatch={dispatchWorkspace}
         onSelectedProjectChange={(projectId) => setSearchParams({ workspace: projectId }, { replace: true })}
