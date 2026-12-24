@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline"
 if (process.argv.includes("--version")) { console.log("0.74.1"); process.exit(0) }
-if (!process.argv.includes("--acp")) process.exit(2)
+const agy = process.argv[2] === "acp"
+if (!agy && !process.argv.includes("--acp")) process.exit(2)
 const send = frame => console.log(JSON.stringify({ jsonrpc: "2.0", ...frame }))
 const sessionId = "gemini-test-session"
 const update = update => send({ method: "session/update", params: { sessionId, update } })
@@ -9,6 +10,7 @@ const chunk = text => update({ sessionUpdate: "agent_message_chunk", content: { 
 let prompt, loaded = false, model = "default"
 const models = { availableModels: [{ modelId: "pro", name: "Gemini Pro" }, { modelId: "flash", name: "Gemini Flash" }], currentModelId: "flash" }
 const scenario = process.env.GEMINI_TEST_SCENARIO
+if (agy) models.availableModels.splice(0, 1, { modelId: "pro-low", name: "Pro (Low)" }, { modelId: "pro-high", name: "Pro (High)" })
 if (scenario === "missing") models.availableModels = []
 const config = () => ({ configOptions: [{ type: "select", category: "model", id: "engine", name: "Model", currentValue: model,
   options: models.availableModels.map(m => ({ name: m.name, value: m.modelId })) }] })
@@ -52,7 +54,7 @@ createInterface({ input: process.stdin }).on("line", line => {
         rawInput: { command: "x".repeat(input === "large-permission" ? 140000 : input === "long-permission" ? 9000 : 0) + "END_COMMAND" },
         content: [{ type: "diff", path: "file.txt", oldText: "before edit", newText: "after edit" }],
       }, options: [
-        { kind: "allow_always", name: "Always", optionId: "always" },
+        { kind: "allow_always", name: "Always", optionId: "always", _meta: { "agy.security.warning": { message: "Review this action" } } },
         { kind: "allow_once", name: "Once", optionId: "once" },
         { kind: "reject_once", name: "Deny", optionId: "deny" }] } })
     chunk(loaded ? "resumed " : "new ")

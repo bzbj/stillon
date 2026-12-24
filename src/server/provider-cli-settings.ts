@@ -16,14 +16,14 @@ export class ProviderCliSettings {
     try {
       const raw = JSON.parse(readFileSync(this.filePath, "utf8"))
       if (raw.schemaVersion !== 1) return this.last
-      this.last = Object.fromEntries(["codex", "claude", "deepseek", "gemini"].filter(key => typeof raw[key] === "string" && !/[\u0000\r\n]/u.test(raw[key])).map(key => [key, raw[key]]))
+      this.last = Object.fromEntries(["codex", "claude", "deepseek", "gemini", "agy"].filter(key => typeof raw[key] === "string" && !/[\u0000\r\n]/u.test(raw[key])).map(key => [key, raw[key]]))
       if (typeof raw.choice?.source === "string" && typeof raw.choice.pinned === "boolean") this.last.choice = raw.choice
     } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") this.last = {} }
     return this.last
   }
   environment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     const configured = this.read()
-    return { ...environment, ...(configured.gemini ? { GEMINI_EXECUTABLE: configured.gemini } : {}), ...(configured.deepseek ? { DSH_EXECUTABLE: configured.deepseek } : {}), ...(configured.codex ? { CODEX_EXECUTABLE: configured.codex } : {}), ...(configured.claude ? { CLAUDE_EXECUTABLE: configured.claude } : {}) }
+    return { ...environment, ...(configured.agy ? { AGY_EXECUTABLE: configured.agy } : {}), ...(configured.gemini ? { GEMINI_EXECUTABLE: configured.gemini } : {}), ...(configured.deepseek ? { DSH_EXECUTABLE: configured.deepseek } : {}), ...(configured.codex ? { CODEX_EXECUTABLE: configured.codex } : {}), ...(configured.claude ? { CLAUDE_EXECUTABLE: configured.claude } : {}) }
   }
   codex() {
     const { codex, choice } = this.read()

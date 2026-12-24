@@ -1278,10 +1278,10 @@ export class AgentCoordinator {
     type Base = { model: string; modelOptions?: object; permissionMode?: string }
     const configured: Base | undefined = (defaults.providerDefaults as unknown as Partial<Record<AgentProvider, Base>>)[provider]
     let base: Partial<Base> | undefined = last ?? configured
-    // DeepSeek drops obsolete placeholders. Gemini keeps the selected model
+    // DeepSeek drops obsolete placeholders. ACP keeps the selected model
     // so a stale listing cannot silently reroute a prompt to another model.
     const addonCatalog = isAddonProvider(provider) ? this.addons?.getCatalog(provider) : undefined
-    if (base && addonCatalog && provider !== "gemini") {
+    if (base && addonCatalog && provider === "deepseek") {
       const find = (id: string | undefined) => addonCatalog.models.find((candidate) => candidate.id === id || candidate.aliases?.includes(id ?? ""))
       const chosen = find(command.model ?? base.model)
       const effort = (base.modelOptions as { reasoningEffort?: string } | undefined)?.reasoningEffort
@@ -1764,7 +1764,7 @@ export class AgentCoordinator {
       throw new Error("Workspace not found")
     }
 
-    const uploads = args.provider === "gemini" ? await geminiAttachments(project.localPath, args.attachments) : undefined
+    const uploads = (args.provider === "gemini" || args.provider === "agy") ? await geminiAttachments(project.localPath, args.attachments) : undefined
     if (args.appendUserPrompt) {
       const userPromptEntry = timestamped(
         { kind: "user_prompt", content: args.content, attachments: args.attachments, steered: args.steered, ...(args.scheduledRun ? { scheduleSource: { kind: "schedule" as const, scheduleId: args.scheduledRun.scheduleId, name: args.scheduledRun.name, runId: args.scheduledRun.id } } : {}) },

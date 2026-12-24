@@ -483,9 +483,9 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const hasTextToSend = value.trim().length > 0
   const providerAvailable = availableProviders.some(provider => provider.id === selectedProvider)
   const addonModelAvailable = !isAddonProvider(selectedProvider) || availableProviders.find(p => p.id === selectedProvider)?.models.some(m => m.id === providerPrefs.model)
-  const geminiOverLimit = selectedProvider === "gemini" &&
+  const mediaOverLimit = (selectedProvider === "gemini" || selectedProvider === "agy") &&
     uploadedAttachments.filter(isGeminiMedia).reduce((bytes, file) => bytes + file.size, 0) > GEMINI_MEDIA_LIMIT
-  const canSubmit = !geminiOverLimit && providerAvailable && addonModelAvailable && (value.trim().length > 0 || uploadedAttachments.length > 0)
+  const canSubmit = !mediaOverLimit && providerAvailable && addonModelAvailable && (value.trim().length > 0 || uploadedAttachments.length > 0)
   const orderedAttachments = [...attachments].sort((left, right) => {
     if (left.kind === right.kind) return 0
     return left.kind === "image" ? -1 : 1
@@ -849,7 +849,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
     let modelOptions: ModelOptions
     if (providerPrefs.provider === "claude") {
       modelOptions = { claude: { ...providerPrefs.modelOptions } }
-    } else if (providerPrefs.provider === "deepseek" || providerPrefs.provider === "gemini") {
+    } else if (providerPrefs.provider === "deepseek" || (providerPrefs.provider === "gemini" || providerPrefs.provider === "agy")) {
       modelOptions = { [providerPrefs.provider]: { ...providerPrefs.modelOptions } }
     } else {
       modelOptions = { codex: { ...providerPrefs.modelOptions } }
@@ -1016,6 +1016,10 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
             resetChatComposerFromProvider(composerChatId, provider)
           }}
           onModelChange={(_, model) => {
+            if (providerPrefs.provider === "agy") {
+              updateComposerState(() => ({ ...providerPrefs, model, modelOptions: { reasoningEffort: "default" } }))
+              return
+            }
             if (providerLocked) {
               updateComposerState((state) => withNormalizedContextWindow(state, model))
               return
@@ -1038,7 +1042,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               case "fastMode":
                 updateComposerState(
                   (state) => {
-                    if (state.provider === "deepseek" || state.provider === "gemini") return state
+                    if (state.provider === "deepseek" || (state.provider === "gemini" || state.provider === "agy")) return state
                     const next = structuredClone(state)
                     next.modelOptions.fastMode = change.fastMode
                     return next
@@ -1070,10 +1074,10 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
       <div className={cn("px-3 pt-0", isStandalone && "px-5")}>
         <div data-stillon-part="composer-column" className="relative max-w-[840px] mx-auto rounded-[32px]">
           {reconnecting && <p role="status" className="mb-2 text-sm text-muted-foreground">Reconnecting to your computer…</p>}
-          {geminiOverLimit && <p role="alert" className="mb-3 text-sm text-destructive">Gemini images, audio, videos and PDFs are limited to 12 MiB combined. Remove an attachment to send.</p>}
+          {mediaOverLimit && <p role="alert" className="mb-3 text-sm text-destructive">Images, audio, videos and PDFs are limited to 12 MiB combined. Remove an attachment to send.</p>}
           {!providerAvailable && <p role="status" className="mb-3 text-sm text-muted-foreground">This provider is unavailable. Your chat history is preserved. <a href="/settings/integrations" className="underline">Enable its integration</a> to continue.</p>}
-          {providerAvailable && !addonModelAvailable && <p role="status" className="mb-3 text-sm text-muted-foreground">{selectedProvider === "gemini"
-            ? "This Gemini model is unavailable. Open the model menu to refresh or choose another model."
+          {providerAvailable && !addonModelAvailable && <p role="status" className="mb-3 text-sm text-muted-foreground">{(selectedProvider === "gemini" || selectedProvider === "agy")
+            ? "This CLI model is unavailable. Open the model menu to refresh or choose another model."
             : <>This chat's model is no longer enabled. Select a model below, or enable it in <a href="/settings/providers" className="underline">model settings</a>.</>}</p>}
           {uploadActivityNotice || hasFailedUploads || uploadError ? (
             <div className="mb-2 space-y-1.5 px-1 text-sm">

@@ -5,10 +5,10 @@ export { CODEX_REASONING_OPTIONS, CODEX_MODEL_POLICY } from "./codex-model-polic
 export const STORE_VERSION = 2 as const
 export const PROTOCOL_VERSION = 1 as const
 
-export type AddonProvider = "deepseek" | "gemini"
+export type AddonProvider = "deepseek" | "gemini" | "agy"
 export type AgentProvider = "claude" | "codex" | AddonProvider
 export type UpdatableCliProvider = "claude" | "codex"
-export function isAddonProvider(value: unknown): value is AddonProvider { return value === "deepseek" || value === "gemini" }
+export function isAddonProvider(value: unknown): value is AddonProvider { return value === "deepseek" || value === "gemini" || value === "agy" }
 export type CodexTransport = "exec" | "app-server"
 export type LlmProviderKind = "openai" | "openrouter" | "custom"
 export type AppThemePreference = "light" | "dark" | "system"
@@ -240,8 +240,22 @@ export type DeepSeekPermissionMode = "request" | "full"
 export function normalizeAddonPreference(provider: AddonProvider, value?: {
   model?: string; modelOptions?: Partial<AddonModelOptions>; permissionMode?: unknown; effort?: unknown
 }): ProviderPreference<AddonModelOptions, DeepSeekPermissionMode> & { permissionMode: DeepSeekPermissionMode } {
+  if (provider === "agy") return normalizeAgyPreference(value)
   if (provider === "gemini") return normalizeGeminiPreference(value)
   return normalizeDeepSeekPreference(value)
+}
+type AgyInput = { model?: string; modelOptions?: Partial<AddonModelOptions>; effort?: unknown }
+function normalizeAgyPreference(value?: AgyInput) {
+  const effort = value?.modelOptions?.reasoningEffort ?? value?.effort
+  return { ...normalizeGeminiPreference(value), modelOptions: {
+    reasoningEffort: typeof effort === "string" && effort.length && effort.length <= 256 ? effort : "default",
+  } }
+}
+export function agyDefaults(value?: AgyInput, patch?: AgyInput) {
+  if (!value && !patch) return {}
+  const changed = patch?.model && patch.model !== value?.model
+  return { agy: normalizeAgyPreference({ ...value, ...patch,
+    modelOptions: patch?.modelOptions ?? (changed ? undefined : value?.modelOptions) }) }
 }
 // Keep older settings unchanged until a Gemini default is explicitly saved.
 export function geminiDefaults(value?: { model?: string }) {
@@ -297,6 +311,7 @@ export interface ProviderModelOptionsByProvider {
   claude: ClaudeModelOptions
   codex: CodexModelOptions
   gemini: AddonModelOptions
+  agy: AddonModelOptions
   deepseek: DeepSeekModelOptions
 }
 
@@ -311,6 +326,7 @@ export type ChatProviderPreferences = {
   codex: ProviderPreference<CodexModelOptions, CodexPermissionMode>
   /** Optional on older persisted snapshots. */
   gemini?: ProviderPreference<AddonModelOptions, "request">
+  agy?: ProviderPreference<AddonModelOptions, "request">
   deepseek?: ProviderPreference<DeepSeekModelOptions, DeepSeekPermissionMode>
 }
 
@@ -456,6 +472,10 @@ export const PROVIDERS: ProviderCatalogEntry[] = [
   },
   {
     id: "gemini", label: "Gemini CLI", defaultModel: "default",
+    models: [{ id: "default", label: "CLI default", supportsEffort: false }], efforts: [],
+  },
+  {
+    id: "agy", label: "Antigravity CLI", defaultModel: "default",
     models: [{ id: "default", label: "CLI default", supportsEffort: false }], efforts: [],
   },
   {
@@ -827,6 +847,7 @@ export interface AppSettingsPatch {
     claude?: Partial<ProviderPreference<ClaudeModelOptions>>
     codex?: Partial<ProviderPreference<CodexModelOptions>>
     gemini?: Partial<ProviderPreference<AddonModelOptions>>
+    agy?: Partial<ProviderPreference<AddonModelOptions>>
     deepseek?: Partial<ProviderPreference<DeepSeekModelOptions>>
   }
   network?: Partial<AgentNetworkProxySettings>

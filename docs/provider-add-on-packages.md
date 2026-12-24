@@ -1,7 +1,7 @@
 # Bundled optional integrations
 
 Status: development preview. Production installations have not been upgraded.
-StillOn ships the DeepSeek Harness and Gemini CLI adapters, disabled by
+StillOn ships the DeepSeek Harness, Gemini CLI and Antigravity CLI adapters, disabled by
 default. This replaces the earlier user-installed add-on proposal. The CodeBuddy
 CLI adapter that previously shipped beside it has been removed.
 The internal add-on protocol and isolated adapter modules remain in use.
@@ -9,7 +9,7 @@ The internal add-on protocol and isolated adapter modules remain in use.
 ## User experience
 
 - Codex and Claude Code retain their built-in setup and chat behavior.
-- **Settings -> Integrations** lists DeepSeek Harness and Gemini CLI
+- **Settings -> Integrations** lists DeepSeek Harness, Gemini CLI and Antigravity CLI
   with separate preview switches.
 - New installations start with the integration disabled. Only enabled,
   compatible integrations appear in Providers and new-chat menus.
@@ -40,6 +40,7 @@ desktop payload before sealing its runtime manifest and archive.
 ```text
 <runtime>/dist/integrations/deepseek.stillon-addon
 <runtime>/dist/integrations/gemini.stillon-addon
+<runtime>/dist/integrations/agy.stillon-addon
 <data-root>/addons/<provider>/<version>/manifest.json
 <data-root>/addons/<provider>/<version>/adapter.js
 <data-root>/addons/<provider>/models.json
@@ -185,3 +186,23 @@ The development preview is not a qualified release.
   security setting or installed service was changed.
 - This verifies runtime assembly and isolated startup, not native installer
   replacement, a production service upgrade or managed Connect acceptance.
+
+## Antigravity CLI over ACP (Preview)
+
+Install [Antigravity CLI](https://antigravity.google/docs/cli/acp/) on the agent computer.
+Run `agy` there to sign in. In **Settings → Advanced → Integrations**, enable
+**Antigravity CLI**. Select the executable locally if it is outside the service PATH.
+Start a new chat, choose Antigravity CLI and open the model menu to discover models.
+Refresh after changing the CLI or account. Level variants appear as reasoning options.
+For a family without a base model the menu identifies its first advertised level as the default.
+
+StillOn starts `agy acp` on demand. Use trusted workspaces. Local CLI policies
+apply and some operations can run without prompting. Permission cards retain request
+details in history. Sign out in the terminal, as this affects all local AGY chats.
+No vendor binary or credentials are included. Images and other supported attachments
+share the 12 MiB media limit per prompt. Availability depends on the CLI and model.
+The adapter handles foreground turns only. Persistent background workers and account
+switching are outside this preview.
+
+The model family and effort mapping adapts [Orca](https://github.com/stablyai/orca/tree/61fc1ac5548d44b51599ea4b9fdf559e1d468b9d)
+under the [MIT license](../public/orca-license.txt).

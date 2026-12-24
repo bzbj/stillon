@@ -23,8 +23,8 @@ export async function buildDeepSeekAddon(): Promise<AddonPackage> {
 }
 if (import.meta.main) {
   const provider = process.argv[2] ?? "deepseek"
-  if (provider !== "deepseek" && provider !== "gemini") throw new Error("Usage: bun scripts/build-provider-addon.ts [deepseek|gemini]")
-  const bundle = provider === "gemini" ? await buildGeminiAddon() : await buildDeepSeekAddon()
+  if (provider !== "deepseek" && provider !== "gemini" && provider !== "agy") throw new Error("Usage: bun scripts/build-provider-addon.ts [deepseek|gemini|agy]")
+  const bundle = provider !== "deepseek" ? await buildAcpAddon(provider) : await buildDeepSeekAddon()
   const directory = path.resolve(import.meta.dir, "../dist/addons")
   await mkdir(directory, { recursive: true })
   const file = path.join(directory, `${bundle.manifest.id}-${bundle.manifest.version}.stillon-addon`)
@@ -32,16 +32,19 @@ if (import.meta.main) {
   console.log(file)
 }
 
-export async function buildGeminiAddon(): Promise<AddonPackage> {
-  const build = await Bun.build({ entrypoints: [path.resolve(import.meta.dir, "../addons/gemini/src/entry.ts")],
-    root: path.resolve(import.meta.dir, ".."), target: "bun", format: "esm", packages: "bundle" })
-  if (!build.success || build.outputs.length !== 1) throw new Error(`Gemini build failed: ${build.logs.join("\n")}`)
+export const buildGeminiAddon = () => buildAcpAddon("gemini")
+export const buildAgyAddon = () => buildAcpAddon("agy")
+async function buildAcpAddon(id: "gemini" | "agy"): Promise<AddonPackage> {
+  const name = id === "gemini" ? "Gemini CLI" : "Antigravity CLI"
+  const build = await Bun.build({ entrypoints: [path.resolve(import.meta.dir, "../addons/acp/src/entry.ts")],
+    define: { ACP_PROVIDER: JSON.stringify(id) }, root: path.resolve(import.meta.dir, ".."), target: "bun", format: "esm", packages: "bundle" })
+  if (!build.success || build.outputs.length !== 1) throw new Error(`${name} build failed: ${build.logs.join("\n")}`)
   const code = await build.outputs[0]!.text()
   const manifest = addonManifestSchema.parse({
-    format: 1, id: "gemini", name: "Gemini CLI", version: "0.1.0", hostApi: 1,
+    format: 1, id, name, version: "0.1.0", hostApi: 1,
     targets: ["darwin-arm64", "darwin-x64", "win32-x64", "win32-arm64", "linux-x64", "linux-arm64"],
-    testedCliVersions: ["0.74.1"],
-    catalog: { id: "gemini", label: "Gemini CLI", defaultModel: "default",
+    testedCliVersions: [id === "agy" ? "1.6.4" : "0.74.1"],
+    catalog: { id, label: name, defaultModel: "default",
       models: [{ id: "default", label: "CLI default", supportsEffort: false }],
       efforts: [{ id: "default", label: "CLI default" }] },
     capabilities: { resume: true, fork: false, images: true, streaming: true, questions: true, permissions: ["request"] },

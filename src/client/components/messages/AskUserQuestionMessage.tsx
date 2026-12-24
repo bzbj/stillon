@@ -12,13 +12,17 @@ interface Props {
   isLatest: boolean
 }
 
+function isAcpPermission(item: AskUserQuestionItem) {
+  return item.id === "decision" && (item.header === "Gemini permission" || item.header === "Antigravity permission")
+}
+
 function QuestionText({ item }: { item: AskUserQuestionItem }) {
   const text = item.question
-  if (item.header !== "Gemini permission" || !text.startsWith("Allow once?\n{")) return <>{text}</>
+  if (!isAcpPermission(item) || !text.startsWith("Allow once?\n{")) return <>{text}</>
   return (
     <span className="block min-w-0 w-full">
       Allow once?
-      <span tabIndex={0} role="region" aria-label="Gemini tool request"
+      <span tabIndex={0} role="region" aria-label={item.header === "Gemini permission" ? "Gemini tool request" : "Antigravity tool request"}
         className="block mt-2 max-h-[40dvh] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] select-text font-mono text-xs font-normal">
         {text.slice(text.indexOf("\n") + 1)}
       </span>
@@ -374,7 +378,7 @@ export function AskUserQuestionMessage({ message, onSubmit, isLatest }: Props) {
           />
         ))}
 
-        {currentQuestion.header !== "Gemini permission" && (
+        {!isAcpPermission(currentQuestion) && (
         <div className="transition-all bg-background">
           <div className="flex pr-5 items-center justify-between gap-3">
             <input

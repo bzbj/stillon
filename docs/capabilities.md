@@ -407,3 +407,15 @@ The host persists the Gemini session ID per chat. A reconnect reads StillOn
 history without resending. Failed resume never starts a replacement session.
 Cancel requests ACP cancellation before process cleanup. Retry only after the
 prior process exits. See [setup and limits](provider-add-on-packages.md#gemini-cli-over-acp).
+
+### Antigravity CLI preview
+
+The local owner enables or disables `agy` and selects its executable. Local and
+authenticated Connect owners may refresh the per-host catalog with
+`POST /api/addons/agy/models`. Shared workspaces cannot refresh or manage the integration.
+Concurrent refreshes share a probe and errors retain the previous catalog. Local and
+Connect chats use the same ACP adapter, workspace upload checks, session IDs, effort
+selection and single-use approvals. A missing model, failed resume or oversized
+approval blocks the operation. Disabling preserves chat history. The adapter withholds
+logout and does not manage the host account. Verify image turns and reload in both
+directions, remote management denial, cancellation and disabled-provider rejection.

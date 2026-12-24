@@ -1123,18 +1123,19 @@ export type OnboardingProgress = {
   claudeChecked: boolean
   deepseekChecked?: boolean
   geminiChecked?: boolean
+  agyChecked?: boolean
 }
 
 type OnboardingCopyStatus = "idle" | "copied" | "error"
 
 export function getOnboardingCompletedTaskCount(
   progress: OnboardingProgress,
-  readiness: { localServiceReady: boolean; codexReady: boolean; claudeReady: boolean; deepseekReady?: boolean; geminiReady?: boolean }
+  readiness: { localServiceReady: boolean; codexReady: boolean; claudeReady: boolean; deepseekReady?: boolean; geminiReady?: boolean; agyReady?: boolean }
 ) {
   return [
     progress.nameConfirmed,
     readiness.localServiceReady,
-    (progress.codexChecked && readiness.codexReady) || (progress.claudeChecked && readiness.claudeReady) || (progress.deepseekChecked && readiness.deepseekReady) || (progress.geminiChecked && readiness.geminiReady),
+    (progress.codexChecked && readiness.codexReady) || (progress.claudeChecked && readiness.claudeReady) || (progress.deepseekChecked && readiness.deepseekReady) || (progress.geminiChecked && readiness.geminiReady) || (progress.agyChecked && readiness.agyReady),
   ].filter(Boolean).length
 }
 
@@ -2732,7 +2733,7 @@ function OwnerSettingsPage() {
                       onStatus={observeEngineStatus} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }} />
                     {!setupComplete && <Link className="inline-block py-3 text-sm underline" to="/settings/welcome">Return to setup</Link>}
                     {isAddonProvider(providerTab) && state.availableProviders.some(provider => provider.id === providerTab) && <div>
-                      <SettingsRow title={providerTab === "gemini" ? "Gemini CLI Defaults" : "DeepSeek Harness Defaults"} alignStart>
+                      <SettingsRow title={providerTab === "agy" ? "Antigravity CLI Defaults" : providerTab === "gemini" ? "Gemini CLI Defaults" : "DeepSeek Harness Defaults"} alignStart>
                         <ChatPreferenceControls availableProviders={state.availableProviders} selectedProvider={providerTab} showProviderPicker={false} providerLocked
                           model={normalizeAddonPreference(providerTab, providerDefaults[providerTab]).model}
                           modelOptions={normalizeAddonPreference(providerTab, providerDefaults[providerTab]).modelOptions}

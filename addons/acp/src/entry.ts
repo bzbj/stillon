@@ -1,3 +1,4 @@
+import { agyTarget } from "../../../src/shared/agy-models"
 import { geminiListing } from "../../../src/shared/gemini-models"
 import { execFile, spawn } from "node:child_process"
 import { createInterface } from "node:readline"
@@ -15,7 +16,10 @@ type EntryInput<T> = T extends TranscriptEntry ? Omit<T, "_id" | "createdAt"> : 
 const transcript = (entry: EntryInput<TranscriptEntry>) => send({ event: { type: "transcript", entry: {
   _id: crypto.randomUUID(), createdAt: Date.now(), ...entry,
 } } })
-const executable = () => findCliExecutable(process.env.GEMINI_EXECUTABLE || "gemini", process.env)
+declare const ACP_PROVIDER: "gemini" | "agy"
+const agy = ACP_PROVIDER === "agy"
+const name = agy ? "Antigravity" : "Gemini"
+const executable = () => findCliExecutable(agy ? process.env.AGY_EXECUTABLE || "agy" : process.env.GEMINI_EXECUTABLE || "gemini", process.env)
 let stop: (() => Promise<void>) | undefined
 let serial = 0
 const questions = new Map<number, (answer: boolean) => void>()
@@ -29,7 +33,9 @@ async function permission(params: acp.RequestPermissionRequest, signal: AbortSig
   // Preserve the entire ACP tool call, including old/new diff text and raw arguments.
   // Keep oversized requests out of the transcript and enforce denial here even
   // if a client supplies an answer that was not offered.
-  const details = JSON.stringify(params.toolCall, null, 2)
+  // Preserve agy.security.warning even when attached to a withheld allow_always option.
+  const warnings = params.options.map(option => option._meta?.["agy.security.warning"]).filter(Boolean)
+  const details = JSON.stringify(agy ? { warnings, toolCall: params.toolCall } : params.toolCall, null, 2)
   const reviewable = Buffer.byteLength(details) <= 128 * 1024
   const approved = await new Promise<boolean>(resolve => {
     questions.set(questionId, resolve)
@@ -37,9 +43,9 @@ async function permission(params: acp.RequestPermissionRequest, signal: AbortSig
     const tool = normalizeToolCall({
       toolName: "AskUserQuestion", toolId: crypto.randomUUID(),
       input: { questions: [{
-        id: "decision", header: "Gemini permission",
+        id: "decision", header: `${name} permission`,
         question: reviewable ? `Allow once?\n${details}`
-          : "Gemini permission blocked. The full preview exceeds 128 KiB. Deny and retry with a smaller request.",
+          : `${name} permission blocked. The full preview exceeds 128 KiB. Deny and retry with a smaller request.`,
         options: reviewable ? [{ label: "Deny" }, { label: "Allow once" }] : [{ label: "Deny" }],
         multiSelect: false,
       }] },
@@ -55,7 +61,7 @@ async function permission(params: acp.RequestPermissionRequest, signal: AbortSig
 function start(file: string, args: AddonTurnArgs, discovery = false) {
   const started = Date.now()
   let messageId = "acp:" + crypto.randomUUID()
-  const launch = cliCommand(file, ["--acp", "--approval-mode", "default"], process.env)
+  const launch = cliCommand(file, agy ? ["acp"] : ["--acp", "--approval-mode", "default"], process.env)
   const child = spawn(launch.command, launch.args, { cwd: args.cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
   child.stderr.resume()
   const exited = new Promise<void>(resolve => { child.once("close", () => resolve()); child.once("error", () => resolve()) })
@@ -84,7 +90,7 @@ function start(file: string, args: AddonTurnArgs, discovery = false) {
         if (!tools.has(u.toolCallId)) {
           const toolId = crypto.randomUUID()
           tools.set(u.toolCallId, toolId)
-          transcript({ kind: "tool_call", tool: normalizeToolCall({ toolName: "Gemini", toolId, input: { title: u.title || u.kind } }) })
+          transcript({ kind: "tool_call", tool: normalizeToolCall({ toolName: name, toolId, input: { title: u.title || u.kind } }) })
         }
         if (u.status === "completed" || u.status === "failed") {
           transcript({ kind: "tool_result", toolId: tools.get(u.toolCallId)!, content: u.title || u.status, isError: u.status === "failed" })
@@ -108,25 +114,30 @@ function start(file: string, args: AddonTurnArgs, discovery = false) {
   stop = () => closing ??= shutdown()
   return async () => {
     const timeout = { cancellationSignal: AbortSignal.timeout(45000), stopWaitingOnCancel: true }
-    let failure = "Gemini ACP startup failed. Check the CLI version and sign in with gemini."
+    let failure = `${name} ACP startup failed. Check the CLI version and sign in with ${ACP_PROVIDER}.`
     try {
+      // Orca withholds logout because it would affect every chat on this host.
+      if (agy && /^\s*\/logout(?:\s|$)/i.test(args.content)) {
+        failure = "Sign out with agy in a terminal. This affects other Antigravity chats."
+        throw new Error()
+      }
       const init = await agent.request("initialize", { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} }, timeout)
       if (init.protocolVersion !== acp.PROTOCOL_VERSION || stopping) throw new Error()
-      failure = "Gemini CLI could not start a session. Run gemini in a terminal to verify sign-in and workspace trust."
+      failure = `${name} CLI could not start a session. Run ${ACP_PROVIDER} in a terminal to verify sign-in and workspace trust.`
       const caps = init.agentCapabilities?.promptCapabilities
       // Gemini CLI 0.74 reconstructs prompts containing resources from text and
       // embedded blobs, dropping standalone inline blocks in a mixed prompt.
-      const embedded = args.media?.some(block => block.type === "resource")
+      const embedded = !agy && args.media?.some(block => block.type === "resource")
       for (const block of args.media ?? []) {
         if (!(embedded || block.type === "resource" ? caps?.embeddedContext : caps?.[block.type])) {
-          failure = `Gemini CLI does not support ${block.type} prompts. Update the CLI or remove the attachment.`
+          failure = `${name} CLI does not support ${block.type} prompts. Update the CLI or remove the attachment.`
           throw new Error()
         }
       }
       let response: unknown
       const session = { cwd: args.cwd, mcpServers: [] }
       if (args.sessionToken) {
-        failure = "Cannot resume this Gemini session. Check CLI sign-in and session history, then retry."
+        failure = `Cannot resume this ${name} session. Check CLI sign-in and session history, then retry.`
         if (!init.agentCapabilities?.loadSession) throw new Error()
         sessionId = args.sessionToken
         response = await agent.request("session/load", { ...session, sessionId }, timeout)
@@ -139,20 +150,25 @@ function start(file: string, args: AddonTurnArgs, discovery = false) {
       if (stopping) return
       const listing = geminiListing(response)
       if (discovery) return listing.models
-      if (args.model !== "default") {
-        failure = "Gemini model unavailable. Refresh models and select an available model."
-        if (!listing.models.some(m => m.id === args.model)) throw new Error()
+      if (agy && !listing.models.length) {
+        failure = "Antigravity returned no models. Check CLI sign-in and refresh models."
+        throw new Error()
+      }
+      const target = agy ? agyTarget(listing.models, args.model, args.effort) : args.model
+      if (target !== "default") {
+        failure = `${name} model unavailable. Refresh models and select an available model.`
+        if (!target || !listing.models.some(m => m.id === target)) throw new Error()
         if (listing.configId) {
-          const result = await agent.request("session/set_config_option", { sessionId, configId: listing.configId, value: args.model }, timeout)
-          if (!result.configOptions.some(o => o.id === listing.configId && o.currentValue === args.model)) throw new Error()
+          const result = await agent.request("session/set_config_option", { sessionId, configId: listing.configId, value: target }, timeout)
+          if (!result.configOptions.some(o => o.id === listing.configId && o.currentValue === target)) throw new Error()
         } else {
-          await agent.request("session/set_model", { sessionId, modelId: args.model }, timeout)
+          await agent.request("session/set_model", { sessionId, modelId: target }, timeout)
         }
       }
       if (stopping) return
       if (!args.sessionToken) send({ event: { type: "session_token", sessionToken: sessionId } })
       active = true
-      failure = "Gemini could not finish the prompt. Check CLI authentication, quota and connectivity."
+      failure = `${name} could not finish the prompt. Check CLI authentication, quota and connectivity.`
       const prompt: acp.ContentBlock[] = args.content ? [{ type: "text", text: args.content }] : []
       for (const { type, name, mimeType, data } of args.media ?? []) {
         if (embedded || type === "resource") {
@@ -165,7 +181,7 @@ function start(file: string, args: AddonTurnArgs, discovery = false) {
       active = false
       flush()
       if (!stopping) transcript({ kind: "result", durationMs: Date.now() - started, subtype: result.stopReason === "end_turn" ? "success" : "error",
-        isError: result.stopReason !== "end_turn", result: result.stopReason === "end_turn" ? text : `Gemini stopped: ${result.stopReason}` })
+        isError: result.stopReason !== "end_turn", result: result.stopReason === "end_turn" ? text : `${name} stopped: ${result.stopReason}` })
     } catch {
       active = false
       if (discovery) throw new Error(failure)
@@ -175,7 +191,7 @@ function start(file: string, args: AddonTurnArgs, discovery = false) {
 }
 
 async function handle(method: string, params: any) {
-  if (method === "hello" && params?.api === 1) return { api: 1, id: "gemini", version: "0.1.0" }
+  if (method === "hello" && params?.api === 1) return { api: 1, id: ACP_PROVIDER, version: "0.1.0" }
   if (method === "shutdown") { await stop?.(); return { stopped: true } }
   if (method === "answer") {
     const answers = params?.answer?.answers?.decision
@@ -184,21 +200,21 @@ async function handle(method: string, params: any) {
   }
   const file = executable()
   if (method === "status") {
-    const base = { provider: "gemini", platform: process.platform, canOpenTerminal: false, canSelectExecutable: Boolean(params?.local) }
-    if (!file) return { ...base, installed: false, state: "missing", message: "Install Gemini CLI and sign in from a terminal." }
+    const base = { provider: ACP_PROVIDER, platform: process.platform, canOpenTerminal: false, canSelectExecutable: Boolean(params?.local) }
+    if (!file) return { ...base, installed: false, state: "missing", message: `Install ${name} CLI and sign in from a terminal.` }
     const launch = cliCommand(file, ["--version"], process.env)
     const version = await promisify(execFile)(launch.command, launch.args, { windowsHide: true, timeout: 15000, maxBuffer: 65536 })
       .then(r => r.stdout.trim().match(/^\d+\.\d+\.\d+.*$/m)?.[0], () => undefined)
     return { ...base, installed: true, executable: params?.local ? file : undefined, version, state: version ? "ready" : "error",
-      message: version ? "Sign-in is checked on the first prompt." : "Could not verify Gemini CLI." }
+      message: version ? "Sign-in is checked on the first prompt." : `Could not verify ${name} CLI.` }
   }
-  if (!file) throw new Error("Gemini CLI was not found. Install it or select the executable in Settings.")
+  if (!file) throw new Error(`${name} CLI was not found. Install it or select the executable in Settings.`)
   if (method === "models" && !stop) {
     return start(file, { cwd: params.cwd, content: "", model: "default", sessionToken: null,
       permissionMode: "request", onToolRequest: async () => ({ discarded: true }) }, true)()
   }
   if (method !== "start" || stop || params?.permissionMode !== "request" || typeof params.cwd !== "string" || typeof params.content !== "string")
-    throw new Error("Invalid Gemini request.")
+    throw new Error(`Invalid ${name} request.`)
   const run = start(file, params)
   void run()
   return { started: true }
