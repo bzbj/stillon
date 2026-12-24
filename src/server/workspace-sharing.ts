@@ -30,6 +30,7 @@ export async function handleWorkspaceSharing(request: Request, ingress: Ingress,
       const view = await snapshot(true)
       const member = view.workspaces.find(w => w.workspaceId === project.id)?.members.find(m => m.id === input.memberId)
       if (!member || member.status !== "joined" || connector.status().hostId !== host) return json({error:"MEMBER_UNAVAILABLE"},409)
+      if (input.enabled && member.canDelegate !== true) return json({error:"DELEGATION_UNAVAILABLE"},403)
       team.set(host,project.id,member.id,input.enabled)
       member.teamAt = input.enabled
       return json({mode:"owner", configured:true,...view})
