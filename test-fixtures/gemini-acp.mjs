@@ -1,10 +1,21 @@
 #!/usr/bin/env node
+import { Database } from "bun:sqlite"
+import { mkdirSync } from "node:fs"
+import path from "node:path"
 import { createInterface } from "node:readline"
 if (process.argv.includes("--version")) { console.log("0.74.1"); process.exit(0) }
 const agy = process.argv[2] === "acp"
 if (!agy && !process.argv.includes("--acp")) process.exit(2)
 const send = frame => console.log(JSON.stringify({ jsonrpc: "2.0", ...frame }))
-const sessionId = "gemini-test-session"
+const profile = process.env.AGY_FIXTURE_HOME
+const sessionId = profile ? "71fa4cdc-8dfd-44db-a50e-df9859dfa961" : "gemini-test-session"
+let db
+if (agy && profile) {
+  const dir = path.join(profile, "antigravity-acp", "conversations")
+  mkdirSync(dir, { recursive: true })
+  db = new Database(path.join(dir, sessionId + ".db"))
+  db.exec("CREATE TABLE IF NOT EXISTS steps(idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_format INTEGER, step_payload BLOB)")
+}
 const update = update => send({ method: "session/update", params: { sessionId, update } })
 const chunk = text => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } })
 let prompt, loaded = false, model = "default"
@@ -41,6 +52,18 @@ createInterface({ input: process.stdin }).on("line", line => {
   if (method === "session/prompt") {
     prompt = id
     const input = params.prompt[0].text
+    if (db && input.startsWith("native-")) {
+      const insert = db.query("INSERT INTO steps(step_type,status,step_format,step_payload) VALUES (?,3,0,?)")
+      insert.run(14, Buffer.from(input))
+      if (input.startsWith("native-network")) {
+        insert.run(17, Buffer.from("unexpected EOF secret-details"))
+        return finish("partial reply")
+      }
+      insert.run(15, Buffer.from([162,1,6,10,4,100,111,110,101]))
+      chunk("done")
+      update({ sessionUpdate: "usage_update", used: 8, size: 100 })
+      return
+    }
     if (model !== "default") return finish([loaded ? "resumed" : "new", model, ...params.prompt.map(p =>
       p.type === "text" ? "text" : p.type === "resource" ? p.resource.mimeType + "=" + Buffer.from(p.resource.blob, "base64").length : p.mimeType + "=" + Buffer.from(p.data, "base64").length)].join(" "))
     if (input === "hold") return

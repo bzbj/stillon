@@ -437,6 +437,11 @@ approval blocks the operation. Disabling preserves chat history. The adapter wit
 logout and does not manage the host account. Verify image turns and reload in both
 directions, remote management denial, cancellation and disabled-provider rejection.
 
+Both entries use the same host-only, read-only AGY session check for terminal
+errors and missing completion signals. No database contents or paths are returned
+by this check. Verify partial output survives a network failure, stopped turns
+stay stopped, and recovery never replays commands or bypasses approval.
+
 ## Codex App Server follow-ups
 
 In the local or Connect chat composer, **Steer** adds input to the active

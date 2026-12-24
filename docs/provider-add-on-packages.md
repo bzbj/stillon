@@ -206,3 +206,14 @@ switching are outside this preview.
 
 The model family and effort mapping adapts [Orca](https://github.com/stablyai/orca/tree/61fc1ac5548d44b51599ea4b9fdf559e1d468b9d)
 under the [MIT license](../public/orca-license.txt).
+
+For both local and Connect chats, the adapter checks the current session's native
+SQLite trajectory under `GEMINI_HOME/antigravity-acp/conversations` (default profile
+`~/.gemini`) in read-only mode. A new terminal error overrides an ACP success.
+If the CLI stops after reporting usage, StillOn waits 10 seconds and checks for
+a matching completed reply without tool calls. New output cancels this check.
+Pending permissions and active tools suspend the inactivity timeout. After 15
+minutes without progress on an otherwise idle turn, StillOn reports unconfirmed
+completion and closes the turn process. It never automatically resends the prompt.
+Check files and command results before retrying. If the native log is missing or
+unrecognized, normal ACP results still apply and silence alone cannot prove success.
