@@ -1,3 +1,5 @@
+import { SDK_CLIENT_APP } from "../../shared/branding"
+import { DOWNLOAD_PAGE, useNewerRelease } from "./releaseNotice"
 import { UsagePopover } from "./UsagePopover"
 import { ComputerSwitcher } from "./ComputerSwitcher"
 import { SIDEBAR_INITIAL_CHAT_LIMIT, SIDEBAR_MORE_CHAT_LIMIT, SIDEBAR_MAX_CHAT_LIMIT } from "../../shared/sidebar-view"
@@ -24,7 +26,6 @@ import { ChatRow } from "../components/chat-ui/sidebar/ChatRow"
 import { LocalProjectsSection } from "../components/chat-ui/sidebar/LocalProjectsSection"
 import { getResolvedKeybindings } from "../lib/keybindings"
 import type { KeybindingsSnapshot, SidebarData, SidebarChatRow, SidebarView } from "../../shared/types"
-import type { ManagedUpdateStatus } from "../../shared/protocol"
 import type { StillOnState } from "./useStillOnState"
 import { WorkspaceIntroduction } from "./WorkspaceIntroduction"
 import type { SocketStatus } from "./socket"
@@ -452,29 +453,8 @@ function StillOnSidebarImpl({
   }, [isResizingSidebar, onResizeSidebar])
 
   const isSettingsActive = location.pathname.startsWith("/settings")
-  const [availableTag, setAvailableTag] = useState<string>()
-  useEffect(() => {
-    setAvailableTag(undefined)
-    if (!socket || guest || !ready || connectionStatus !== "connected" || isSettingsActive) return
-    let active = true
-    const check = async () => {
-      if (document.hidden) return
-      try {
-        const status = await socket.command<ManagedUpdateStatus>({ type: "settings.readManagedUpdateStatus", discover: true })
-        if (active) setAvailableTag(status.prepareOnly && (status.busy || status.phase === "prepared")
-          ? status.targetTag : status.busy ? undefined : status.availableTag)
-      } catch { /* Offline work stays available. */ }
-    }
-    void check()
-    const timer = setInterval(check, 86_400_000)
-    document.addEventListener("visibilitychange", check)
-    return () => {
-      active = false
-      clearInterval(timer)
-      document.removeEventListener("visibilitychange", check)
-    }
-  }, [socket, guest, ready, connectionStatus, isSettingsActive])
   const isConnecting = connectionStatus === "connecting" || !ready
+  const releaseTag = useNewerRelease(!guest && ready && connectionStatus === "connected", SDK_CLIENT_APP.split("/")[1] ?? "unknown")
   const showInitialLoading = snapshotStatus === "empty" && data.projectGroups.length === 0 && isConnecting
   const connectionPresentation = getConnectionStatusPresentation(connectionStatus, ready, snapshotStatus)
   const connectionDescription = guest
@@ -704,11 +684,12 @@ function StillOnSidebarImpl({
           {collapseSaveError ? <button type="button" onClick={retryCollapseSave} className="shrink-0 underline">Retry</button> : null}
         </div> : null}
         <div className="border-t border-border p-2">
-          {!guest && availableTag && <button type="button"
-            className="w-full rounded-lg px-3 py-2 text-left text-xs text-logo hover:bg-muted"
-            onClick={() => { navigate("/settings/about"); onClose() }}>
-            StillOn {availableTag} available →
-          </button>}
+          {releaseTag && !isSettingsActive && (
+            <a href={DOWNLOAD_PAGE} target="_blank" rel="noopener noreferrer"
+              className="block rounded-lg px-3 py-2 text-xs text-logo hover:bg-muted">
+              StillOn {releaseTag} available · Download installer ↗
+            </a>
+          )}
           <div className="flex items-center gap-1">
             <button type="button" aria-current={isSettingsActive ? "page" : undefined}
               className="mr-auto flex items-center gap-2 rounded-xl px-2 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"

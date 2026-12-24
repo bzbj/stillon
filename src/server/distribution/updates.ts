@@ -76,7 +76,7 @@ export async function preparePackage(deployment: UpdateDeployment, state: Update
     }
   }
   if (!reused) {
-    if (state.requirePrepared) throw new Error("The prepared update is no longer valid. Prepare it again in Settings → About.")
+    if (state.requirePrepared) throw new Error("The prepared update is no longer valid. Download the installer from https://stillon.cc/setup/.")
     const base = `${RELEASE_BASE}/${releaseTag(state.targetTag)}`
     const network = await updateNetwork()
     const metadata = JSON.parse(new TextDecoder().decode(await effects.download(`${base}/${RELEASE_FILE}`, 1024 * 1024, network)))

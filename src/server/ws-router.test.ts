@@ -849,22 +849,15 @@ describe("ws-router", () => {
     }])
   })
 
-  test("routes managed upgrade requests to the independent updater and returns status", async () => {
-    const statuses = new Map<string, "running">()
-    const requests: unknown[] = []
-    const result = { enabled: true, phase: "queued", busy: true }
+  test("disables managed updates for cached local and Connect clients", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "managed-update-"))
     const remoteOperations = new RemoteOperations(dir)
     const router = createWsRouter({
       remoteOperations,
       store: { state: createEmptyState() } as never,
-      agent: { getActiveStatuses: () => statuses, getDrainingChatIds: () => new Set() } as never,
+      agent: { getActiveStatuses: () => new Map(), getDrainingChatIds: () => new Set() } as never,
       terminals: { getSnapshot: () => null, onEvent: () => () => {} } as never,
       keybindings: { getSnapshot: () => DEFAULT_KEYBINDINGS_SNAPSHOT, onChange: () => () => {} } as never,
-      managedUpdate: {
-        read: async () => result,
-        request: async (targetTag, prepareOnly) => { requests.push({ targetTag, prepareOnly }); return result },
-      },
       refreshDiscovery: async () => [], getDiscoveredProjects: () => [], machineDisplayName: "Local Machine",
     })
     const local = new FakeWebSocket()
@@ -874,26 +867,19 @@ describe("ws-router", () => {
     router.handleOpen(remote as never)
     try {
       for (const ws of [local, remote]) {
-        statuses.set("other-workspace", "running")
-        const before = requests.length
-        await router.handleMessage(ws as never, JSON.stringify({ v: 1, type: "command", id: `${Date.now()}-${crypto.randomUUID()}`,
-          command: { type: "settings.requestManagedUpdate", targetTag: "v0.3.0", prepareOnly: false, interruptWork: true } }))
-        expect(JSON.stringify(ws.sent.at(-1))).toContain("spinner")
-        expect(requests.length).toBe(before)
-        statuses.clear()
-        for (const prepareOnly of [true, false]) {
+        for (const command of [
+          { type: "settings.setUpdateAutoDownload", enabled: true },
+          { type: "settings.requestManagedUpdate", targetTag: "v9.0.0", prepareOnly: true },
+          { type: "settings.requestManagedUpdate", targetTag: "v9.0.0", prepareOnly: false, interruptWork: true },
+        ]) {
           const id = `${Date.now()}-${crypto.randomUUID()}`
-          const command = { type: "settings.requestManagedUpdate", targetTag: "v0.3.0", prepareOnly }
-          const message = JSON.stringify({ v: 1, type: "command", id, command })
-          await router.handleMessage(ws as never, message)
-          if (ws === remote) await router.handleMessage(ws as never, message)
-          expect(ws.sent.at(-1)).toEqual({ v: PROTOCOL_VERSION, type: "ack", id, result })
+          await router.handleMessage(ws as never, JSON.stringify({ v: 1, type: "command", id, command }))
+          expect(JSON.stringify(ws.sent.at(-1))).toContain("Web updates are disabled")
         }
         const id = `${Date.now()}-${crypto.randomUUID()}`
-        await router.handleMessage(ws as never, JSON.stringify({ v: 1, type: "command", id, command: { type: "settings.readManagedUpdateStatus" } }))
-        expect(ws.sent.at(-1)).toEqual({ v: PROTOCOL_VERSION, type: "ack", id, result })
+        await router.handleMessage(ws as never, JSON.stringify({ v: 1, type: "command", id, command: { type: "settings.readManagedUpdateStatus", discover: true } }))
+        expect(ws.sent.at(-1)).toEqual({ v: PROTOCOL_VERSION, type: "ack", id, result: { enabled: false, channel: "package" } })
       }
-      expect(requests).toEqual([true, false, true, false].map(prepareOnly => ({ targetTag: "v0.3.0", prepareOnly })))
     } finally {
       router.dispose()
       remoteOperations.close()

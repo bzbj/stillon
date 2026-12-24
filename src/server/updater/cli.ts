@@ -200,7 +200,7 @@ export async function updateCli(args = process.argv.slice(3)) {
         console.log(JSON.stringify({ runningVersion: version, message: "No update needed." }))
         return
       }
-      throw new Error("Open Settings → About in StillOn to prepare and confirm this desktop update.")
+      throw new Error("Download and run the desktop installer from https://stillon.cc/setup/ on this computer.")
     }
     const state = await enqueueUpdate(deployment, options.tag!, options.prepareOnly, options.idleWaitSeconds)
     await wakeUpdateWorker(deployment)

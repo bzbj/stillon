@@ -8,14 +8,12 @@ import {
   SettingsPage,
   EngineUsageLink,
   ChangelogSection,
-  STILLON_UPDATE_PROMPT,
   getOnboardingCompletedTaskCount,
   ONBOARDING_TASK_COUNT,
   compareReleaseVersions,
   fetchGithubReleases,
   formatPublishedDate,
-  getAvailableSourceRelease,
-  getAvailablePackageRelease,
+  getNewerStableRelease,
   getCachedChangelog,
   getKeybindingsSubtitle,
   getMachineNameEditorState,
@@ -663,7 +661,7 @@ describe("ChangelogSection", () => {
     expect(html).not.toContain(">Update<")
   })
 
-  test("offers a coding-agent prompt only when a newer stable release exists", () => {
+  test("recommends the installer for a newer stable release", () => {
     const html = renderToStaticMarkup(
       <ChangelogSection
         status="success"
@@ -683,34 +681,21 @@ describe("ChangelogSection", () => {
       />
     )
 
-    expect(html).toContain("Upgrade available: v0.8.2")
-    expect(html).toContain("Copy update prompt")
-    expect(html).toContain("local/Connect connections")
-    expect(html).not.toContain("Managed updates")
-    expect(STILLON_UPDATE_PROMPT).toContain("docs/managed-updates.md#verification-contract")
-    expect(STILLON_UPDATE_PROMPT).toContain("do not recreate a managed transaction")
-    expect(STILLON_UPDATE_PROMPT).toContain("/ws and mutations are intentionally blocked")
-    expect(STILLON_UPDATE_PROMPT).toContain("update settings-snapshot")
-    expect(STILLON_UPDATE_PROMPT).toContain("/authorize")
-    expect(STILLON_UPDATE_PROMPT).toContain("HTTP 200 on a login page does not prove workspace access")
-    expect(STILLON_UPDATE_PROMPT).toContain("run `update request <tag> --wait-idle 12h` directly from this turn")
-    expect(STILLON_UPDATE_PROMPT).toContain("do not create another scheduled task")
-    expect(STILLON_UPDATE_PROMPT).toContain("use `--prepare-only` only for a separate dry run")
-    expect(STILLON_UPDATE_PROMPT).toContain("active agent turns are never interrupted")
-    expect(STILLON_UPDATE_PROMPT).toContain("revalidates the managed instance identity")
-    expect(STILLON_UPDATE_PROMPT).toContain("force-terminates that lingering process before backing up")
-    expect(STILLON_UPDATE_PROMPT).toContain("end this agent turn without waiting")
-    expect(STILLON_UPDATE_PROMPT).toContain("idle check every 5 seconds for up to 12 hours")
-    expect(STILLON_UPDATE_PROMPT).toContain("Do not poll the idle check yourself")
-    expect(STILLON_UPDATE_PROMPT).toContain("If idle wait times out, StillOn keeps running")
-    expect(STILLON_UPDATE_PROMPT).toContain("Only if the installed controller lacks `--wait-idle`")
-    expect(STILLON_UPDATE_PROMPT).not.toContain("start about 5 seconds later")
-    expect(html).not.toContain("Analyze this installation")
-    expect(html).not.toContain("Let Codex inspect")
-    expect(html).not.toContain("npm install")
+    expect(html).toContain("StillOn v0.8.2 is available.")
+    expect(html).toContain('href="https://stillon.cc/setup/"')
+    expect(html).not.toContain("Copy update prompt")
+    expect(html).not.toContain("Update when idle")
   })
 
-  test("does not offer a prompt for a prerelease or current release", () => {
+  test("keeps the installer accessible without release data", () => {
+    for (const status of ["idle", "loading", "error"] as const) {
+      const html = renderToStaticMarkup(<ChangelogSection status={status} releases={[]} error={null} onRetry={() => {}} currentVersion="0.8.1" />)
+      expect(html).toContain('href="https://stillon.cc/setup/"')
+      expect(html).not.toContain("is available.")
+    }
+  })
+
+  test("does not flag prereleases or the current release", () => {
     const html = renderToStaticMarkup(
       <ChangelogSection
         status="success"
@@ -721,17 +706,17 @@ describe("ChangelogSection", () => {
       />
     )
 
-    expect(html).not.toContain("Copy update prompt")
+    expect(html).not.toContain("is available.")
   })
 })
 
-describe("source release upgrades", () => {
+describe("stable release notices", () => {
   test("compares semantic versions without relying on release feed order", () => {
     expect(compareReleaseVersions("v0.10.0", "0.9.9")).toBe(1)
     expect(compareReleaseVersions("1.0.0-rc.1", "1.0.0")).toBe(-1)
     expect(compareReleaseVersions("not-a-version", "1.0.0")).toBeNull()
 
-    expect(getAvailableSourceRelease([
+    expect(getNewerStableRelease([
       { ...SAMPLE_RELEASES[0], id: 4, tag_name: "v0.9.0", prerelease: false },
       { ...SAMPLE_RELEASES[0], id: 5, tag_name: "v0.10.0", prerelease: false },
       { ...SAMPLE_RELEASES[1], id: 6, tag_name: "v0.11.0-beta.1", prerelease: true },
@@ -747,20 +732,6 @@ test("release discovery compares four-part hotfix versions", () => {
   expect(compareReleaseVersions("v0.4.5.0", "0.4.5")).toBe(0)
 })
 
-
-describe("installer release availability", () => {
-  test("package users skip source-only and partially uploaded releases", () => {
-    const releases = [
-      { ...SAMPLE_RELEASES[0], id: 11, tag_name: "v0.10.0", assets: [] },
-      { ...SAMPLE_RELEASES[0], id: 12, tag_name: "v0.9.0", assets: [{ name: "stillon-release.json" }] },
-      { ...SAMPLE_RELEASES[0], id: 13, tag_name: "v0.8.3", assets: [{ name: "stillon-release.json" }, { name: "stillon-v0.8.3-darwin-arm64.tar.gz" }] },
-      { ...SAMPLE_RELEASES[0], id: 14, tag_name: "v0.8.2", assets: [{ name: "stillon-release.json" }, { name: "stillon-v0.8.2-darwin-x64.tar.gz" }] },
-    ]
-    expect(getAvailablePackageRelease(releases, "0.8.1", "darwin", "x64")?.tag_name).toBe("v0.8.2")
-    expect(getAvailablePackageRelease(releases, "0.8.1", "darwin", "arm64")?.tag_name).toBe("v0.8.3")
-    expect(getAvailablePackageRelease(releases, "0.8.1", "win32", "arm64")).toBeNull()
-  })
-})
 
 test("shared workspace settings expose Remote access without owner settings", () => {
   const initial = useWorkspaceSharingStore.getInitialState()

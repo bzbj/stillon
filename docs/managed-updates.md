@@ -81,40 +81,20 @@ A failed migration restores the original registrations.
 
 ## Upgrade
 
-The WebUI sidebar shows a small link when a compatible update is available.
-Open it or go to Settings → About. The download preference belongs to the
-computer and is shared between local and Connect sessions.
+Open Settings → About StillOn → **Download installer** to visit
+[the official download page](https://stillon.cc/setup/). Run the installer on
+the computer hosting the workspace. When using Connect, that may be a different
+computer from the one running the browser.
 
-- **Automatically download updates** is on by default. When the WebUI discovers
-  a compatible release, the controller downloads and verifies the runtime package.
-- Turn it off to download only when you select **Prepare**. Changing the setting
-  affects future downloads and leaves an ongoing preparation intact.
+The browser checks GitHub release metadata when the workspace opens and daily
+while visible. A newer stable version adds a link to the official download page in the
+sidebar and About. Full notes load on request. The web app never downloads
+packages or schedules installations.
 
-Both modes stop at **Ready to install**. Select **Update when idle** in the
-WebUI to approve that version. Closing the page leaves the approved operation
-with the controller. An unconfirmed download stays uninstalled.
-Return to About to check progress or retry after a failure.
-Only owners can manage updates. A managed source checkout retains the separate
-**Download update** and **Update** buttons.
+Existing approved transactions remain with the controller. Use the desktop
+installer to refresh the pinned controller and runtime together.
 
-For unattended desktop updates, approval in About is sufficient even over
-Connect. The service must already support deferred installation and launch
-with `--no-open`. Otherwise About directs the owner to the local installer.
-The running application checks space for the backup and a staged restore
-before queueing the switch. Updated controllers also check the expanded
-archive before extraction and recheck recovery space after the idle wait.
-Older pinned controllers gain these controller checks on an installer refresh.
-No drive changes, backup deletions or elevation prompts are requested to make
-an update fit. A failed preflight leaves the current service running.
-After a restart, reconnect to About to check the running version and outcome.
-
-Release discovery and the package controller try stillon.cc first and GitHub Releases on
-transfer failure. Both use the same runtime verification. The changelog still
-uses GitHub for full history. An older pinned controller needs one installer
-upgrade to gain the second download source.
-
-Confirmation queues a request for the controller. Package installations require
-WebUI approval. The CLI request examples below apply to managed source
+The CLI request examples below apply to managed source
 checkouts only. Do not create another scheduled task or background process.
 The controller polls StillOn's authenticated idle check every five
 seconds for up to twelve hours. The initiating agent turn counts as active work,
@@ -296,14 +276,14 @@ an existing pinned controller.
 
 ## Verification contract
 
-This contract applies to both the About copy prompt and the server-generated
+This contract applies to the server-generated
 source upgrade prompt. Read the **installed** runtime/controller documentation:
 controllers are pinned outside application releases. A new checkout or app
 upgrade does not add capabilities to an older controller.
 
 ### Use the existing transaction owner
 
-For desktop packages use Settings → About. For an enabled managed source
+For desktop packages use the [installer](https://stillon.cc/setup/). For an enabled managed source
 installation use `bun bin/stillon update status`,
 `bun bin/stillon update request <tag> --prepare-only`, then an explicit
 `bun bin/stillon update request <tag> --wait-idle 12h` when ready,

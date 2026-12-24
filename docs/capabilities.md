@@ -168,11 +168,15 @@ a wider rollout. Use a regular browser if an embedded browser limits downloads.
 
 ## Desktop updates (next installer)
 
-An owner opening the workspace in a browser can see a quiet update link
-in the sidebar. The host checks stillon.cc with a GitHub fallback on demand
-and caches successful checks for a day. No tray process, system notification
-or modal is involved. Opening the link only navigates to Settings → About.
-The service controller continues an approved update after the page closes.
+Open Settings → About StillOn → **Download installer** to visit
+[the official download page](https://stillon.cc/setup/). Run the installer on
+the computer hosting the workspace. When using Connect, that may be a different
+computer from the one running the browser.
+
+The browser checks GitHub release metadata when the workspace opens and daily
+while visible. A newer stable version adds a link to the official download page in the
+sidebar and About. Full notes load on request. The web app never downloads
+packages or schedules installations.
 
 After a verified switch, only the host worker holding the update lease can
 retire superseded packages. There is no cleanup endpoint or path parameter.
@@ -181,17 +185,7 @@ runtime, live references, edited bundles, recovery data and backups. It may
 remove verified obsolete controller copies and successful health probes.
 Uncertain state skips cleanup. Cleanup errors cannot roll back a good update.
 
-Settings uses the existing host-authorized update commands locally and over
-Connect. Workspace guests have no update access. The host owner can
-toggle automatic downloads in Settings → About. The choice is shared across
-local and Connect sessions on that computer. By default, release discovery
-can queue preparation only. In manual mode only **Prepare** starts a download.
-Both modes require a separate **Update when idle** action for the exact prepared
-version. The owner can approve from Connect and close the page once queued.
-Desktop updates require a silent service launch and never ask someone at the
-computer to select a drive or approve a dialog. An obsolete package request cannot replace
-the last recorded result. Network errors can be retried. Check Settings for
-failure details and the active version after restart.
+Cached browser clients cannot start an update or enable automatic downloads.
 
 The installer also refreshes the pinned controller and launcher. For older
 installations including 0.8.4, use the newer installer once to get mirror
@@ -199,8 +193,7 @@ support and retire the recurring updater. A runtime-only update can leave an old
 dependent on GitHub. Only use trusted
 downloads. The preview installers lack publisher signatures and notarization.
 
-The host reports its running version on each managed status read. About
-refreshes the version after reconnecting and names the target computer.
+Previously approved transactions continue under controller management.
 Confirmations for the same package and intent join the active request.
 A different version cannot replace work in progress. Requests for an already
 installed or older package return the current status. Recovery is reported
@@ -329,9 +322,7 @@ and unrecognized installations may require manual repair. Check current disk
 space again after maintenance.
 
 The desktop installer replaces the managed controller and bundled Bun during an upgrade.
-About continues to discover stable releases and update the application runtime.
-Both paths use the same worker lease, request slot and recovery state. Pending
-desktop installation suppresses About discovery even before the first update.
+It shares the worker lease, request slot and recovery state with the controller.
 On macOS, matching LaunchAgents can retain proxy variables and an existing
 daily updater schedule. Explicit updates wake the updater immediately.
 Unrecognized commands or service ownership changes block replacement.

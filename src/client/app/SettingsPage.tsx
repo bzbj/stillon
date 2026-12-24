@@ -1,8 +1,8 @@
+import { getNewerStableRelease, DOWNLOAD_PAGE, useNewerRelease, compareReleaseVersions } from "./releaseNotice"
+export { compareReleaseVersions, getNewerStableRelease, normalizeReleaseVersion } from "./releaseNotice"
 import { UsageIcon } from "./UsageIcon"
 import { StorageSettings } from "./StorageSettings"
 import { formatUsagePercent, getRemainingUsagePercent } from "../lib/usagePercent"
-import type { ManagedUpdateStatus } from "../../shared/protocol"
-import { STILLON_UPDATE_PROMPT } from "../../shared/update-instructions"
 import { SessionStatisticsSetting } from "./SessionStatisticsSetting"
 import { isAddonProvider, normalizeAddonPreference } from "../../shared/types"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
@@ -86,7 +86,6 @@ import {
 } from "../components/ui/select"
 import { KEYBINDING_ACTION_LABELS, formatKeybindingInput, getResolvedKeybindings, parseKeybindingInput } from "../lib/keybindings"
 import { playChatNotificationSound } from "../lib/chatSounds"
-import { copyTextToClipboard } from "../lib/clipboard"
 import { cn } from "../lib/utils"
 import { useChatPreferencesStore } from "../stores/chatPreferencesStore"
 import { CHAT_SOUND_OPTIONS, useChatSoundPreferencesStore, type ChatSoundId, type ChatSoundPreference } from "../stores/chatSoundPreferencesStore"
@@ -290,268 +289,30 @@ export function formatPublishedDate(value: string | null) {
   }).format(parsed)
 }
 
-type ParsedReleaseVersion = {
-  core: [number, number, number, number]
-  prerelease: string[]
-}
-
-export function normalizeReleaseVersion(version: string) {
-  return version.trim().replace(/^v/i, "")
-}
-
-function parseReleaseVersion(version: string): ParsedReleaseVersion | null {
-  const match = /^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(
-    normalizeReleaseVersion(version)
-  )
-  if (!match) return null
-
-  return {
-    core: [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4] ?? 0)],
-    prerelease: match[5]?.split(".") ?? [],
-  }
-}
-
-function compareNumericIdentifiers(left: string, right: string) {
-  const normalizedLeft = left.replace(/^0+(?=\d)/, "")
-  const normalizedRight = right.replace(/^0+(?=\d)/, "")
-  if (normalizedLeft.length !== normalizedRight.length) {
-    return normalizedLeft.length > normalizedRight.length ? 1 : -1
-  }
-  if (normalizedLeft === normalizedRight) return 0
-  return normalizedLeft > normalizedRight ? 1 : -1
-}
-
-function compareParsedReleaseVersions(left: ParsedReleaseVersion, right: ParsedReleaseVersion) {
-  for (let index = 0; index < left.core.length; index += 1) {
-    if (left.core[index] === right.core[index]) continue
-    return left.core[index] > right.core[index] ? 1 : -1
-  }
-
-  if (left.prerelease.length === 0 || right.prerelease.length === 0) {
-    if (left.prerelease.length === right.prerelease.length) return 0
-    return left.prerelease.length === 0 ? 1 : -1
-  }
-
-  const longestPrerelease = Math.max(left.prerelease.length, right.prerelease.length)
-  for (let index = 0; index < longestPrerelease; index += 1) {
-    const leftIdentifier = left.prerelease[index]
-    const rightIdentifier = right.prerelease[index]
-    if (leftIdentifier === undefined || rightIdentifier === undefined) {
-      if (leftIdentifier === rightIdentifier) return 0
-      return leftIdentifier === undefined ? -1 : 1
-    }
-    if (leftIdentifier === rightIdentifier) continue
-
-    const leftIsNumeric = /^\d+$/.test(leftIdentifier)
-    const rightIsNumeric = /^\d+$/.test(rightIdentifier)
-    if (leftIsNumeric && rightIsNumeric) {
-      return compareNumericIdentifiers(leftIdentifier, rightIdentifier)
-    }
-    if (leftIsNumeric !== rightIsNumeric) return leftIsNumeric ? -1 : 1
-    return leftIdentifier > rightIdentifier ? 1 : -1
-  }
-
-  return 0
-}
-
-export function compareReleaseVersions(left: string, right: string): number | null {
-  const parsedLeft = parseReleaseVersion(left)
-  const parsedRight = parseReleaseVersion(right)
-  if (!parsedLeft || !parsedRight) return null
-  return compareParsedReleaseVersions(parsedLeft, parsedRight)
-}
-
-export function getAvailableSourceRelease(releases: GithubRelease[], currentVersion: string) {
-  const parsedCurrentVersion = parseReleaseVersion(currentVersion)
-  if (!parsedCurrentVersion) return null
-
-  let availableRelease: GithubRelease | null = null
-  let parsedAvailableVersion: ParsedReleaseVersion | null = null
-
-  for (const release of releases) {
-    if (release.draft || release.prerelease) continue
-
-    const parsedReleaseVersion = parseReleaseVersion(release.tag_name)
-    if (!parsedReleaseVersion || parsedReleaseVersion.prerelease.length > 0) continue
-    if (compareParsedReleaseVersions(parsedReleaseVersion, parsedCurrentVersion) <= 0) continue
-
-    if (!parsedAvailableVersion || compareParsedReleaseVersions(parsedReleaseVersion, parsedAvailableVersion) > 0) {
-      availableRelease = release
-      parsedAvailableVersion = parsedReleaseVersion
-    }
-  }
-
-  return availableRelease
-}
-
-export function getAvailablePackageRelease(releases: GithubRelease[], currentVersion: string, platform: string, architecture: string) {
-  return getAvailableSourceRelease(releases.filter(release => {
-    const names = new Set(release.assets?.map(asset => asset.name))
-    return names.has("stillon-release.json") && names.has("stillon-" + release.tag_name + "-" + platform + "-" + architecture + ".tar.gz")
-  }), currentVersion)
-}
-
-export { STILLON_UPDATE_PROMPT } from "../../shared/update-instructions"
-
-function SourceUpgradePrompt({ release }: { release: GithubRelease }) {
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle")
-  return <section className="space-y-3 rounded-xl border border-logo/30 bg-logo/5 px-5 py-4">
-    <div className="text-sm font-medium">Upgrade available: {release.tag_name}</div>
-    <Textarea aria-label="Update prompt" value={STILLON_UPDATE_PROMPT} readOnly rows={8} className="text-sm" />
-    <Button size="sm" onClick={async () => setCopyStatus(await copyTextToClipboard(STILLON_UPDATE_PROMPT) ? "copied" : "error")}>
-      <Copy className="mr-2 h-3.5 w-3.5" />{copyStatus === "copied" ? "Copied" : "Copy update prompt"}
-    </Button>
-    {copyStatus === "error" && <p role="alert" className="text-sm text-destructive">Could not copy the prompt. Select the text and copy it manually instead.</p>}
-  </section>
-}
-
-function AboutUpdate({ socket, releases, release, currentVersion, onVersion, machineName }: {
-  onVersion?: (version: string) => void
-  machineName?: string
-  socket: StillOnState["socket"]
-  releases: GithubRelease[]
-  release: GithubRelease | null
-  currentVersion: string
-}) {
-  const [status, setStatus] = useState<ManagedUpdateStatus>()
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState("")
-  const [refresh, setRefresh] = useState(0)
-  const [readError, setReadError] = useState(false)
-  useEffect(() => {
-    if (pending) return
-    let active = true
-    let timer: ReturnType<typeof setTimeout>
-    let discover = true
-    async function read() {
-      try {
-        const next = await socket.command<ManagedUpdateStatus>({ type: "settings.readManagedUpdateStatus", discover })
-        discover = false
-        if (active) {
-          setReadError(false)
-          setStatus(next)
-          if (next.runningVersion) onVersion?.(next.runningVersion)
-          if (next.enabled && next.deferredInstall) timer = setTimeout(read, next.busy ? 1000 : 5000)
-        }
-      } catch {
-        if (active) {
-          setReadError(true)
-          timer = setTimeout(read, 3000)
-        }
-      }
-    }
-    void read()
-    return () => { active = false; clearTimeout(timer) }
-  }, [socket, pending, refresh, onVersion])
-  if (readError) return <p role="status">Reconnecting to the updater…</p>
-  if (!status) return <p role="status">Checking update status…</p>
-  if (!status.enabled || !status.deferredInstall) {
-    if (status.channel === "package") return <a href="https://stillon.cc/" target="_blank" rel="noreferrer">Update locally with the desktop installer</a>
-    return release ? <SourceUpgradePrompt release={release} /> : null
-  }
-  const desktop = status.channel === "package"
-  async function savePreference(enabled: boolean) {
-    const before = status
-    setStatus(current => current && { ...current, autoDownload: enabled })
-    setPending(true)
-    setError("")
-    try {
-      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.setUpdateAutoDownload", enabled }))
-    } catch {
-      setStatus(before)
-      setError("Could not save the update preference. Please try again.")
-    } finally { setPending(false) }
-  }
-  const preference = desktop && status.autoDownload !== undefined && <label className="flex items-center gap-2 py-2 text-sm">
-    <input type="checkbox" checked={status.autoDownload} disabled={pending} onChange={event => void savePreference(event.target.checked)} />
-    Automatically download updates on this computer. Confirm each version here to install it.
-  </label>
-  const running = status.runningVersion ?? currentVersion
-  const candidate = status.channel === "package"
-    ? getAvailablePackageRelease(releases, running, status.platform!, status.architecture!)
-    : release
-  const failed = status.phase === "failed" || status.phase === "rolled-back"
-  const outcome = failed && status.channel === "package" ? <p role="alert">
-    Update to {status.targetTag} did not complete. {status.phase === "rolled-back" ? "Restored and verified" : "Running"} {running}. {status.message}
-  </p> : null
-  const available = status.channel === "package" && status.availableTag &&
-    (!candidate || compareReleaseVersions(status.availableTag, candidate.tag_name) === 1)
-    ? status.availableTag : candidate?.tag_name
-  const readyTag = desktop && status.phase === "prepared" && status.prepareOnly && status.targetTag &&
-    compareReleaseVersions(status.targetTag, running) === 1 ? status.targetTag : undefined
-  if (!available && !readyTag && !status.busy) {
-    if (status.channel !== "package") return null
-    if (status.phase === "succeeded" && status.targetTag && compareReleaseVersions(status.targetTag, running) === 0) {
-      return <>{preference}<p role="status">Updated to {status.targetTag}.</p>{error && <p role="alert">{error}</p>}</>
-    }
-    return <>{preference}{outcome}{error && <p role="alert">{error}</p>}</>
-  }
-  const tag = status.busy ? status.targetTag : readyTag ?? available
-  const prepared = status.phase === "prepared" && status.prepareOnly && status.targetTag === tag
-  const busy = pending || !!status.busy
-  const percent = status.downloadPercent
-  const label = pending ? "Submitting…" : status.busy
-    ? status.phase === "waiting-for-idle" ? "Waiting for idle…" : status.phase === "preparing"
-      ? percent === undefined ? "Preparing…" : percent === 100 ? "Verifying…" : `Downloading ${percent}%`
-      : status.prepareOnly ? "Preparing…" : "Updating…"
-    : prepared && status.immediateInstall ? "Update now"
-    : desktop ? prepared ? "Update when idle" : "Prepare" : prepared ? "Update" : "Download update"
-  async function submit() {
-    if (busy || !tag) return
-    setPending(true)
-    setError("")
-    try {
-      setStatus(await socket.command<ManagedUpdateStatus>({ type: "settings.requestManagedUpdate", targetTag: tag, prepareOnly: !prepared,
-        ...(prepared && status?.immediateInstall ? { interruptWork: true } : {}) }))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not submit update.")
-    } finally {
-      setPending(false)
-      setRefresh(n => n + 1)
-    }
-  }
-  return <>{preference}<section className="space-y-3 rounded-xl border border-logo/30 bg-logo/5 px-5 py-4">
-    <div className="text-sm font-medium">{status.busy ? status.prepareOnly ? "Preparing" : "Updating" : "Upgrade available:"} {tag}{machineName && desktop ? " on " + machineName : ""}</div>
-    {desktop && !failed && <p role="status">{status.phase === "recovery-required" ? "Recovery needs attention. See the details below."
-      : status.phase === "rolling-back" ? "Restoring the previous version. Return to About after reconnection."
-      : status.phase === "backing-up" ? "Backing up your data before restarting."
-      : status.phase === "waiting-for-idle" ? "Finish active tasks and close embedded terminals. You can close this page."
-      : status.busy && !status.prepareOnly ? "You can close this page. StillOn will restart automatically. Return to About to check the result."
-      : prepared && status.immediateInstall ? "Wait for conversations with a spinner to finish or stop them. Updating closes embedded terminals and may interrupt background tasks."
-      : prepared ? "Confirm here to restart when idle. No one needs to click anything on the computer."
-      : "Preparation downloads and verifies the update without restarting StillOn."}</p>}
-    {outcome}
-    <Button size="sm" disabled={busy} onClick={submit} className="relative overflow-hidden">
-      {busy && <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 bg-current opacity-20", percent === undefined && "w-full motion-safe:animate-pulse")} style={percent === undefined ? undefined : { width: percent + "%" }} />}
-      <span className="relative" aria-live="polite">{label}</span>
-    </Button>
-    {(error || (!outcome && status.message)) && <p role="alert">{error || status.message}</p>}
-  </section></>
-}
-
 export function ChangelogSection({
-  socket, onVersion, machineName,
   status,
   releases,
   error,
   onRetry,
   currentVersion,
+  detectedTag,
   showNotes = false,
 }: {
-  socket?: StillOnState["socket"]
-  onVersion?: (version: string) => void
-  machineName?: string
   status: ChangelogStatus
   releases: GithubRelease[]
   error: string | null
   onRetry: () => void
   currentVersion: string
+  detectedTag?: string
   showNotes?: boolean
 }) {
   const normalizedCurrentVersion = currentVersion.replace(/^v/i, "")
-  const availableSourceRelease = status === "success"
-    ? getAvailableSourceRelease(releases, currentVersion)
+  const newerRelease = status === "success"
+    ? getNewerStableRelease(releases, currentVersion)
     : null
+
+  const tag = detectedTag && (!newerRelease || compareReleaseVersions(detectedTag, newerRelease.tag_name) === 1)
+    ? detectedTag : newerRelease?.tag_name
 
   const renderRelease = (release: GithubRelease, index: number) => {
           const normalizedTag = release.tag_name.replace(/^v/i, "")
@@ -641,7 +402,16 @@ export function ChangelogSection({
   }
   return (
     <div className="space-y-4">
-      {status === "loading" || status === "idle" ? (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {tag && <strong className="text-foreground">StillOn {tag} is available. </strong>}
+          To update StillOn, run the installer on the computer hosting this workspace.
+        </p>
+        <a className={buttonVariants({ size: "sm" })} href={DOWNLOAD_PAGE} target="_blank" rel="noopener noreferrer">
+          Download installer
+        </a>
+      </div>
+      {status === "loading" ? (
         <div className="flex min-h-[180px] items-center justify-center rounded-2xl border border-border bg-card/40 px-6 py-8 text-sm text-muted-foreground">
           <div className="flex items-center gap-3">
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -678,8 +448,6 @@ export function ChangelogSection({
           </div>
         </div>
       ) : null}
-
-      {socket ? <AboutUpdate socket={socket} onVersion={onVersion} machineName={machineName} releases={releases} release={availableSourceRelease} currentVersion={currentVersion} /> : availableSourceRelease ? <SourceUpgradePrompt key={availableSourceRelease.id} release={availableSourceRelease} /> : null}
 
       {status === "success" && releases.length > 0 ? (
         <details open={showNotes}><summary className="cursor-pointer py-4 text-sm font-medium">Release notes</summary><>{renderRelease(releases[0], 0)}{releases.length > 1 && <details><summary className="cursor-pointer py-4 text-sm">Previous releases</summary><div className="space-y-4">{releases.slice(1).map((release, index) => renderRelease(release, index + 1))}</div></details>}</></details>
@@ -1972,7 +1740,8 @@ function OwnerSettingsPage() {
   const isConnecting = state.connectionStatus === "connecting" || !state.localProjectsReady
   const appSettings = state.appSettings
   const confirmedMachineName = appSettings?.machineName ?? state.machineName
-  const [appVersion, setAppVersion] = useState(SDK_CLIENT_APP.split("/")[1] ?? "unknown")
+  const appVersion = SDK_CLIENT_APP.split("/")[1] ?? "unknown"
+  const detectedTag = useNewerRelease(selectedPage === "about" && !isConnecting, appVersion)
   const chatSoundPreference = useChatSoundPreferencesStore((store) => store.chatSoundPreference)
   const chatSoundId = useChatSoundPreferencesStore((store) => store.chatSoundId)
   const setChatSoundPreference = useChatSoundPreferencesStore((store) => store.setChatSoundPreference)
@@ -2113,7 +1882,7 @@ function OwnerSettingsPage() {
   }, [isConnecting, selectedPage, state.connectionStatus, state.socket])
 
   useEffect(() => {
-    if (selectedPage !== "about" || isConnecting) return
+    if (sectionId !== "changelog" || isConnecting) return
 
     let cancelled = false
     setChangelogStatus("loading")
@@ -2134,7 +1903,7 @@ function OwnerSettingsPage() {
     return () => {
       cancelled = true
     }
-  }, [isConnecting, selectedPage])
+  }, [isConnecting, sectionId])
 
   function handleTextInputKeyDown(event: KeyboardEvent<HTMLInputElement>, commit: () => void) {
     if (event.key !== "Enter") return
@@ -3008,14 +2777,12 @@ function OwnerSettingsPage() {
 
                     <div className="flex items-center justify-between gap-4 border-t border-border py-5">
                       <div><div className="text-sm font-medium">App Version</div><p className="mt-1 text-[13px] text-muted-foreground">{RELEASE_EDITION} Version {appVersion}</p></div>
-                      <SettingsHeaderButton onClick={retryChangelog} disabled={changelogStatus === "loading"} icon={<RefreshCw className={cn("h-4 w-4", changelogStatus === "loading" && "animate-spin")} />}>Check for Updates</SettingsHeaderButton>
+                      <SettingsHeaderButton onClick={retryChangelog} disabled={changelogStatus === "loading"} icon={<RefreshCw className={cn("h-4 w-4", changelogStatus === "loading" && "animate-spin")} />}>{changelogStatus === "idle" ? "View release notes" : "Refresh release notes"}</SettingsHeaderButton>
                     </div>
 
                   <ChangelogSection
-                    showNotes={sectionId === "changelog"}
-                    onVersion={setAppVersion}
-                    machineName={confirmedMachineName ?? undefined}
-                    socket={state.socket}
+                    showNotes
+                    detectedTag={detectedTag}
                     status={changelogStatus}
                     releases={releases}
                     error={changelogError}

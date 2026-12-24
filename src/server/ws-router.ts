@@ -1,4 +1,3 @@
-import { ACTIVE_CHAT_MESSAGE, hasSpinningChat } from "./updater/app-control"
 import { normalizeSidebarView } from "../shared/sidebar-view"
 import { encodeSidebarEnvelope } from "../shared/sidebar-wire"
 import { workspaceState, workspaceTopicAllowed, workspaceCommandAllowed } from "./workspace-access"
@@ -29,7 +28,6 @@ import { readProjectQuickActions, writeProjectQuickActions } from "./project-qui
 import { writeStandaloneTranscriptExport } from "./standalone-export"
 import { readSubscriptionUsageSnapshot } from "./subscription-usage"
 import type { SourceUpgradePromptGenerator } from "./source-upgrade-prompt"
-import type { ManagedUpdateApi } from "./updater/api"
 import { TerminalManager } from "./terminal-manager"
 import { deriveChatSnapshot, deriveLocalProjectsSnapshot, deriveSidebarData } from "./read-models"
 import type {
@@ -168,7 +166,6 @@ interface CreateWsRouterArgs {
     read: () => Promise<SubscriptionUsageSnapshot>
   }
   sourceUpgradePrompt?: SourceUpgradePromptGenerator
-  managedUpdate?: ManagedUpdateApi
   agentNetwork?: {
     readStatus: () => AgentNetworkStatus
     detect: () => Promise<AgentNetworkDetectionResult>
@@ -432,7 +429,6 @@ export function createWsRouter({
   llmProvider,
   subscriptionUsage,
   sourceUpgradePrompt,
-  managedUpdate,
   remoteOperations,
   schedules,
   agentNetwork,
@@ -1352,26 +1348,13 @@ export function createWsRouter({
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
           return
         }
-        case "settings.setUpdateAutoDownload": {
-          if (!managedUpdate?.setAutoDownload || typeof command.enabled !== "boolean") throw new Error("Invalid update preference.")
-          const result = await managedUpdate.setAutoDownload(command.enabled)
-          send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
+        // Cached web clients must never start discovery, preparation or installation.
+        case "settings.readManagedUpdateStatus":
+          send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result: { enabled: false, channel: "package" } })
           return
-        }
-        case "settings.readManagedUpdateStatus": {
-          const result = managedUpdate ? await managedUpdate.read(command.discover === true) : { enabled: false }
-          send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
-          return
-        }
-        case "settings.requestManagedUpdate": {
-          if (!managedUpdate) throw new Error("Managed updates are not available for this installation.")
-          // Preserve the prepared package when a conversation is already running.
-          // The controller checks again at pause in case a new turn starts.
-          if (command.interruptWork === true && hasSpinningChat(agent.getActiveStatuses())) throw new Error(ACTIVE_CHAT_MESSAGE)
-          const result = await managedUpdate.request(command.targetTag, command.prepareOnly, command.interruptWork === true)
-          send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
-          return
-        }
+        case "settings.setUpdateAutoDownload":
+        case "settings.requestManagedUpdate":
+          throw new Error("Web updates are disabled. Download the installer from https://stillon.cc/setup/")
         case "settings.writeLlmProvider": {
           const snapshot = await resolvedLlmProvider.write({
             provider: command.provider,
