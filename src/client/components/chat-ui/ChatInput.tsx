@@ -8,7 +8,7 @@ import { isChatSendKey } from "../../lib/chatSendShortcut"
 import { isAddonProvider } from "../../../shared/types"
 import { downloadUrl } from "../../lib/download"
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
-import { ArrowUp, AtSign, CircleAlert, CircleDashed, Paperclip } from "lucide-react"
+import { ArrowUp, AtSign, CircleAlert, CircleDashed, ListPlus, Paperclip } from "lucide-react"
 import {
   type AgentProvider,
   type ChatAttachment,
@@ -363,6 +363,12 @@ interface Props {
 export interface ChatInputHandle {
   prefillDraft: (text: string) => void
   enqueueFiles: (files: File[]) => void
+}
+
+function FollowUpIcon({ action }: { action: "Steer" | "Queue" }) {
+  return action === "Steer"
+    ? <ArrowUp aria-hidden="true" size={22} />
+    : <ListPlus aria-hidden="true" size={19} strokeWidth={1.8} />
 }
 
 function withNormalizedContextWindow(
@@ -1032,6 +1038,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }
 
   const actionClass = "shrink-0 h-10 md:h-11 mb-1 md:mb-1.5"
+  const sendButtonClass = cn(actionClass, "w-10 md:w-11 rounded-full")
   const preferences = (
     <div data-stillon-part="composer-column" className={homeAccent ? cn(actionClass, "min-w-0 flex-1 flex flex-col justify-center max-sm:h-auto max-sm:mb-0 max-sm:order-last max-sm:basis-full max-sm:border-t max-sm:pt-1") : cn("relative py-3 max-w-[840px] mx-auto", isStandalone && "p-5 pt-3")}>
       <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-row">
@@ -1247,10 +1254,19 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 homeAccent ? "order-first basis-full min-h-16 p-3" : "flex-1 p-3 md:p-4 !pr-2 pl-0 md:pl-6")}
             />
             {nativeFollowUp && canSubmit && (
-              <button type="button" className="shrink-0 rounded-full px-2 py-2 text-xs text-muted-foreground hover:bg-muted"
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(sendButtonClass, "mr-1 text-muted-foreground hover:bg-muted")}
+                aria-label={otherAction}
+                title={otherAction}
                 disabled={disabled || reconnecting || hasBlockingUploads}
                 onPointerDown={event => event.preventDefault()}
-                onClick={() => void handleSubmit(!previewSteer)}>{otherAction}</button>
+                onClick={() => void handleSubmit(!previewSteer)}
+              >
+                <FollowUpIcon action={otherAction} />
+              </Button>
             )}
             <Button
               type="button"
@@ -1268,6 +1284,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 }
               }}
               disabled={disabled || reconnecting || (!canCancel && !canSubmit) || hasBlockingUploads}
+              title={nativeFollowUp && canSubmit && !hasBlockingUploads ? followUpAction : undefined}
               aria-label={
                 hasPendingUploads
                   ? "Uploading attachments"
@@ -1280,8 +1297,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               }
               size="icon"
               style={homeAccent ? { backgroundColor: `color-mix(in srgb, ${homeAccent} 83%, black)`, color: "white" } : undefined}
-              className={cn(actionClass, "bg-slate-600 text-white dark:bg-white dark:text-slate-900 rounded-full cursor-pointer w-10 md:w-11 -mr-0.5 md:mr-0 touch-manipulation disabled:bg-white/60 disabled:text-slate-700",
-                nativeFollowUp && canSubmit && "!w-auto px-3",
+              className={cn(sendButtonClass, "bg-slate-600 text-white dark:bg-white dark:text-slate-900 cursor-pointer -mr-0.5 md:mr-0 touch-manipulation disabled:bg-white/60 disabled:text-slate-700",
                 homeAccent && "max-sm:ml-auto max-sm:mr-1")}
             >
               {hasPendingUploads ? (
@@ -1289,7 +1305,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               ) : hasFailedUploads ? (
                 <CircleAlert aria-hidden="true" className="h-5 w-5 md:h-6 md:w-6" />
               ) : nativeFollowUp && canSubmit ? (
-                <span className="text-xs">{followUpAction}</span>
+                <FollowUpIcon action={followUpAction} />
               ) : hasTextToSend ? (
                 <ArrowUp className="h-5 w-5 md:h-6 md:w-6" />
               ) : canCancel ? (

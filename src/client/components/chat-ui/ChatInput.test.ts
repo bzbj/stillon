@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { PROVIDERS } from "../../../shared/types"
+import { useChatInputStore } from "../../stores/chatInputStore"
 import { NEW_CHAT_COMPOSER_ID, useChatPreferencesStore } from "../../stores/chatPreferencesStore"
 import {
   ChatInput,
@@ -310,6 +311,32 @@ describe("isDesktopLikeInputDevice", () => {
 })
 
 describe("ChatInput", () => {
+  test("running Codex exposes labeled follow-up icons only when there is a draft", () => {
+    const chatId = "follow-up-icons"
+    const drafts = useChatInputStore.getState()
+    const render = (codexTransport: "exec" | "app-server") =>
+      renderToStaticMarkup(createElement(ChatInput, {
+        chatId,
+        onSubmit: async () => undefined,
+        disabled: false,
+        canCancel: true,
+        activeProvider: "codex",
+        codexTransport,
+        availableProviders: PROVIDERS,
+      }))
+
+    expect(render("app-server")).toContain('aria-label="Stop generating"')
+    drafts.setDraft(chatId, "Follow up")
+    try {
+      const html = render("app-server")
+      expect(html).toMatch(/aria-label="Queue"[^>]*><svg[^>]*lucide-list-plus/)
+      expect(html).toMatch(/aria-label="Steer"[^>]*><svg[^>]*lucide-arrow-up/)
+      expect(render("exec")).not.toContain('aria-label="Queue"')
+    } finally {
+      drafts.clearDraft(chatId)
+    }
+  })
+
   test("shows a subtle Exec indicator for Codex chats and the new-chat setting", () => {
     const preferences = useChatPreferencesStore.getState()
     const previousComposer = preferences.chatStates[NEW_CHAT_COMPOSER_ID]
