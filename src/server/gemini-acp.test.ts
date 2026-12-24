@@ -15,7 +15,15 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
       `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, { mode: 0o755 })
     let scenario = ""
     const setup = async () => {
-      const manager = new ProviderAddons(root, () => ({ HOME: root, USERPROFILE: root, TEMP: root, TMP: root, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT, WINDIR: process.env.WINDIR, GEMINI_TEST_SCENARIO: scenario, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GEMINI_EXECUTABLE: file }))
+      // The Windows CLI shim runs via PowerShell and cmd.exe. Provide their
+      // system variables while keeping the profile and temp files isolated.
+      const manager = new ProviderAddons(root, () => ({
+        HOME: root, PATH: process.env.PATH, GEMINI_TEST_SCENARIO: scenario, GEMINI_EXECUTABLE: file,
+        ...(windows ? {
+          USERPROFILE: root, TEMP: root, TMP: root, SystemRoot: process.env.SystemRoot,
+          ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT, WINDIR: process.env.WINDIR,
+        } : {}),
+      }))
       await manager.initialize(root)
       return manager
     }
@@ -23,16 +31,10 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
       'import { buildGeminiAddon } from "./scripts/build-provider-addon"; await Bun.write(process.argv[1], JSON.stringify(await buildGeminiAddon()))',
       path.join(root, "gemini.stillon-addon")], { cwd: path.resolve(import.meta.dir, "../.."), stderr: "inherit" })
     expect(await build.exited).toBe(0)
-    if (windows) {
-      const {cliCommand} = await import("../../addons/cli-command")
-      const cmd = cliCommand(file,["--version"],process.env)
-      const probe = Bun.spawn([cmd.command,...cmd.args], {cwd:root,env:{HOME:root,USERPROFILE:root,TEMP:root,TMP:root,ComSpec:process.env.ComSpec,PATHEXT:process.env.PATHEXT,WINDIR:process.env.WINDIR,PATH:process.env.PATH,SystemRoot:process.env.SystemRoot}})
-      console.log("probe",await probe.exited, (await new Response(probe.stdout).text()).slice(0,120),(await new Response(probe.stderr).text()).slice(0,430))
-    }
     const manager = await setup()
     expect(manager.providers()).toEqual([])
     await manager.change("gemini", "enable")
-    const status = await manager.status("gemini", false); console.log(status.state,status.message); expect(status.state).toBe("ready")
+    expect((await manager.status("gemini", false)).state).toBe("ready")
     await manager.refreshGeminiModels(true)
     const restarted = await setup()
     expect(restarted.getCatalog("gemini").models.map(m => m.id)).toEqual(["default", "pro", "flash"])
@@ -110,5 +112,14 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
     for await (const event of holding.stream) { if (event.sessionToken) await holding.interrupt() }
     await restarted.change("gemini", "disable")
     expect(restarted.providers()).toEqual([])
-  } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(e => console.error(e.code)) }
+  } finally {
+    // Windows may release the CLI working directory just after process exit.
+    for (let attempt = 0; ; attempt++) {
+      try { await rm(root, { recursive: true, force: true }); break }
+      catch (error) {
+        if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EBUSY" || attempt >= 10) throw error
+        await Bun.sleep(200)
+      }
+    }
+  }
 }, 30000)
