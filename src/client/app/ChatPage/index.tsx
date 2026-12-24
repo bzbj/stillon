@@ -926,6 +926,7 @@ export function ChatPage() {
               loadOlderHistory={state.loadOlderHistory}
               loadToolDetails={state.loadToolDetails}
               onStopDraining={state.handleStopDraining}
+              onUpdateQueuedMessage={state.runtime?.provider === "codex" && state.runtime.codexTransport === "app-server" ? state.handleUpdateQueuedMessage : undefined}
               onSteerQueuedMessage={state.handleSteerQueuedMessage}
               onRemoveQueuedMessage={state.handleRemoveQueuedMessage}
               onOpenLocalLink={handleOpenTranscriptLocalLink}
@@ -960,6 +961,8 @@ export function ChatPage() {
           previousPrompt={state.previousPrompt}
           hasSelectedProject={state.hasSelectedProject}
           runtimeStatus={state.runtimeStatus}
+          onSteerFirst={state.queuedMessages[0] && !state.queuedMessages[0].deliveryUnconfirmed && !state.queuedMessages[0].sendingNow
+            ? () => void state.handleSteerQueuedMessage(state.queuedMessages[0]!.id) : undefined}
           canCancel={state.canCancel}
           projectId={projectId}
           activeProvider={state.runtime?.provider ?? null}

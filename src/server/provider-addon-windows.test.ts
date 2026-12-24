@@ -37,7 +37,7 @@ test.skipIf(!["win32", "darwin"].includes(process.platform))("bundled Windows AR
   if (supportedBefore) await before.change("deepseek", "enable")
   const after = new ProviderAddons(root, environment); await after.initialize(current)
   expect(after.snapshot().map(item => [item.id, item.version, item.compatible, item.enabled])).toEqual([
-    ["deepseek", "0.2.0-preview.6", true, supportedBefore],
+    ["deepseek", "0.2.0-preview.7", true, supportedBefore],
     ["gemini", "0.1.0", true, false],
     ["agy", "0.1.0", true, false],
   ])

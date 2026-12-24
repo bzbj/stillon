@@ -1,3 +1,4 @@
+import { agyFailure, AgyWatchdog, watchAgy } from "./agy-outcome"
 import { agyTarget } from "../../../src/shared/agy-models"
 import { geminiListing } from "../../../src/shared/gemini-models"
 import { execFile, spawn } from "node:child_process"
@@ -72,15 +73,27 @@ function start(file: string, args: AddonTurnArgs, discovery = false) {
     if (pending) transcript({ kind: "assistant_text", messageId, finalAnswer: true, text: pending })
     pending = ""
   }
+  let watchdog: AgyWatchdog | undefined
+  let lastReply = ""
   const tools = new Map<string, string>()
   const client = acp.client()
     .onRequest("session/request_permission", ({ params, signal }) =>
-      active && params.sessionId === sessionId ? permission(params, signal) : { outcome: { outcome: "cancelled" as const } })
+      active && !stopping && params.sessionId === sessionId
+        ? permission(params, signal).finally(() => { if (active && !stopping) watchdog?.activity() })
+        : { outcome: { outcome: "cancelled" as const } })
     .onNotification("session/update", ({ params }) => {
       // session/load replays prior turns. StillOn already owns that history.
-      if (!active || params.sessionId !== sessionId) return
+      if (!active || stopping || params.sessionId !== sessionId) return
       const u = params.update
+      if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
+        lastReply = ""
+        watchdog?.tool(u.toolCallId, u.status)
+      } else if (u.sessionUpdate === "usage_update") {
+        if (lastReply.trim()) watchdog?.activity(true)
+      } else if (u.sessionUpdate !== "session_info_update" && u.sessionUpdate !== "available_commands_update" &&
+        u.sessionUpdate !== "config_option_update" && u.sessionUpdate !== "current_mode_update") watchdog?.activity()
       if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text") {
+        if (agy) lastReply += u.content.text
         text += u.content.text
         pending += u.content.text
         timer ??= setTimeout(flush, 250)
@@ -102,6 +115,7 @@ function start(file: string, args: AddonTurnArgs, discovery = false) {
   let closing: Promise<void> | undefined
   async function shutdown() {
     stopping = true
+    watchdog?.clear()
     clearTimeout(timer)
     for (const resolve of questions.values()) resolve(false)
     if (active) await agent.notify("session/cancel", { sessionId }).catch(() => {})
@@ -177,16 +191,23 @@ function start(file: string, args: AddonTurnArgs, discovery = false) {
         } else if (type === "image") prompt.push({ type: "image", mimeType, data })
         else prompt.push({ type: "audio", mimeType, data })
       }
-      const result = await agent.request("session/prompt", { sessionId, prompt })
+      const inspect = agy ? watchAgy(sessionId) : undefined
+      if (agy) {
+        watchdog = new AgyWatchdog(() => inspect?.(lastReply), () => questions.size > 0)
+        watchdog.activity()
+      }
+      const responseReason = agent.request("session/prompt", { sessionId, prompt }).then(result =>
+        result.stopReason === "end_turn" ? agyFailure(inspect?.("")) : `${name} stopped: ${result.stopReason}`)
+      const error = await (watchdog ? Promise.race([responseReason, watchdog.result]) : responseReason)
       active = false
       flush()
-      if (!stopping) transcript({ kind: "result", durationMs: Date.now() - started, subtype: result.stopReason === "end_turn" ? "success" : "error",
-        isError: result.stopReason !== "end_turn", result: result.stopReason === "end_turn" ? text : `${name} stopped: ${result.stopReason}` })
+      if (!stopping) transcript({ kind: "result", durationMs: Date.now() - started, subtype: error ? "error" : "success",
+        isError: Boolean(error), result: error ?? text })
     } catch {
       active = false
       if (discovery) throw new Error(failure)
       if (!stopping) { flush(); transcript({ kind: "result", durationMs: Date.now() - started, subtype: "error", isError: true, result: failure }) }
-    } finally { if (!discovery) send({ done: true }) }
+    } finally { watchdog?.clear(); if (!discovery) send({ done: true }) }
   }
 }
 

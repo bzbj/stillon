@@ -4,6 +4,13 @@
 recovery require the corresponding endpoint updates.
 Availability depends on the caller's grant and the selected workspace.
 
+## DeepSeek session permissions
+
+Local and authorized Connect callers use the same host adapter. On resume
+it applies the current turn's permitted Workspace Access or Full Access
+selection before sending the prompt. A failed permission change stops the
+turn. This does not change who can send messages or grant Full Access.
+
 ## Sidebar access
 
 Local and remote owners can read subscription quotas through
@@ -43,6 +50,14 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | Manage schedules | Automations on Home and in chats | list_schedules, set_schedule and delete_schedule when authorized | — |
 
 ## Identity and access
+
+- **Tool discovery.** For both local and Connect turns, the host advertises
+  available workspace and schedule tools through the per-chat MCP bridge.
+  When a task supplies a fallback CLI prefix, append `help` to list
+  current tool names, or `help TOOL` for one description and input schema.
+  Both paths check the same turn context. Help has no side effects and
+  confers no access. An unavailable tool or expired authorization cannot
+  be bypassed by using the CLI.
 
 - **WebUI.** Owner access permits viewing delegation links in the source chat.
   The destination checks access again on open. A shared browser session is
@@ -161,11 +176,15 @@ a wider rollout. Use a regular browser if an embedded browser limits downloads.
 
 ## Desktop updates (next installer)
 
-An owner opening the workspace in a browser can see a quiet update link
-in the sidebar. The host checks stillon.cc with a GitHub fallback on demand
-and caches successful checks for a day. No tray process, system notification
-or modal is involved. Opening the link only navigates to Settings → About.
-The service controller continues an approved update after the page closes.
+Open Settings → About StillOn → **Download installer** to visit
+[the official download page](https://stillon.cc/setup/). Run the installer on
+the computer hosting the workspace. When using Connect, that may be a different
+computer from the one running the browser.
+
+The browser checks GitHub release metadata when the workspace opens and daily
+while visible. A newer stable version adds a link to the official download page in the
+sidebar and About. Full notes load on request. The web app never downloads
+packages or schedules installations.
 
 After a verified switch, only the host worker holding the update lease can
 retire superseded packages. There is no cleanup endpoint or path parameter.
@@ -174,17 +193,7 @@ runtime, live references, edited bundles, recovery data and backups. It may
 remove verified obsolete controller copies and successful health probes.
 Uncertain state skips cleanup. Cleanup errors cannot roll back a good update.
 
-Settings uses the existing host-authorized update commands locally and over
-Connect. Workspace guests have no update access. The host owner can
-toggle automatic downloads in Settings → About. The choice is shared across
-local and Connect sessions on that computer. By default, release discovery
-can queue preparation only. In manual mode only **Prepare** starts a download.
-Both modes require a separate **Update when idle** action for the exact prepared
-version. The owner can approve from Connect and close the page once queued.
-Desktop updates require a silent service launch and never ask someone at the
-computer to select a drive or approve a dialog. An obsolete package request cannot replace
-the last recorded result. Network errors can be retried. Check Settings for
-failure details and the active version after restart.
+Cached browser clients cannot start an update or enable automatic downloads.
 
 The installer also refreshes the pinned controller and launcher. For older
 installations including 0.8.4, use the newer installer once to get mirror
@@ -192,8 +201,7 @@ support and retire the recurring updater. A runtime-only update can leave an old
 dependent on GitHub. Only use trusted
 downloads. The preview installers lack publisher signatures and notarization.
 
-The host reports its running version on each managed status read. About
-refreshes the version after reconnecting and names the target computer.
+Previously approved transactions continue under controller management.
 Confirmations for the same package and intent join the active request.
 A different version cannot replace work in progress. Requests for an already
 installed or older package return the current status. Recovery is reported
@@ -322,9 +330,7 @@ and unrecognized installations may require manual repair. Check current disk
 space again after maintenance.
 
 The desktop installer replaces the managed controller and bundled Bun during an upgrade.
-About continues to discover stable releases and update the application runtime.
-Both paths use the same worker lease, request slot and recovery state. Pending
-desktop installation suppresses About discovery even before the first update.
+It shares the worker lease, request slot and recovery state with the controller.
 On macOS, matching LaunchAgents can retain proxy variables and an existing
 daily updater schedule. Explicit updates wake the updater immediately.
 Unrecognized commands or service ownership changes block replacement.
@@ -337,8 +343,19 @@ available file entries without conversation titles, message IDs or source
 history. Downloads always recheck current file access.
 
 ### 0.10 Preview 2
-Only first owner execution turns without a workspace entry receive organization guidance on loopback and Connect.
-The guidance is advisory. No extra job, task grant or file permission is created.
+Ordinary text turns pass the received body through unchanged, including the
+first turn without a workspace entry. The host does not append tool guides,
+CLI paths, past grants or replies. MCP tool schemas remain available separately.
+Selecting a target with the @ picker adds instructions for that turn alone.
+Typing a name does not select a target. Existing grant checks still apply.
+Owners can use `list_delegations` with `includeContext: true` to retrieve the
+current selection or permitted recent replies. With a selected target, use
+`get_task` for its individual results. The default list response is unchanged.
+Scheduled runs send the saved task prompt verbatim. Schedule metadata stays
+in the transcript and authorized tools remain available separately.
+Task interpretations, file-source grants and attachments retain their
+task-specific context.
+
 New Conversation offers one optional action at a time. Setup is for empty
 workspaces without an entry. Organize starts at five conversations and Dreaming
 at twenty. Dismissal and organize cooldown are local browser preferences.
@@ -419,3 +436,29 @@ selection and single-use approvals. A missing model, failed resume or oversized
 approval blocks the operation. Disabling preserves chat history. The adapter withholds
 logout and does not manage the host account. Verify image turns and reload in both
 directions, remote management denial, cancellation and disabled-provider rejection.
+
+Both entries use the same host-only, read-only AGY session check for terminal
+errors and missing completion signals. No database contents or paths are returned
+by this check. Verify partial output survives a network failure, stopped turns
+stay stopped, and recovery never replays commands or bypasses approval.
+
+## Codex App Server follow-ups
+
+In the local or Connect chat composer, **Steer** adds input to the active
+Codex turn. **Queue** waits for a new turn. Set the default under Settings →
+Keybindings → Codex follow-up behavior. With Enter to send, use Cmd/Ctrl+Enter
+for the other action once. With Cmd/Ctrl+Enter to send, add Option/Alt.
+The alternate shortcut in an empty editor promotes the first queued message.
+Touch users can tap either action. Tab keeps its navigation behavior.
+
+The browser uses `message.enqueue` with an explicit steering request or
+`message.steer` on a queued ID. The host checks the active run and passes the
+expected Codex turn ID. A turn change, compaction rejection or incompatible
+model or permission choice can leave the message queued. Stop parks the queue.
+When delivery is uncertain, inspect the conversation before removing the held
+item and resending manually. Held items never drain automatically.
+
+Authorized workspace chat users can edit or reorder pending Codex messages
+through `message.updateQueued`. The host checks chat scope and rejects edits
+to claimed messages, held messages, async answers and owner-granted items
+from guests. These composer controls add no HTTP or delegation operations.

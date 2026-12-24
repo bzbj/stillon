@@ -18,6 +18,7 @@ test.each(["gemini", "agy"] as const)("%s ACP bundled lifecycle, session replay,
       // The Windows CLI shim runs via PowerShell and cmd.exe. Provide their
       // system variables while keeping the profile and temp files isolated.
       const manager = new ProviderAddons(root, () => ({
+        ...(scenario === "native" ? { GEMINI_HOME: root, AGY_FIXTURE_HOME: root } : {}),
         HOME: root, PATH: process.env.PATH, GEMINI_TEST_SCENARIO: scenario, GEMINI_EXECUTABLE: provider === "gemini" ? file : undefined, AGY_EXECUTABLE: provider === "agy" ? file : undefined,
         ...(windows ? {
           USERPROFILE: root, TEMP: root, TMP: root, SystemRoot: process.env.SystemRoot,
@@ -87,6 +88,17 @@ test.each(["gemini", "agy"] as const)("%s ACP bundled lifecycle, session replay,
       for await (const event of (await turn(...args)).stream) events.push(event)
       return events
     }
+    if (provider === "agy") {
+      scenario = "native"
+      const failed = await collect("native-network")
+      expect(failed.at(-1)?.entry).toMatchObject({ kind: "result", isError: true, result: expect.stringContaining("network") })
+      expect(JSON.stringify(failed)).not.toContain("secret-details")
+      expect(JSON.stringify(failed)).toContain("partial reply")
+      const recovered = await collect("native-hang", failed[0]?.sessionToken)
+      expect(recovered.filter(event => event.entry?.kind === "result")).toHaveLength(1)
+      expect(recovered.at(-1)?.entry).toMatchObject({ result: "done", isError: false })
+      scenario = ""
+    }
     const first = await collect("hello")
     expect(first[0]?.sessionToken).toBe("gemini-test-session")
     expect(first.at(-1)?.entry).toMatchObject({ result: "new response", isError: false })
@@ -135,4 +147,4 @@ test.each(["gemini", "agy"] as const)("%s ACP bundled lifecycle, session replay,
       }
     }
   }
-}, 30000)
+}, 45000)

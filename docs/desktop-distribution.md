@@ -82,11 +82,16 @@ background service. Windows Settings -> Apps -> StillOn -> Uninstall stops the
 owned services before removing the desktop files. Active agent/terminal work must
 finish first. User data is preserved on both platforms.
 
-In the browser, open Settings → About and choose **Check for Updates**.
-**Automatically download updates** is on by default. Turn it off to choose
-**Prepare** yourself. After verification, both modes wait for you to choose
-**Update when idle** before the controller can restart StillOn. Older installations can use a
-newer installer once to refresh the pinned controller alongside the runtime.
+Open Settings → About StillOn → **Download installer** to visit
+[the official download page](https://stillon.cc/setup/). Run the installer on
+the computer hosting the workspace. When using Connect, that may be a different
+computer from the one running the browser.
+
+The browser checks GitHub release metadata when the workspace opens and daily
+while visible. A newer stable version adds a link to the official download page in the
+sidebar and About. Full notes load on request. The web app never downloads
+packages or schedules installations.
+
 Package installations never replay source patches.
 
 A recorded, healthy managed source installation can migrate once: open the app

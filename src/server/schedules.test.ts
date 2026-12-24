@@ -134,7 +134,7 @@ test("MCP initializes, lists tools and rejects a revoked turn on the same client
   expect((await client.callTool({ name: "set_schedule", arguments: { ...args, operationId: crypto.randomUUID() } })).isError).toBe(true)
 })
 
-test("scheduled agent turn restores archive, uses frozen preferences and separates bridge secrets from transcript", async () => {
+test("scheduled turn restores archive and sends the saved prompt verbatim with the bridge available", async () => {
   const { AgentCoordinator } = await import("./agent")
   const f = await fixture()
   await f.events.renameChat(f.chat.id, "Scheduled checks")
@@ -155,7 +155,7 @@ test("scheduled agent turn restores archive, uses frozen preferences and separat
     } as never,
   })
   cleanup.push(() => coordinator.shutdown())
-  const schedule = create(f)
+  const schedule = create(f, { message: "检查项目状态。\n  Report changes only." })
   f.advance(60000)
   const run = f.store.claim(schedule.id, 1060000, f.project.localPath)!
   expect((await coordinator.tryStartScheduledTurn(schedule, run)).status).toBe("started")
@@ -163,7 +163,7 @@ test("scheduled agent turn restores archive, uses frozen preferences and separat
   expect(states).toContain("succeeded")
   expect(f.events.getChat(f.chat.id)?.archivedAt).toBeUndefined()
   expect(capturedEnvironment?.STILLON_SCHEDULE_TOKEN).toBe("fixture-only-token")
-  expect(capturedPrompt).toContain("stillon-schedules")
+  expect(capturedPrompt).toBe(schedule.prompt)
   const transcript = await Bun.file(path.join(f.root, "transcripts", `${f.chat.id}.jsonl`)).text()
   expect(transcript).not.toContain("fixture-only-token")
   expect(transcript).not.toContain("stillon-schedules")

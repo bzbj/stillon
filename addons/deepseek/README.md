@@ -1,11 +1,11 @@
 # DeepSeek Harness optional integration
 
-Development package version: **0.2.0-preview.6**, StillOn add-on API **1**.
+Development package version: **0.2.0-preview.7**, StillOn add-on API **1**.
 Preview targets: Windows x64 / ARM64 and macOS Intel / Apple Silicon.
 The adapter discovers the installed public `dsh` without requiring a particular
 CLI version. Compatibility is determined by the SDK operations used, rather than
 a version allowlist. CI uses reproducible CLI versions (**0.2.1-rc.5** on Windows
-and **0.2.2-rc.1** on macOS); these are test fixtures, not runtime requirements.
+and **0.2.2-rc.1** and **0.3.0-rc.4** on macOS); these are test fixtures, not runtime requirements.
 
 StillOn includes this adapter, disabled by default. Open **Settings -> Integrations
 -> DeepSeek Harness -> Enable**, then follow **Configure Harness models and
@@ -17,7 +17,7 @@ For standalone development fixtures, build from the repository root:
 bun scripts/build-provider-addon.ts
 ```
 
-This produces `dist/addons/deepseek-0.2.0-preview.6.stillon-addon`, a JSON envelope with
+This produces `dist/addons/deepseek-0.2.0-preview.7.stillon-addon`, a JSON envelope with
 validated manifest metadata and a self-contained JavaScript adapter. The script
 digest detects corruption; this locally imported development package is not an
 authenticated online catalog release. Only import packages from trusted sources.

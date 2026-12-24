@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises"
-import { statisticsPatch } from "./statistics-patch"
+import { sessionPatch } from "./session-patch"
 import { sessionStatisticsSchema } from "../../../src/shared/session-statistics"
 import type { ChildProcessWithoutNullStreams } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -150,7 +150,7 @@ export function startDeepSeekTurn(args: {
   onToolRequest: (request: HarnessToolRequest) => Promise<unknown>
 }, dependencies = { discover: discoverDeepSeek, version: deepSeekVersion, spawn: spawnDeepSeek }): HarnessTurn {
   let rpc: DeepSeekRpc | undefined
-  let statisticsDirectory: string | undefined
+  let patchDirectory: string | undefined
   let cancelled = false
   let wake: (() => void) | undefined
   const frames: Frame[] = []
@@ -158,7 +158,7 @@ export function startDeepSeekTurn(args: {
   let failure: Error | undefined
   const enqueue = (frame: Frame) => { frames.push(frame); wake?.(); wake = undefined }
   const sessionId = args.sessionToken ?? randomUUID()
-  const close = async () => { try { if (rpc) await rpc.close() } finally { if (statisticsDirectory) await rm(statisticsDirectory, { recursive: true, force: true }) } }
+  const close = async () => { try { if (rpc) await rpc.close() } finally { if (patchDirectory) await rm(patchDirectory, { recursive: true, force: true }) } }
   return {
     provider: "deepseek",
     interrupt: async () => { cancelled = true; await close(); wake?.() },
@@ -171,13 +171,16 @@ export function startDeepSeekTurn(args: {
           const executable = await dependencies.discover(args.environment)
           const version = await dependencies.version(executable, args.environment)
           if (cancelled) return
-          const stats = args.collectStatistics === true ? await statisticsPatch() : undefined
-          statisticsDirectory = stats?.directory
+          const legacyResume = Boolean(args.sessionToken) && /(?:^|\s)v?0\.2\.\d+/iu.test(version)
+          const bridge = await sessionPatch(args.collectStatistics === true, legacyResume)
+          patchDirectory = bridge?.directory
           if (cancelled) return
+          const permissionMode = args.permissionMode === "full" ? "danger-full-access" : "workspace-write"
           rpc = new DeepSeekRpc(dependencies.spawn(executable, args.cwd, { ...args.environment,
-            ...(stats ? { STILLON_DSH_STATISTICS_SESSION_ID: sessionId } : {}),
-            DSH_PERMISSION_MODE: args.permissionMode === "full" ? "danger-full-access" : "workspace-write",
-          }, stats ? ["--patch", stats.patch] : []))
+            ...(args.collectStatistics ? { STILLON_DSH_STATISTICS_SESSION_ID: sessionId } : {}),
+            ...(legacyResume ? { STILLON_DSH_RESUME_ID: sessionId } : {}),
+            DSH_PERMISSION_MODE: permissionMode,
+          }, bridge ? ["--patch", bridge.patch] : []))
           rpc.onNotification = enqueue
           rpc.onFailure = error => { failure = error; wake?.(); wake = undefined }
           rpc.onRequest = async frame => {
@@ -213,9 +216,14 @@ export function startDeepSeekTurn(args: {
             ...(args.effort && args.effort !== "default" ? { reasoningEffort: args.effort } : {}), approvalRequests: true, capabilities: { userQuestions: true },
           })
           if (initialized?.serverInfo?.name !== "deepseek-harness-sdk-runtime") throw new Error(`Unsupported DeepSeek SDK runtime (${version}).`)
-          if (args.sessionToken) await rpc.request("session/resume", { sessionId })
-          // The shipped SDK profile consumes DSH_PERMISSION_MODE at boot. This works
-          // with Desktop 0.2.1-rc.5, which predates the session/query RPC.
+          if (args.sessionToken) {
+            // Never retry with saved access if the requested override fails.
+            await rpc.request("session/resume", { sessionId, permissionMode })
+            if (legacyResume && !frames.some(frame => frame.method === "stillon.permissions" &&
+              frame.params?.sessionId === sessionId && frame.params.permissionMode === permissionMode)) {
+              throw new Error("DeepSeek could not confirm the selected permissions. Update DeepSeek Harness and retry.")
+            }
+          }
           for (let i = frames.length - 1; i >= 0; i--) if (frames[i]?.method !== "stillon.statistics") frames.splice(i, 1)
           yield { type: "session_token", sessionToken: sessionId }
           yield { type: "transcript", entry: entry({ kind: "system_init", provider: "deepseek", model: args.model, tools: [], agents: [], slashCommands: [], mcpServers: [] }) }

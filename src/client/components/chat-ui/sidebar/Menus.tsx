@@ -74,10 +74,10 @@ export function ProjectSectionMenu({
         ) : null}
         {onShareWorkspace ? <ContextMenuItem onSelect={event => { event.preventDefault(); onShareWorkspace() }}><UserRoundPlus className="size-3.5" />Share</ContextMenuItem> : null}
         {onConnectAgent ? <ContextMenuItem onSelect={event => { event.preventDefault(); onConnectAgent() }}><Plug className="size-3.5" />Connect Your Agent</ContextMenuItem> : null}
-        <ContextMenuSeparator />
+        {canManageWorkspace && <ContextMenuSeparator />}
         {canManageWorkspace ? <ContextMenuItem onSelect={event => { event.preventDefault(); (onIntroduction ?? onRename)() }}><Pencil className="size-3.5" />{onIntroduction ? "Workspace Settings" : "Rename"}</ContextMenuItem> : null}
         {canManageWorkspace && !onIntroduction && onCustomizeAvatar ? <ContextMenuItem onSelect={event => { event.preventDefault(); onCustomizeAvatar() }}><Palette className="size-3.5" />Change avatar</ContextMenuItem> : null}
-        {!onIntroduction && <ContextMenuItem onSelect={onCopyPath}><Copy className="size-3.5" />Copy Path</ContextMenuItem>}
+        {canManageWorkspace && !onIntroduction && <ContextMenuItem onSelect={onCopyPath}><Copy className="size-3.5" />Copy Path</ContextMenuItem>}
         <ContextMenuItem onSelect={onShowArchived}><Archive className="size-3.5" />Archived Chats</ContextMenuItem>
         {canManageWorkspace && <ContextMenuSeparator />}
         {canManageWorkspace ? <ContextMenuItem onSelect={onHide}><X className="size-3.5" />Close Workspace</ContextMenuItem> : null}

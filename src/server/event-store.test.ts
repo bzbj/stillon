@@ -374,6 +374,24 @@ describe("EventStore", () => {
     expect(reloaded.getQueuedMessages(chat.id).map((message) => message.id)).toEqual([second.id])
   })
 
+  test("replays queue moves, edits and holds across a restart", async () => {
+    const dataDir = await createTempDataDir()
+    const store = new EventStore(dataDir)
+    await store.initialize()
+    const project = await store.openProject("/tmp/project")
+    const chat = await store.createChat(project.id)
+    await store.enqueueMessage(chat.id, { content: "first", attachments: [] })
+    const second = await store.enqueueMessage(chat.id, { content: "second", attachments: [] })
+    await store.updateQueuedMessage(chat.id, second.id, { move: "up" })
+    await store.updateQueuedMessage(chat.id, second.id, { content: "edited" })
+    await store.updateQueuedMessage(chat.id, second.id, { deliveryUnconfirmed: true })
+    const reloaded = new EventStore(dataDir)
+    await reloaded.initialize()
+    const queue = reloaded.getQueuedMessages(chat.id)
+    expect(queue.map(item => item.content)).toEqual(["edited", "first"])
+    expect(queue[0]?.deliveryUnconfirmed).toBe(true)
+  })
+
   test("marks chats unread on completed turns and clears unread when marked read", async () => {
     const dataDir = await createTempDataDir()
     const store = new EventStore(dataDir)

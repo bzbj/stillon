@@ -192,7 +192,7 @@ describe("normalizeClaudeStreamMessage", () => {
 
 describe("attachment prompt helpers", () => {
   test("leaves turns without uploads unchanged", () => {
-    expect(buildPromptText("  Continue the report  ", [])).toBe("Continue the report")
+    expect(buildPromptText("  Continue the report  ", [])).toBe("  Continue the report  ")
   })
 
   test("appends a structured attachment hint block for all attachment kinds", () => {
@@ -1529,6 +1529,95 @@ async function enqueue(coordinator: AgentCoordinator, content: string) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
 
+describe("Codex App Server follow-ups", () => {
+  const follow = { type: "message.enqueue", chatId: "chat-1", provider: "codex", model: "gpt-5.4", steer: true } as const
+  async function setup(onSteer?: (text: string) => Promise<void>) {
+    const { manager, runs } = createFakeCodexRuns()
+    const store = createFakeStore()
+    const calls: string[] = []
+    Object.assign(manager, {
+      supportsNativeSteer: true,
+      getActiveTurnId: () => "turn-1",
+      async steerTurn(args: { content: string; expectedTurnId: string; clientUserMessageId: string }) {
+        expect(args.expectedTurnId).toBe("turn-1")
+        expect(args.clientUserMessageId).toBeTruthy()
+        calls.push(args.content)
+        await onSteer?.(args.content)
+        return { turnId: "turn-1" }
+      },
+    })
+    const coordinator = new AgentCoordinator({ store: store as never, onStateChange: () => {}, codexManager: manager as never })
+    await startRunning(coordinator)
+    return { coordinator, runs, store, calls }
+  }
+
+  test("serializes follow-ups and promotes one queued message without interrupting", async () => {
+    const { coordinator, runs, store, calls } = await setup()
+    const later = await enqueue(coordinator, "later")
+    const chosen = await enqueue(coordinator, "chosen")
+    await Promise.all(["one", "two"].map(content => coordinator.enqueue({ ...follow, content })))
+    const command = { type: "message.steer", chatId: "chat-1", queuedMessageId: chosen } as const
+    await Promise.all([coordinator.steer(command), coordinator.steer(command)])
+    expect(calls).toEqual(["one", "two", "chosen"])
+    expect(store.queuedMessages.map(m => m.id)).toEqual([later])
+    expect(store.messages.filter(m => m.kind === "user_prompt" && m.steered)).toHaveLength(3)
+    expect(runs[0]!.interruptCalls).toBe(0)
+    expect(runs).toHaveLength(1)
+    finishRun(runs[0]!)
+    await waitFor(() => runs.length === 2)
+    expect(runs[1]!.content).toContain("later")
+    finishRun(runs[1]!)
+  })
+
+  test("lost replies stay held, while confirmed rejections can drain", async () => {
+    const { coordinator, runs, store } = await setup(async text => {
+      throw new Error(text === "unknown" ? "connection closed" : "no active turn")
+    })
+    await coordinator.enqueue({ ...follow, content: "unknown" })
+    await coordinator.enqueue({ ...follow, content: "retry" })
+    finishRun(runs[0]!)
+    await waitFor(() => runs.length === 2)
+    expect(runs[1]!.content).toContain("retry")
+    finishRun(runs[1]!)
+    await settle()
+    expect(runs).toHaveLength(2)
+    expect(store.queuedMessages[0]?.deliveryUnconfirmed).toBe(true)
+  })
+
+  test("a stale sender cannot steer the next run or change the active permissions", async () => {
+    const { coordinator, calls, store, runs } = await setup()
+    await coordinator.enqueue({ ...follow, content: "old", expectedRunId: "previous" })
+    await coordinator.enqueue({ ...follow, content: "different permissions", permissionMode: "request" })
+    expect(calls).toEqual([])
+    expect(store.queuedMessages.map(m => m.content)).toEqual(["old", "different permissions"])
+    expect(runs[0]!.interruptCalls).toBe(0)
+    await coordinator.cancel("chat-1")
+  })
+
+  test("guests cannot edit owner-granted queued instructions", async () => {
+    const { coordinator, store } = await setup()
+    const id = await enqueue(coordinator, "owner instruction")
+    store.queuedMessages[0].scheduleAccess = true
+    await expect(coordinator.updateQueued({
+      type: "message.updateQueued", chatId: "chat-1", queuedMessageId: id, content: "guest edit",
+    }, false)).rejects.toThrow("cannot be edited")
+    expect(store.queuedMessages[0].content).toBe("owner instruction")
+    await coordinator.cancel("chat-1")
+  })
+
+  test("stop parks a pending second steer", async () => {
+    const pending = gate()
+    const { coordinator, store, calls } = await setup(() => pending.opened)
+    const sends = ["one", "two"].map(content => coordinator.enqueue({ ...follow, content }))
+    await waitFor(() => calls.length === 1)
+    await coordinator.cancel("chat-1")
+    pending.open()
+    await Promise.all(sends)
+    expect(calls).toEqual(["one"])
+    expect(store.queuedMessages.map(m => m.content)).toEqual(["two"])
+  })
+})
+
 describe("AgentCoordinator stop and queued-message override (#126)", () => {
   test("Stopping interrupts the run and keeps the queue parked", async () => {
     const { manager, runs } = createFakeCodexRuns()
@@ -1812,6 +1901,8 @@ describe("AgentCoordinator claude integration", () => {
       await send()
       await waitFor(()=>store.turnFinishedCount===3)
       expect(modes).toEqual([false,true,false])
+      expect(prompts[0]).toBe("Example")
+      expect(prompts[2]).toBe("Example")
       expect(prompts[1]).toContain("Missing index")
       expect(prompts[1]).not.toContain("<stillon-workspaces>")
     } finally { await coordinator.shutdown() }
@@ -2338,6 +2429,9 @@ function createFakeStore() {
     },
     getQueuedMessage(_chatId: string, queuedMessageId: string) {
       return this.queuedMessages.find((entry) => entry.id === queuedMessageId) ?? null
+    },
+    async updateQueuedMessage(_chatId: string, id: string, patch: object) {
+      Object.assign(this.getQueuedMessage(_chatId, id), patch)
     },
     async removeQueuedMessage(_chatId: string, queuedMessageId: string) {
       this.queuedMessages = this.queuedMessages.filter((entry) => entry.id !== queuedMessageId)

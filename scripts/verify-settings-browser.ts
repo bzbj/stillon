@@ -5,8 +5,6 @@ import path from "node:path"
 import { chromium, type Page } from "playwright"
 import { createConnectFixture, eventually } from "./connect-fixture"
 import { startStillOnServer } from "../src/server/server"
-import type { ManagedUpdateStatus } from "../src/shared/protocol"
-import { STILLON_UPDATE_PROMPT } from "../src/shared/update-instructions"
 
 // Synthetic CLIs, accounts and temporary data only; no real authentication or installers.
 // Bun caches homedir at process startup. Spawn with the isolated home already set,
@@ -43,20 +41,9 @@ for (const provider of ["codex", "claude"]) {
 process.env.CODEX_EXECUTABLE = clis.codex
 process.env.CLAUDE_EXECUTABLE = clis.claude
 const localOnly = process.argv.includes("--local-only")
-let update: ManagedUpdateStatus = { enabled: false }
-const requests: boolean[] = []
-const managedUpdate = {
-  read: async () => update,
-  setAutoDownload: async (enabled: boolean) => (update = { ...update, autoDownload: enabled }),
-  request: async (targetTag: string, prepareOnly = false) => {
-    requests.push(prepareOnly)
-    update = { ...update, targetTag, prepareOnly, busy: true,
-      phase: prepareOnly ? "preparing" : "waiting-for-idle", downloadPercent: prepareOnly ? 42 : undefined }
-    return update
-  },
-}
-const managed = localOnly ? null : await createConnectFixture(1, async () => ({ managedUpdate }))
-const server = managed?.hosts[0] ?? await startStillOnServer({ managedUpdate, connect: { origin: "https://default.example.invalid" }, port: 0, strictPort: true, dataDir: path.join(root, "data"), discoveryHome: root })
+const managed = localOnly ? null : await createConnectFixture(1)
+const server = managed?.hosts[0] ?? await startStillOnServer({ connect: { origin: "https://default.example.invalid" }, port: 0, strictPort: true, dataDir: path.join(root, "data"), discoveryHome: root })
+const webUpdates: string[] = []
 const origin = `http://127.0.0.1:${server.port}`
 const entries: { name: string; origin: string; cookie?: string }[] = [{ name: "local", origin }]
 const cookies = (r: Response) => r.headers.getSetCookie().map(c => c.split(";")[0]).join("; ")
@@ -93,12 +80,22 @@ try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
     context.setDefaultTimeout(45_000)
     if (entry.cookie) await context.addCookies(entry.cookie.split("; ").map(c => { const i = c.indexOf("="); return { name: c.slice(0, i), value: c.slice(i + 1), url: entry.origin } }))
+    await context.route("https://api.github.com/repos/bzbj/stillon/releases/latest", route => route.fulfill({
+      json: { tag_name: "v9.0.0", prerelease: false, draft: false },
+    }))
     await context.route("https://api.github.com/repos/bzbj/stillon/releases", route => route.fulfill({ json: [
       { id: 2, name: "Latest fixture release", tag_name: "v9.0.0", html_url: "https://github.com/bzbj/stillon/releases/tag/v9.0.0", published_at: "2026-01-02T00:00:00Z", body: "Latest fixture notes",
         assets: [{ name: "stillon-release.json" }, { name: "stillon-v9.0.0-darwin-arm64.tar.gz" }], prerelease: false, draft: false },
       { id: 1, name: "Older fixture release", tag_name: "v0.1.0", html_url: "https://github.com/bzbj/stillon/releases/tag/v0.1.0", published_at: "2026-01-01T00:00:00Z", body: "Older fixture notes", prerelease: false, draft: false },
     ] }))
+    await context.route(/\/releases\/download\/|\.(dmg|exe|tar\.gz)(\?|$)/, route => {
+      webUpdates.push("Unexpected package request")
+      return route.abort()
+    })
     const page = await context.newPage()
+    page.on("websocket", ws => ws.on("framesent", ({ payload }) => {
+      if (/settings\.(readManagedUpdateStatus|setUpdateAutoDownload|requestManagedUpdate)/.test(String(payload))) webUpdates.push(entry.name)
+    }))
     page.on("pageerror", error => console.error("Browser error: " + (error.stack ?? error.message)))
     pages.push(page); activePages.push(page)
   }
@@ -109,6 +106,8 @@ try {
   async function introduction(index: number) {
     const page = pages[index]!
     await page.goto(entries[index]!.origin + "/")
+    const notice = page.getByRole("link", { name: /StillOn v9.0.0 available/ })
+    assert.equal(await notice.getAttribute("href"), "https://stillon.cc/setup/")
     await page.getByRole("button", { name: "Sample workspace options" }).click()
     await page.getByRole("menuitem", { name: "Workspace Settings" }).click()
     const dialog = page.getByRole("dialog", { name: "Workspace Settings" })
@@ -270,17 +269,12 @@ try {
     await p.getByText(/^Saved as /).waitFor()
     await settings(p, i, "about")
     assert.equal(await p.getByText("Managed updates", { exact: true }).count(), 0)
-    await p.getByRole("button", { name: "Check for Updates", exact: true }).click()
-    await p.getByRole("button", { name: "Copy update prompt", exact: true }).waitFor()
-    const prompt = await p.getByRole("textbox", { name: "Update prompt", exact: true }).inputValue()
-    assert.equal(prompt, STILLON_UPDATE_PROMPT)
-    assert(prompt.includes("directly from this turn") && prompt.includes("end this agent turn without waiting"))
-    assert(prompt.includes("authenticated idle check every 5 seconds for up to 12 hours"))
-    assert(prompt.includes("--wait-idle 12h") && prompt.includes("Do not poll the idle check yourself"))
-    assert(prompt.includes("revalidates the managed instance identity") && prompt.includes("force-terminates that lingering process before backing up"))
-    assert(prompt.includes("If idle wait times out, StillOn keeps running"))
-    assert.equal(await p.locator("details[open]").count(), 0)
-    await p.getByText("Release notes", { exact: true }).click()
+    await p.getByText("StillOn v9.0.0 is available.").waitFor()
+    assert.equal(await p.getByRole("link", { name: "Download installer" }).getAttribute("href"), "https://stillon.cc/setup/")
+    assert.equal(await p.getByRole("button", { name: "Check for Updates", exact: true }).count(), 0)
+    await p.getByRole("button", { name: "View release notes" }).click()
+    await p.getByText("StillOn v9.0.0 is available.").waitFor()
+    assert.equal(await p.getByRole("button", { name: /Prepare|Update when idle|Copy update prompt/ }).count(), 0)
     await p.getByText("Previous releases", { exact: true }).click()
     await p.getByText("Older fixture notes", { exact: true }).waitFor()
     await settings(p, i, "remote")
@@ -329,61 +323,9 @@ try {
     await settings(p, i, "quick-commands")
     assert.equal(await p.getByRole("button", { name: "Global Actions", exact: true }).getAttribute("aria-pressed"), "true")
     await p.screenshot({ path: path.join(output, entries[i]!.name + ".png"), fullPage: true })
-    checks.push(entries[i]!.name + ": original controls, navigation, onboarding, provider tabs, upgrade prompt, collapsed notes and saves")
+    checks.push(entries[i]!.name + ": original controls, navigation, onboarding, provider tabs, installer link, on-demand notes and saves")
   }
-  for (const [i, downloader] of pages.entries()) {
-    const installer = pages[1 - i] ?? downloader
-    update = { enabled: true, deferredInstall: true, channel: "source" }
-    requests.length = 0
-    await settings(downloader, i, "about")
-    await downloader.getByRole("button", { name: "Download update", exact: true }).click()
-    assert(await downloader.getByRole("button", { name: "Downloading 42%" }).isDisabled())
-    if (installer !== downloader) {
-      await settings(installer, 1 - i, "about")
-      await installer.getByRole("button", { name: "Downloading 42%" }).waitFor()
-    }
-    update = { ...update, busy: false, phase: "prepared", downloadPercent: undefined }
-    await installer.reload()
-    await installer.getByRole("button", { name: "Update", exact: true }).click()
-    await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
-    assert.deepEqual(requests, [true, false])
-    checks.push(entries[i]!.name + ": managed download, progress, reload, verified install and idle handoff")
-
-    update = { enabled: true, deferredInstall: true, channel: "package", platform: "darwin", architecture: "arm64", availableTag: "v9.0.0", autoDownload: true }
-    requests.length = 0
-    await downloader.goto(entries[i]!.origin + "/")
-    await downloader.getByRole("button", { name: /StillOn v9.0.0 available/ }).click()
-    await downloader.waitForURL("**/settings/about")
-    assert.equal(requests.length, 0)
-    const toggle = downloader.getByRole("checkbox", { name: /Automatically download updates/ })
-    await toggle.waitFor()
-    assert(await toggle.isChecked())
-    await toggle.uncheck()
-    await eventually(async () => update.autoDownload, value => value === false)
-    await installer.reload()
-    const saved = installer.getByRole("checkbox", { name: /Automatically download updates/ })
-    await saved.waitFor()
-    assert.equal(await saved.isChecked(), false)
-    await installer.getByRole("button", { name: "Prepare", exact: true }).click()
-    await installer.getByRole("button", { name: "Downloading 42%" }).waitFor()
-    assert.deepEqual(requests, [true])
-    update = { ...update, phase: "prepared", busy: false, downloadPercent: undefined }
-    await downloader.reload()
-    const confirm = downloader.getByRole("button", { name: "Update when idle", exact: true })
-    await confirm.waitFor()
-    assert.deepEqual(requests, [true])
-    await confirm.click()
-    await eventually(async () => requests.length, n => n === 2)
-    await installer.reload()
-    await installer.getByRole("button", { name: "Waiting for idle…" }).waitFor()
-    assert.deepEqual(requests, [true, false])
-    assert.equal(update.targetTag, "v9.0.0")
-    update = { ...update, busy: false, phase: "succeeded", availableTag: undefined, runningVersion: "9.0.0" }
-    await installer.getByText("Updated to v9.0.0.", { exact: true }).waitFor()
-    await installer.getByText(/Version 9\.0\.0$/).first().waitFor()
-    assert.equal(await installer.getByRole("button", { name: "Update when idle" }).count(), 0)
-    checks.push(entries[i]!.name + ": manual download preference and explicit install survive reload and shows the live version after restart")
-  }
+  assert.deepEqual(webUpdates, [])
   if (pages.length > 1) {
     await settings(pages[0]!, 0, "remote")
     assert.equal(await pages[0]!.locator("#machine-name").inputValue(), "Fixture connect")

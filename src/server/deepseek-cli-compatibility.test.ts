@@ -16,7 +16,10 @@ const send = value => console.log(JSON.stringify({ jsonrpc: '2.0', ...value }));
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const f = JSON.parse(line), sessionId = f.params?.sessionId;
   if (f.method === 'initialize') send({ id: f.id, result: { serverInfo: { name: process.env.FIXTURE_RUNTIME } } });
-  if (f.method === 'session/resume') send({ id: f.id, result: {} });
+  if (f.method === 'session/resume') {
+    if (process.env.STILLON_DSH_RESUME_ID) send({ method: 'stillon.permissions', params: { sessionId, permissionMode: process.env.DSH_PERMISSION_MODE } });
+    send({ id: f.id, result: {} });
+  }
   if (f.method === 'session/prompt') {
     send({ id: f.id, result: { messageId: 'message-1' } });
     send({ method: 'session.event', params: { sessionId, event: { type: 'agent/inbox/spliced', data: { inserted: [{ id: 'message-1' }] } } } });

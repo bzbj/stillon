@@ -684,7 +684,7 @@ export function getActiveChatSnapshot(chatSnapshot: ChatSnapshot | null, activeC
 }
 
 /** Every web send names its full agent settings; the device only fills gaps for remote (MCP) callers. */
-export interface SendOptions { provider: AgentProvider; model: string; modelOptions: ModelOptions; permissionMode: AgentPermissionMode; attachments?: ChatAttachment[] }
+export interface SendOptions { steer?: boolean; provider: AgentProvider; model: string; modelOptions: ModelOptions; permissionMode: AgentPermissionMode; attachments?: ChatAttachment[] }
 
 export interface StillOnState {
   statistics?: import("../../shared/session-statistics").SessionStatistics | null
@@ -760,6 +760,7 @@ export interface StillOnState {
   handleValidateLlmProvider: (value: Pick<LlmProviderSnapshot, "provider" | "apiKey" | "model" | "baseUrl">) => Promise<LlmProviderValidationResult>
   handleSignOut: () => Promise<void>
   handleSend: (content: string, options: SendOptions, projectIdOverride?: string) => Promise<void>
+  handleUpdateQueuedMessage: (id: string, patch: { content?: string; move?: "up" | "down"; targetId?: string }) => Promise<boolean>
   handleSteerQueuedMessage: (queuedMessageId: string) => Promise<void>
   handleRemoveQueuedMessage: (queuedMessageId: string) => Promise<void>
   handleCancel: () => Promise<void>
@@ -1734,7 +1735,9 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
     const attachments = options?.attachments ?? []
     if (activeChatId && isProcessing) {
       try {
-        await deliverMessage<{ queuedMessageId: string }>(socket, {
+        const result = await deliverMessage<{ warning?: string }>(socket, {
+          steer: options.steer,
+          expectedRunId: options.steer ? runtime?.runId : undefined,
           type: "message.enqueue",
           chatId: activeChatId,
           content,
@@ -1744,7 +1747,7 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
           modelOptions: options?.modelOptions,
           permissionMode: options?.permissionMode,
         })
-        setCommandError(null)
+        setCommandError(result.warning ?? null)
         return
       } catch (error) {
         setCommandError(error instanceof Error ? error.message : String(error))
@@ -1879,13 +1882,26 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
     } finally {
       if (!activeChatId) newConversationSendInFlight.current = false
     }
-  }, [activeChatId, fallbackLocalProjectPath, isProcessing, navigate, optimisticUserPrompts, selectedProjectId, serverTranscriptEntries, sidebarProjectGroups, sidebarReady, socket])
+  }, [runtime?.runId, activeChatId, fallbackLocalProjectPath, isProcessing, navigate, optimisticUserPrompts, selectedProjectId, serverTranscriptEntries, sidebarProjectGroups, sidebarReady, socket])
+
+  const handleUpdateQueuedMessage = useCallback(async (queuedMessageId: string, patch: { content?: string; move?: "up" | "down"; targetId?: string }) => {
+    if (!activeChatId) return false
+    try {
+      await socket.command({ type: "message.updateQueued", chatId: activeChatId, queuedMessageId, ...patch })
+      setCommandError(null)
+      return true
+    } catch (error) {
+      setCommandError(error instanceof Error ? error.message : String(error))
+      return false
+    }
+  }, [activeChatId, socket])
 
   const handleSteerQueuedMessage = useCallback(async (queuedMessageId: string) => {
     if (!activeChatId) return
     try {
       await socket.command({
         type: "message.steer",
+        expectedRunId: runtime?.runId,
         chatId: activeChatId,
         queuedMessageId,
       })
@@ -1893,7 +1909,7 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
     } catch (error) {
       setCommandError(error instanceof Error ? error.message : String(error))
     }
-  }, [activeChatId, socket])
+  }, [activeChatId, runtime?.runId, socket])
 
   const handleRemoveQueuedMessage = useCallback(async (queuedMessageId: string) => {
     if (!activeChatId) return
@@ -2416,6 +2432,7 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
     handleValidateLlmProvider,
     handleSignOut,
     handleSend,
+    handleUpdateQueuedMessage,
     handleSteerQueuedMessage,
     handleRemoveQueuedMessage,
     handleCancel,

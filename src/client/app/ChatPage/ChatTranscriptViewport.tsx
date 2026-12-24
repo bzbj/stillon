@@ -47,6 +47,7 @@ interface ChatTranscriptViewportProps {
   loadOlderHistory: () => Promise<void>
   loadToolDetails: StillOnState["loadToolDetails"]
   onStopDraining: () => void
+  onUpdateQueuedMessage?: StillOnState["handleUpdateQueuedMessage"]
   onSteerQueuedMessage: (queuedMessageId: string) => Promise<void>
   onRemoveQueuedMessage: (queuedMessageId: string) => Promise<void>
   onOpenLocalLink: (target: OpenLocalLinkTarget, action?: LocalFileLinkAction) => Promise<void>
@@ -122,7 +123,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   loadOlderHistory,
   loadToolDetails,
   onStopDraining,
-  onSteerQueuedMessage,
+  onUpdateQueuedMessage, onSteerQueuedMessage,
   onRemoveQueuedMessage,
   onOpenLocalLink,
   onOpenBrowserLink,
@@ -386,11 +387,14 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
           beforeQueue={resolvedRows.length > 0 && queuedMessages.length > 0}
         />
       ) : null}
-      {queuedMessages.map((message) => (
+      {queuedMessages.map((message, index) => (
         <QueuedUserMessage
           key={message.id}
           message={message}
           onRemove={() => void onRemoveQueuedMessage(message.id)}
+          onUpdate={onUpdateQueuedMessage}
+          canMoveUp={index > 0}
+          canMoveDown={index < queuedMessages.length - 1}
           onSendNow={() => void onSteerQueuedMessage(message.id)}
         />
       ))}

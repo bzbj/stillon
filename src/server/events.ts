@@ -168,6 +168,14 @@ export type MessageEvent = {
 export type QueuedMessageEvent =
   | {
       v: 2
+      type: "queued_message_updated"
+      timestamp: number
+      chatId: string
+      queuedMessageId: string
+      patch: { deliveryUnconfirmed?: boolean; content?: string; move?: "up" | "down"; targetId?: string }
+    }
+  | {
+      v: 2
       type: "queued_message_enqueued"
       timestamp: number
       chatId: string

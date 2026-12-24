@@ -49,6 +49,7 @@ interface AppSettingsFile {
   browserSettingsMigrated?: unknown
   machineName?: unknown
   theme?: unknown
+  codexFollowUp?: unknown
   chatSendShortcut?: unknown
   chatSoundPreference?: unknown
   chatSoundId?: unknown
@@ -222,6 +223,7 @@ function toFilePayload(state: AppSettingsState) {
     quickCommands: state.quickCommands,
     workspaceCollapsed: { ...state.workspaceCollapsed },
     workspaceCollapseVersions: { ...state.workspaceCollapseVersions },
+    codexFollowUp: state.codexFollowUp ?? "steer",
     chatSendShortcut: state.chatSendShortcut ?? "enter",
     chatSoundPreference: state.chatSoundPreference,
     chatSoundId: state.chatSoundId,
@@ -253,6 +255,7 @@ function toSnapshot(state: AppSettingsState): AppSettingsSnapshot {
     quickCommands: state.quickCommands,
     workspaceCollapsed: { ...state.workspaceCollapsed },
     workspaceCollapseVersions: { ...state.workspaceCollapseVersions },
+    codexFollowUp: state.codexFollowUp ?? "steer",
     chatSendShortcut: state.chatSendShortcut ?? "enter",
     chatSoundPreference: state.chatSoundPreference,
     chatSoundId: state.chatSoundId,
@@ -316,6 +319,7 @@ function normalizeAppSettings(
     quickCommands: migrateQuickCommandDefaults(source?.quickCommands),
     workspaceCollapsed: normalizeWorkspaceCollapsed(source?.workspaceCollapsed),
     workspaceCollapseVersions: normalizeWorkspaceCollapseVersions(source?.workspaceCollapseVersions, normalizeWorkspaceCollapsed(source?.workspaceCollapsed)),
+    codexFollowUp: source?.codexFollowUp === "queue" ? "queue" : "steer",
     chatSendShortcut: source?.chatSendShortcut === "ctrl-enter" ? "ctrl-enter" : "enter",
     chatSoundPreference: normalizeChatSoundPreference(source?.chatSoundPreference),
     chatSoundId: normalizeChatSoundId(source?.chatSoundId),
@@ -361,6 +365,7 @@ function toComparablePayload(source: AppSettingsFile) {
     quickCommands: source.quickCommands,
     workspaceCollapsed: source.workspaceCollapsed,
     workspaceCollapseVersions: source.workspaceCollapseVersions,
+    codexFollowUp: source.codexFollowUp,
     chatSendShortcut: source.chatSendShortcut,
     chatSoundPreference: source.chatSoundPreference,
     chatSoundId: source.chatSoundId,
@@ -516,6 +521,7 @@ export class AppSettingsManager {
 
   private async persistPatch(patch: AppSettingsPatch) {
     if (patch.showSessionStatistics !== undefined && typeof patch.showSessionStatistics !== "boolean") throw new Error("Session statistics must be a boolean.")
+    if (patch.codexFollowUp !== undefined && !["steer", "queue"].includes(patch.codexFollowUp)) throw new Error("Invalid Codex follow-up preference.")
     if (patch.chatSendShortcut !== undefined && patch.chatSendShortcut !== "enter" && patch.chatSendShortcut !== "ctrl-enter") throw new Error("Invalid chat send shortcut.")
     const nextState = {
       ...applyPatch(this.state, patch, this.defaultMachineName),

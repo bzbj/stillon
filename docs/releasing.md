@@ -1,14 +1,10 @@
 # Releasing StillOn
 
 StillOn is released from GitHub source; it does not publish an npm package.
-A GitHub Release is the source for the in-app changelog. On an explicitly enabled
-[managed deployment](managed-updates.md), **Settings → Changelog** offers
-**Prepare only** and **Upgrade to …** for newer stable releases. An independent
-native updater downloads prebuilt runtime archives for package users and retains
-source builds for source installations. Publishing
-a release does not automatically install it. Unsupported installations retain
-an instantly generated, copyable source-upgrade prompt. Deployment inspection
-happens when a coding agent executes that prompt, not while generating it.
+GitHub Releases supply the on-demand release notes in Settings → About StillOn.
+Newer stable releases point users to the [desktop installer](https://stillon.cc/setup/).
+Publishing a release does not install it. Keep the runtime archives and manifests
+available for older clients and [managed deployments](managed-updates.md).
 
 ## Release checks
 
@@ -87,7 +83,7 @@ met. Patch and minor releases do not advance the edition automatically.
    run. Queued and running jobs can take several minutes between updates.
    Inspect any failed job before retrying it.
 8. Confirm the workflow passed and that the new release appears in
-   **Settings → Changelog**.
+   **Settings → About StillOn → View release notes**.
 
 ### Source-only publication
 

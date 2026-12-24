@@ -53,10 +53,10 @@ export async function onlinePreflight({ root, dataRoot }: UpdateDeployment, chec
   const data = await exists(dataRoot) ? await bytes(dataRoot) : 0
   const separate = data > 0 && (await lstat(root)).dev !== (await lstat(dataRoot)).dev
   const missing = await check(root, reserve + data * (separate ? 1 : 2))
-  if (missing) throw Error("Free at least " + amount(missing) + " more on the update drive for backup and recovery, then retry in About.")
+  if (missing) throw Error("Free at least " + amount(missing) + " more on the update drive for backup and recovery, then retry the installation.")
   if (separate) {
     const restore = await check(dataRoot, reserve + data)
-    if (restore) throw Error("Free at least " + amount(restore) + " more on the data drive for recovery, then retry in About.")
+    if (restore) throw Error("Free at least " + amount(restore) + " more on the data drive for recovery, then retry the installation.")
   }
 }
 
