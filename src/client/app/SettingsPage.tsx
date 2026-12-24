@@ -2708,6 +2708,18 @@ function OwnerSettingsPage() {
                         </SelectGroup></SelectContent>
                       </Select>
                     </SettingsRow>
+                    <SettingsRow title="Codex follow-up behavior" description={`While Codex App Server is working, Steer adds to the current turn. Queue waits for the next turn. Use ${appSettings?.chatSendShortcut === "ctrl-enter" ? "Cmd/Ctrl+Alt+Enter" : "Cmd/Ctrl+Enter"} for the other action once.`}>
+                      <Select value={appSettings?.codexFollowUp ?? "steer"}
+                        disabled={!appSettings || state.connectionStatus !== "connected"}
+                        onValueChange={value => void handleWriteAppSettings({ codexFollowUp: value as "steer" | "queue" })
+                          .catch(error => setAppSettingsError(error instanceof Error ? error.message : "Unable to save follow-up preference."))}>
+                        <SelectTrigger className="min-w-[180px]" aria-label="Codex follow-up behavior"><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectGroup>
+                          <SelectItem value="steer">Steer</SelectItem>
+                          <SelectItem value="queue">Queue</SelectItem>
+                        </SelectGroup></SelectContent>
+                      </Select>
+                    </SettingsRow>
                     {keybindingsError ? (
                       <div className="mb-4 rounded-lg border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
                         {keybindingsError}

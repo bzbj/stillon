@@ -436,3 +436,24 @@ selection and single-use approvals. A missing model, failed resume or oversized
 approval blocks the operation. Disabling preserves chat history. The adapter withholds
 logout and does not manage the host account. Verify image turns and reload in both
 directions, remote management denial, cancellation and disabled-provider rejection.
+
+## Codex App Server follow-ups
+
+In the local or Connect chat composer, **Steer** adds input to the active
+Codex turn. **Queue** waits for a new turn. Set the default under Settings →
+Keybindings → Codex follow-up behavior. With Enter to send, use Cmd/Ctrl+Enter
+for the other action once. With Cmd/Ctrl+Enter to send, add Option/Alt.
+The alternate shortcut in an empty editor promotes the first queued message.
+Touch users can tap either action. Tab keeps its navigation behavior.
+
+The browser uses `message.enqueue` with an explicit steering request or
+`message.steer` on a queued ID. The host checks the active run and passes the
+expected Codex turn ID. A turn change, compaction rejection or incompatible
+model or permission choice can leave the message queued. Stop parks the queue.
+When delivery is uncertain, inspect the conversation before removing the held
+item and resending manually. Held items never drain automatically.
+
+Authorized workspace chat users can edit or reorder pending Codex messages
+through `message.updateQueued`. The host checks chat scope and rejects edits
+to claimed messages, held messages, async answers and owner-granted items
+from guests. These composer controls add no HTTP or delegation operations.

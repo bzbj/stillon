@@ -177,6 +177,7 @@ export interface QueuedChatMessage {
   asyncQuestionKey?: string
   /** Snapshot only: ↑ picked this message and it runs as soon as the current run has stopped. */
   sendingNow?: boolean
+  deliveryUnconfirmed?: boolean
 }
 
 export interface InternalUserAttachmentsData {
@@ -799,6 +800,7 @@ export interface AppSettingsSnapshot {
   browserSettingsMigrated: boolean
   machineName: string
   theme: AppThemePreference
+  codexFollowUp?: "steer" | "queue"
   chatSendShortcut?: ChatSendShortcut
   chatSoundPreference: ChatSoundPreference
   chatSoundId: ChatSoundId
@@ -834,6 +836,7 @@ export interface AppSettingsPatch {
   browserSettingsMigrated?: boolean
   machineName?: string
   theme?: AppThemePreference
+  codexFollowUp?: "steer" | "queue"
   chatSendShortcut?: ChatSendShortcut
   chatSoundPreference?: ChatSoundPreference
   chatSoundId?: ChatSoundId

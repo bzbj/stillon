@@ -347,6 +347,7 @@ interface Props {
   onCancel?: () => void
   reconnecting?: boolean
   disabled: boolean
+  onSteerFirst?: () => void
   canCancel?: boolean
   chatId?: string | null
   projectId?: string | null
@@ -414,7 +415,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   onCancel,
   reconnecting = false,
   disabled,
-  canCancel,
+  onSteerFirst, canCancel,
   chatId,
   projectId,
   inputElementRef,
@@ -808,7 +809,29 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   function closePicker(){setPicker(false);requestAnimationFrame(()=>textareaRef.current?.focus())}
   const newChatSubmittingRef = useRef(false)
 
-  async function handleSubmit() {
+  const nativeFollowUp = canCancel && activeProvider === "codex" && codexTransport === "app-server" && !destination && !picker
+  const defaultSteer = useAppSettingsStore(store => store.settings?.codexFollowUp !== "queue")
+  const [alternateHeld, setAlternateHeld] = useState(false)
+  const previewSteer = alternateHeld ? !defaultSteer : defaultSteer
+  const followUpAction = previewSteer ? "Steer" : "Queue"
+  const otherAction = previewSteer ? "Queue" : "Steer"
+  useEffect(() => {
+    if (!nativeFollowUp) return
+    const update = (event: KeyboardEvent) => setAlternateHeld((event.metaKey || event.ctrlKey) &&
+      event.altKey === (chatSendShortcut === "ctrl-enter") && !event.shiftKey)
+    const clear = () => setAlternateHeld(false)
+    window.addEventListener("keydown", update)
+    window.addEventListener("keyup", update)
+    window.addEventListener("blur", clear)
+    return () => {
+      window.removeEventListener("keydown", update)
+      window.removeEventListener("keyup", update)
+      window.removeEventListener("blur", clear)
+      clear()
+    }
+  }, [nativeFollowUp, chatSendShortcut])
+
+  async function handleSubmit(steer = defaultSteer) {
     if (reconnecting || disabled || (!chatId && newChatSubmittingRef.current) || !canSubmit || hasBlockingUploads || hasBlockingUploadsInFlight()) return
     if (dispatching || picker) return
     if (destination) {
@@ -855,6 +878,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
       modelOptions = { codex: { ...providerPrefs.modelOptions } }
     }
     const submitOptions = {
+      steer: nativeFollowUp ? steer : undefined,
       provider: selectedProvider,
       model: providerPrefs.model,
       modelOptions,
@@ -909,14 +933,22 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
 
     const isModifiedEnter = event.ctrlKey || event.metaKey
     const isDesktopLikeDevice = isDesktopLikeInputDevice()
+    const alternate = nativeFollowUp && isModifiedEnter && event.key === "Enter" &&
+      event.altKey === (chatSendShortcut === "ctrl-enter") && !event.shiftKey &&
+      !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229
+    if (alternate && !value && !attachments.length && onSteerFirst && !disabled && !reconnecting && !hasBlockingUploadsInFlight()) {
+      event.preventDefault()
+      onSteerFirst()
+      return
+    }
     if (
-      isChatSendKey(event, chatSendShortcut, isDesktopLikeDevice)
+      (alternate || isChatSendKey(event, chatSendShortcut, isDesktopLikeDevice))
       && !disabled
       && !hasBlockingUploadsInFlight()
-      && (isModifiedEnter ? canSubmit : hasTextToSend)
+      && (isModifiedEnter || nativeFollowUp ? canSubmit : hasTextToSend)
     ) {
       event.preventDefault()
-      void handleSubmit()
+      void handleSubmit(alternate ? !defaultSteer : defaultSteer)
     }
   }
 
@@ -1214,6 +1246,12 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               className={cn("text-base resize-none max-h-[200px] outline-none bg-transparent border-0 shadow-none",
                 homeAccent ? "order-first basis-full min-h-16 p-3" : "flex-1 p-3 md:p-4 !pr-2 pl-0 md:pl-6")}
             />
+            {nativeFollowUp && canSubmit && (
+              <button type="button" className="shrink-0 rounded-full px-2 py-2 text-xs text-muted-foreground hover:bg-muted"
+                disabled={disabled || reconnecting || hasBlockingUploads}
+                onPointerDown={event => event.preventDefault()}
+                onClick={() => void handleSubmit(!previewSteer)}>{otherAction}</button>
+            )}
             <Button
               type="button"
               onPointerDown={(event) => {
@@ -1221,8 +1259,8 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 event.preventDefault()
               }}
               onClick={() => {
-                if (!disabled && hasTextToSend && !hasBlockingUploadsInFlight()) {
-                  void handleSubmit()
+                if (!disabled && (nativeFollowUp ? canSubmit : hasTextToSend) && !hasBlockingUploadsInFlight()) {
+                  void handleSubmit(previewSteer)
                 } else if (canCancel) {
                   onCancel?.()
                 } else if (!disabled && canSubmit && !hasBlockingUploadsInFlight()) {
@@ -1235,6 +1273,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   ? "Uploading attachments"
                   : hasFailedUploads
                     ? "An attachment upload failed. Retry or remove it before sending."
+                    : nativeFollowUp && canSubmit ? followUpAction
                     : hasTextToSend || !canCancel
                       ? "Send message"
                       : "Stop generating"
@@ -1242,12 +1281,15 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               size="icon"
               style={homeAccent ? { backgroundColor: `color-mix(in srgb, ${homeAccent} 83%, black)`, color: "white" } : undefined}
               className={cn(actionClass, "bg-slate-600 text-white dark:bg-white dark:text-slate-900 rounded-full cursor-pointer w-10 md:w-11 -mr-0.5 md:mr-0 touch-manipulation disabled:bg-white/60 disabled:text-slate-700",
+                nativeFollowUp && canSubmit && "!w-auto px-3",
                 homeAccent && "max-sm:ml-auto max-sm:mr-1")}
             >
               {hasPendingUploads ? (
                 <CircleDashed aria-hidden="true" className="h-5 w-5 animate-spin motion-reduce:animate-none md:h-6 md:w-6" />
               ) : hasFailedUploads ? (
                 <CircleAlert aria-hidden="true" className="h-5 w-5 md:h-6 md:w-6" />
+              ) : nativeFollowUp && canSubmit ? (
+                <span className="text-xs">{followUpAction}</span>
               ) : hasTextToSend ? (
                 <ArrowUp className="h-5 w-5 md:h-6 md:w-6" />
               ) : canCancel ? (

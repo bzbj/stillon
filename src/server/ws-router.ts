@@ -1590,6 +1590,7 @@ export function createWsRouter({
           return
         }
         case "message.enqueue": {
+          if (command.steer === true && !ws.data.canManageSchedules) agent.restrictScheduleAccess(command.chatId)
           const result = await agent.enqueue(command, { schedules: ws.data.canManageSchedules === true })
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
           await broadcastChatAndSidebar(command.chatId)
@@ -1598,6 +1599,12 @@ export function createWsRouter({
         case "message.steer": {
           const result = await agent.steer(command)
           send(ws, { v: PROTOCOL_VERSION, type: "ack", id, result })
+          await broadcastChatAndSidebar(command.chatId)
+          return
+        }
+        case "message.updateQueued": {
+          await agent.updateQueued(command, ws.data.canManageSchedules === true)
+          send(ws, { v: PROTOCOL_VERSION, type: "ack", id })
           await broadcastChatAndSidebar(command.chatId)
           return
         }

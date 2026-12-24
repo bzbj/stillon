@@ -124,6 +124,7 @@ function getReplayEventPriority(event: StoreEvent) {
     case "chat_statistics_set":
     case "chat_transcript_metadata_set":
       return 3
+    case "queued_message_updated":
     case "queued_message_enqueued":
     case "queued_message_removed":
       return 4
@@ -681,6 +682,17 @@ export class EventStore {
         const existing = this.legacyMessagesByChatId.get(event.chatId) ?? []
         existing.push({ ...event.entry })
         this.legacyMessagesByChatId.set(event.chatId, existing)
+        break
+      }
+      case "queued_message_updated": {
+        const queue = this.state.queuedMessagesByChatId.get(event.chatId) ?? []
+        const i = queue.findIndex(item => item.id === event.queuedMessageId)
+        const item = queue[i]
+        if (!item) break
+        const { move, targetId, ...patch } = event.patch
+        queue[i] = { ...item, ...patch }
+        const j = targetId ? queue.findIndex(entry => entry.id === targetId) : i + (move === "up" ? -1 : 1)
+        if ((move || targetId) && queue[j]) queue.splice(j, 0, ...queue.splice(i, 1))
         break
       }
       case "queued_message_enqueued": {
@@ -1561,6 +1573,14 @@ export class EventStore {
     }
     await this.append(this.queuedMessagesLogPath, event)
     return queuedMessage
+  }
+
+  async updateQueuedMessage(chatId: string, queuedMessageId: string,
+    patch: Extract<QueuedMessageEvent, { type: "queued_message_updated" }>["patch"]) {
+    if (!this.getQueuedMessage(chatId, queuedMessageId)) throw new Error("Queued message not found")
+    await this.append(this.queuedMessagesLogPath, {
+      v: STORE_VERSION, type: "queued_message_updated", timestamp: Date.now(), chatId, queuedMessageId, patch,
+    })
   }
 
   async removeQueuedMessage(chatId: string, queuedMessageId: string) {

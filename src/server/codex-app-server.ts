@@ -1888,12 +1888,19 @@ export class CodexAppServerManager {
         reject,
       })
     })
-    this.writeMessage(context, {
-      id,
-      method,
-      params,
-    })
-    return await promise
+    // An unacknowledged steer must not block every later follow-up on this thread.
+    const timer = method === "turn/steer" ? setTimeout(() => {
+      const request = context.pendingRequests.get(id)
+      context.pendingRequests.delete(id)
+      request?.reject(new Error("Codex did not acknowledge the follow-up"))
+    }, 15_000) : undefined
+    try {
+      this.writeMessage(context, { id, method, params })
+      return await promise
+    } finally {
+      if (timer) clearTimeout(timer)
+      context.pendingRequests.delete(id)
+    }
   }
 
   private writeMessage(context: SessionContext, message: Record<string, unknown>) {

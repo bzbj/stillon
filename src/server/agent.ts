@@ -1459,7 +1459,7 @@ export class AgentCoordinator {
     if (typeof this.store.getQueuedMessages !== "function") return undefined
     const control = this.runControls.get(chatId)
     return this.store.getQueuedMessages(chatId).find((message) => (
-      !control?.claimedQueuedMessageIds.has(message.id)
+      !message.deliveryUnconfirmed && !control?.claimedQueuedMessageIds.has(message.id)
       && !control?.startedQueuedMessageIds.includes(message.id)
     ))
   }
@@ -2186,6 +2186,7 @@ export class AgentCoordinator {
 
   async enqueue(rawCommand: Extract<ClientCommand, { type: "message.enqueue" }>, access?: { schedules: boolean }) {
     const command = this.resolveSendDefaults(rawCommand)
+    const originalRun = rawCommand.expectedRunId === undefined ? this.getActiveRunId(command.chatId) : rawCommand.expectedRunId
     const queuedMessage = await this.enqueueMessage(command.chatId, command.content, command.attachments ?? [], {
       provider: command.provider,
       model: command.model,
@@ -2193,17 +2194,107 @@ export class AgentCoordinator {
       permissionMode: command.permissionMode,
       scheduleAccess: access?.schedules === true,
     })
+    if (rawCommand.steer === true && originalRun && originalRun === this.getActiveRunId(command.chatId)
+        && this.nativeCodexChat(command.chatId)) {
+      try {
+        await this.steer({ type: "message.steer", chatId: command.chatId, queuedMessageId: queuedMessage.id })
+      } catch (error) {
+        // Already persisted. Do not restore a second copy in the editor.
+        return { queuedMessageId: queuedMessage.id, warning: error instanceof Error ? error.message : "Check the queue before retrying." }
+      }
+    }
     // The browser may have thought the chat was busy when it had just gone
     // idle; don't strand the message behind a queue nobody will drain.
     this.scheduleQueuedMessages(command.chatId)
     return { queuedMessageId: queuedMessage.id }
   }
 
-  /**
-   * ↑ on a queued message: stop the current run, wait until its writer is
-   * confirmed gone, then run the selected message once on the same thread,
-   * ahead of the rest of the queue.
-   */
+  private nativeCodexChat(chatId: string) {
+    return this.store.requireChat(chatId).provider === "codex" &&
+      (this.codexManager.supportsNativeSteerForChat?.(chatId) ?? this.codexManager.supportsNativeSteer === true)
+  }
+
+  async updateQueued(command: Extract<ClientCommand, { type: "message.updateQueued" }>, owner: boolean) {
+    const { chatId, queuedMessageId, content, move, targetId } = command
+    const message = this.store.getQueuedMessage(chatId, queuedMessageId)
+    if (!message || !this.nativeCodexChat(chatId) || message.asyncQuestionSubmissionId ||
+        message.deliveryUnconfirmed || (!owner && message.scheduleAccess) ||
+        this.control(chatId).claimedQueuedMessageIds.has(queuedMessageId)) throw new Error("Message cannot be edited")
+    if (typeof targetId === "string" && this.store.getQueuedMessage(chatId, targetId))
+      await this.store.updateQueuedMessage(chatId, queuedMessageId, { targetId })
+    else if (move === "up" || move === "down") await this.store.updateQueuedMessage(chatId, queuedMessageId, { move })
+    else if (typeof content === "string" && content.trim()) await this.store.updateQueuedMessage(chatId, queuedMessageId, { content })
+    else throw new Error("Invalid queued message")
+    this.emitStateChange(chatId)
+  }
+
+  // Bind each addition to the original turn. A late click must never cancel a newer run.
+  private async injectCodex(chatId: string, message: QueuedChatMessage): Promise<SteerResult> {
+    const control = this.control(chatId)
+    const active = this.activeTurns.get(chatId)
+    const expectedTurnId = this.getCodexActiveTurnId(chatId)
+    const steer = this.codexManager.steerTurn?.bind(this.codexManager)
+    if (!active && !this.isChatBusy(chatId) && !control.steering && !control.barrier) {
+      control.paused = false
+      await this.dequeueAndStartQueuedMessage(chatId, message, { generation: control.generation })
+      return { status: "started" }
+    }
+    if (!active || !expectedTurnId || !steer || active.cancelRequested || active.hasFinalResult ||
+        active.provider !== "codex" || active.scheduleRunId || control.paused || control.barrier) {
+      this.scheduleQueuedMessages(chatId)
+      return { status: "superseded" }
+    }
+    const settings = this.getProviderSettings("codex", message)
+    if (!message.asyncQuestionSubmissionId && (settings.model !== active.model ||
+        settings.permissionMode !== active.permissionMode || settings.effort !== active.effort ||
+        settings.serviceTier !== active.serviceTier || (message.provider && message.provider !== "codex"))) {
+      throw new Error("Queued for the next turn because the model or permissions changed.")
+    }
+    const previous = control.steering?.done
+    const generation = control.generation
+    control.claimedQueuedMessageIds.add(message.id)
+    const current = () => this.activeTurns.get(chatId) === active && !active.cancelRequested &&
+      !active.hasFinalResult && control.generation === generation && this.getCodexActiveTurnId(chatId) === expectedTurnId
+    const deliver = async (): Promise<SteerResult> => {
+      await previous?.catch(() => undefined)
+      if (!current()) return { status: "superseded" }
+      // Persist the hold before dispatch. A crash or lost reply cannot auto-replay a possibly accepted instruction.
+      await this.store.updateQueuedMessage(chatId, message.id, { deliveryUnconfirmed: true })
+      if (!current()) {
+        await this.store.updateQueuedMessage(chatId, message.id, { deliveryUnconfirmed: false })
+        return { status: "superseded" }
+      }
+      try {
+        const result = await steer({ chatId, expectedTurnId, clientUserMessageId: message.id,
+          content: buildPromptText(message.content, message.attachments) })
+        if (result.turnId !== expectedTurnId) throw new Error("Unexpected Codex reply")
+      } catch (error) {
+        if (error instanceof Error && (/no active turn|active turn.*(?:mismatch|different)|turn (?:is )?(?:not found|completed|finished)|not steerable|compacting/i.test(error.message))) {
+          await this.store.updateQueuedMessage(chatId, message.id, { deliveryUnconfirmed: false })
+          return { status: "superseded" }
+        }
+        throw new Error("Codex delivery unconfirmed. Check the conversation before resending.")
+      }
+      await this.store.appendMessage(chatId, timestamped({
+        kind: "user_prompt", content: message.content, attachments: message.attachments, steered: true,
+      }, Date.now()))
+      await this.consumeQueuedMessage(chatId, message.id)
+      return { status: "started" }
+    }
+    const done = deliver()
+    control.steering = { queuedMessageId: message.id, generation, done }
+    this.emitStateChange(chatId)
+    try {
+      return await done
+    } finally {
+      control.claimedQueuedMessageIds.delete(message.id)
+      if (control.steering?.done === done) control.steering = null
+      this.emitStateChange(chatId)
+      this.scheduleQueuedMessages(chatId)
+    }
+  }
+
+  /** Legacy transports stop before starting a selected message. */
   async steer(command: Extract<ClientCommand, { type: "message.steer" }>): Promise<SteerResult> {
     const { chatId, queuedMessageId } = command
     const control = this.control(chatId)
@@ -2218,6 +2309,13 @@ export class AgentCoordinator {
     const queuedMessage = this.store.getQueuedMessage(chatId, queuedMessageId)
     if (!queuedMessage) {
       throw new Error("Queued message not found")
+    }
+
+    if (queuedMessage.deliveryUnconfirmed) throw new Error("Check the conversation before resending.")
+    if (this.nativeCodexChat(chatId)) {
+      if (command.expectedRunId !== undefined && command.expectedRunId !== this.getActiveRunId(chatId))
+        throw new Error("The current turn changed. Check the queue before sending.")
+      return this.injectCodex(chatId, queuedMessage)
     }
 
     logClaudeSteer("steer_requested", {

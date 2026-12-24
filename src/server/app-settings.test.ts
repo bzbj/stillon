@@ -91,6 +91,7 @@ function expectedSettingsSnapshot(filePath: string, overrides: Partial<AppSettin
     appearance: defaultAppearance(),
     machineName: "This Machine",
     theme: "system",
+    codexFollowUp: "steer",
     chatSendShortcut: "enter",
     chatSoundPreference: "always",
     chatSoundId: "funk",
@@ -522,7 +523,9 @@ test("debug enrollment epoch persists across reload and rotates only after disab
   const manager = new AppSettingsManager(filePath)
   try {
     await manager.initialize()
-    await manager.writePatch({ chatSendShortcut: "ctrl-enter" })
+    await manager.writePatch({ chatSendShortcut: "ctrl-enter", codexFollowUp: "queue" })
+    await expect(manager.writePatch({ codexFollowUp: "invalid" } as never)).rejects.toThrow("Invalid Codex")
+    expect((await readAppSettingsSnapshot(filePath)).codexFollowUp).toBe("queue")
     expect((await readAppSettingsSnapshot(filePath)).chatSendShortcut).toBe("ctrl-enter")
     await manager.reload()
     expect(manager.getSnapshot().chatSendShortcut).toBe("ctrl-enter")

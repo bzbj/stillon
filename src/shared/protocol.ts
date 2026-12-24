@@ -235,6 +235,8 @@ export type ClientCommand =
     }
   | {
       type: "message.enqueue"
+      expectedRunId?: string | null
+      steer?: boolean
       chatId: string
       content: string
       attachments?: ChatAttachment[]
@@ -245,8 +247,17 @@ export type ClientCommand =
     }
   | {
       type: "message.steer"
+      expectedRunId?: string | null
       chatId: string
       queuedMessageId: string
+    }
+  | {
+      type: "message.updateQueued"
+      chatId: string
+      queuedMessageId: string
+      content?: string
+      move?: "up" | "down"
+      targetId?: string
     }
   | {
       type: "message.dequeue"

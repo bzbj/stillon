@@ -16,6 +16,7 @@ interface ChatInputDockProps {
   previousPrompt: string | null
   hasSelectedProject: boolean
   runtimeStatus: string | null
+  onSteerFirst?: () => void
   canCancel: boolean
   projectId: string | null
   activeProvider: "claude" | "codex" | "deepseek" | "gemini" | "agy" | null
@@ -38,7 +39,7 @@ export const ChatInputDock = memo(function ChatInputDock({
   previousPrompt,
   hasSelectedProject,
   runtimeStatus,
-  canCancel,
+  onSteerFirst, canCancel,
   projectId,
   activeProvider,
   codexTransport,
@@ -66,6 +67,7 @@ export const ChatInputDock = memo(function ChatInputDock({
           onSubmit={onSubmit} onDispatch={onDispatch}
           onCancel={onCancel}
           disabled={!hasSelectedProject || !preferencesReady}
+          onSteerFirst={onSteerFirst}
           canCancel={canCancel}
           chatId={activeChatId}
           projectId={projectId}
