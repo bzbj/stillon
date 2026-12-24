@@ -26,7 +26,7 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
     const manager = await setup()
     expect(manager.providers()).toEqual([])
     await manager.change("gemini", "enable")
-    expect((await manager.status("gemini", false)).state).toBe("ready")
+    const status = await manager.status("gemini", false); console.log(status.state,status.message); expect(status.state).toBe("ready")
     await manager.refreshGeminiModels(true)
     const restarted = await setup()
     expect(restarted.getCatalog("gemini").models.map(m => m.id)).toEqual(["default", "pro", "flash"])
@@ -104,5 +104,5 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
     for await (const event of holding.stream) { if (event.sessionToken) await holding.interrupt() }
     await restarted.change("gemini", "disable")
     expect(restarted.providers()).toEqual([])
-  } finally { await rm(root, { recursive: true, force: true }) }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(e => console.error(e.code)) }
 }, 30000)
