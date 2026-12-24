@@ -15,7 +15,7 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
       `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, { mode: 0o755 })
     let scenario = ""
     const setup = async () => {
-      const manager = new ProviderAddons(root, () => ({ HOME: root, GEMINI_TEST_SCENARIO: scenario, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GEMINI_EXECUTABLE: file }))
+      const manager = new ProviderAddons(root, () => ({ HOME: root, USERPROFILE: root, TEMP: root, TMP: root, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT, WINDIR: process.env.WINDIR, GEMINI_TEST_SCENARIO: scenario, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GEMINI_EXECUTABLE: file }))
       await manager.initialize(root)
       return manager
     }
@@ -23,6 +23,12 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
       'import { buildGeminiAddon } from "./scripts/build-provider-addon"; await Bun.write(process.argv[1], JSON.stringify(await buildGeminiAddon()))',
       path.join(root, "gemini.stillon-addon")], { cwd: path.resolve(import.meta.dir, "../.."), stderr: "inherit" })
     expect(await build.exited).toBe(0)
+    if (windows) {
+      const {cliCommand} = await import("../../addons/cli-command")
+      const cmd = cliCommand(file,["--version"],process.env)
+      const probe = Bun.spawn([cmd.command,...cmd.args], {cwd:root,env:{HOME:root,USERPROFILE:root,TEMP:root,TMP:root,ComSpec:process.env.ComSpec,PATHEXT:process.env.PATHEXT,WINDIR:process.env.WINDIR,PATH:process.env.PATH,SystemRoot:process.env.SystemRoot}})
+      console.log("probe",await probe.exited, (await new Response(probe.stdout).text()).slice(0,120),(await new Response(probe.stderr).text()).slice(0,430))
+    }
     const manager = await setup()
     expect(manager.providers()).toEqual([])
     await manager.change("gemini", "enable")
