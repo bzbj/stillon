@@ -687,6 +687,7 @@ export async function testAgentNetworkConnection(args: {
   const status = getAgentNetworkStatus(args.settings, args.environment ?? process.env)
   const target = args.provider === "claude"
     ? { label: "Claude API", url: "https://api.anthropic.com/" }
+    : args.provider === "gemini" ? { label: "Gemini API", url: "https://generativelanguage.googleapis.com/" }
     : args.provider === "deepseek" ? { label: "DeepSeek API", url: "https://api.deepseek.com/" }
     : { label: "Codex / ChatGPT", url: "https://chatgpt.com/" }
   const targetUrl = new URL(target.url)

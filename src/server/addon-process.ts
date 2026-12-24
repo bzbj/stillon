@@ -5,11 +5,12 @@ import type { AgentProvider } from "../shared/types"
 
 export interface AddonTurnArgs {
   applicationEnvironment?: NodeJS.ProcessEnv
+  media?: import("./gemini-media").GeminiMedia[]
   collectStatistics?: boolean
   cwd: string; content: string; model: string; effort?: string; sessionToken: string | null;
   permissionMode: string; onToolRequest: (request: HarnessToolRequest) => Promise<unknown>
 }
-type Frame = { id?: number; result?: any; error?: string; event?: HarnessEvent; question?: HarnessToolRequest; questionId?: number; done?: boolean }
+type Frame = { id?: number; result?: any; error?: string; event?: HarnessEvent; question?: HarnessToolRequest; questionId?: number; revokeQuestion?: number; done?: boolean }
 
 export function addonEnvironment(environment: NodeJS.ProcessEnv) {
   const result = { ...environment }
@@ -105,14 +106,27 @@ export class AddonProcess {
 export function addonTurn(provider: AgentProvider, client: AddonProcess, args: AddonTurnArgs, release: () => void): HarnessTurn {
   const frames: Frame[] = []
   let wake: (() => void) | undefined, failure: Error | undefined, cancelled = false, closed = false
+  const questions = new Map<number, AbortController>()
+  function revokeAll() {
+    for (const controller of questions.values()) controller.abort()
+    questions.clear()
+  }
   client.onFrame = frame => {
-    if (frame.question) {
-      void args.onToolRequest(frame.question).then(answer => client.call("answer", { id: frame.questionId, answer }),
-        () => client.call("answer", { id: frame.questionId, answer: { discarded: true } })).catch(error => { failure = error; wake?.() })
+    if (frame.revokeQuestion !== undefined) {
+      questions.get(frame.revokeQuestion)?.abort()
+    } else if (frame.question && frame.questionId !== undefined) {
+      const id = frame.questionId, controller = new AbortController()
+      questions.set(id, controller)
+      const respond = (answer: unknown) => {
+        questions.delete(id)
+        if (!controller.signal.aborted) return client.call("answer", { id, answer })
+      }
+      void args.onToolRequest({ ...frame.question, signal: controller.signal }).then(respond, () => respond({ discarded: true }))
+        .catch(error => { failure = error; wake?.() })
     } else { frames.push(frame); wake?.() }
   }
-  client.onFailure = error => { failure = error; wake?.() }
-  const close = async () => { if (closed) return; await client.close(); closed = true; release(); wake?.() }
+  client.onFailure = error => { revokeAll(); failure = error; wake?.() }
+  const close = async () => { if (closed) return; revokeAll(); await client.close(); closed = true; release(); wake?.() }
   return { provider, close, interrupt: async () => { cancelled = true; await close() }, stream: {
     async *[Symbol.asyncIterator]() {
       try {

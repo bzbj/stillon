@@ -13,6 +13,20 @@ function entry(partial: Omit<TranscriptEntry, "_id" | "createdAt">): TranscriptE
 }
 
 describe("processTranscriptMessages", () => {
+  test("hides Codex goal updates and clears while retaining other activity and chat text", () => {
+    const process = createTranscriptProcessor()
+    const transcript = [
+      entry({ kind: "status", activityKey: "codex-goal", status: "Goal (active): demo" }),
+      entry({ kind: "status", activityKey: "codex-goal", status: "Goal cleared" }),
+      entry({ kind: "status", activityKey: "other", status: "Working" }),
+      entry({ kind: "assistant_text", text: "Goal cleared" }),
+    ]
+    expect(process(transcript.slice(0, 1))).toEqual([])
+    for (const messages of [process(transcript), processTranscriptMessages(structuredClone(transcript))]) {
+      expect(messages.map(message => message.kind)).toEqual(["status", "assistant_text"])
+    }
+  })
+
   test("hides the textless abort result saved after a steered interrupt", () => {
     const process = createTranscriptProcessor()
     const transcript = [
@@ -318,4 +332,15 @@ test("cached processing reuses unchanged entries and replaces same-ID content wi
   expect(c[0]).not.toBe(a[0])
   expect(c[1]).not.toBe(a[1])
   expect(JSON.stringify(a)).toBe(before)
+})
+
+test("streamed ACP Markdown stays together across cached snapshots", () => {
+  const render = createTranscriptProcessor()
+  const first = { kind: "assistant_text" as const, messageId: "acp:one", _id: "1", createdAt: 1, text: "**hel" }
+  const next = { ...first, _id: "2", text: "lo**" }
+  const partial = render([first])
+  expect(render([first, next])).toMatchObject([{ text: "**hello**" }])
+  expect(render([first, next])).toMatchObject([{ text: "**hello**" }])
+  expect(partial).toMatchObject([{ text: "**hel" }])
+  expect(render([first, { ...next, messageId: "acp:two" }])).toHaveLength(2)
 })

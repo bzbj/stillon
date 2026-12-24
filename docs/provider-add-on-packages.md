@@ -1,7 +1,7 @@
 # Bundled optional integrations
 
 Status: development preview. Production installations have not been upgraded.
-The product ships the DeepSeek Harness adapter with StillOn, disabled by
+StillOn ships the DeepSeek Harness and Gemini CLI adapters, disabled by
 default. This replaces the earlier user-installed add-on proposal. The CodeBuddy
 CLI adapter that previously shipped beside it has been removed.
 The internal add-on protocol and isolated adapter modules remain in use.
@@ -9,8 +9,8 @@ The internal add-on protocol and isolated adapter modules remain in use.
 ## User experience
 
 - Codex and Claude Code retain their built-in setup and chat behavior.
-- **Settings -> Integrations** always lists DeepSeek Harness (Preview) with an
-  Enable/Disable switch.
+- **Settings -> Integrations** lists DeepSeek Harness and Gemini CLI
+  with separate preview switches.
 - New installations start with the integration disabled. Only enabled,
   compatible integrations appear in Providers and new-chat menus.
 - Enabling shows the local CLI check and a link directly to that provider's
@@ -39,6 +39,7 @@ desktop payload before sealing its runtime manifest and archive.
 
 ```text
 <runtime>/dist/integrations/deepseek.stillon-addon
+<runtime>/dist/integrations/gemini.stillon-addon
 <data-root>/addons/<provider>/<version>/manifest.json
 <data-root>/addons/<provider>/<version>/adapter.js
 <data-root>/addons/<provider>/models.json
@@ -70,6 +71,38 @@ Versioned stdio messages cover status, start/resume, transcript events, question
 permissions and Stop. Host/Connect/updater credentials are stripped from the
 adapter environment. The selected workspace is passed as the vendor CLI cwd.
 Process isolation contains crashes; it is not an operating-system sandbox.
+
+## Gemini CLI over ACP
+
+1. Install [Gemini CLI](https://geminicli.com/docs/get-started/installation/)
+   on the agent computer. Run `gemini` in a terminal to sign in and confirm
+   workspace trust. Keep credentials in the CLI.
+2. Open **Settings → Advanced → Integrations** locally and enable Gemini CLI.
+   If discovery fails, select the installed executable. Ready indicates that
+   the executable reports a version. Opening the model menu or sending a prompt checks account access.
+3. Choose **Gemini CLI** in a new chat. Open the model menu to discover
+   models or choose **Refresh models** to bypass the 15-minute cache.
+   Select a model before sending, including between turns in an existing chat.
+   **CLI default** delegates selection to Gemini. Set a preferred model under
+   **Settings → Agent Engines → Gemini CLI**.
+4. Attach images, audio, PDFs or short videos with the file picker. Paste
+   images directly into the composer. The combined media limit is 12 MiB per
+   prompt. Supported formats include PNG, JPEG, WebP, MP3, WAV, PDF, MP4 and
+   WebM. Availability depends on the CLI capabilities and selected model.
+
+The adapter launches [ACP mode](https://geminicli.com/docs/cli/acp-mode/)
+in the workspace with default approval policy. Standard CLI tools may run
+without a prompt. When the CLI requests permission, choose Deny or Allow
+once. StillOn offers no permanent approval or full-access mode for Gemini.
+
+The adapter starts a process on demand for each turn. This adds CLI startup
+time but keeps idle workspaces free of agent processes. StillOn stores the
+session ID with the chat and loads it for each subsequent turn. If loading
+fails, check the original workspace, CLI history and sign-in before retrying.
+Start a separate chat if the CLI history is gone. Disabling preserves history.
+A failed refresh keeps the last successful list. If the selected model is absent
+from a live session, refresh and pick another model. No prompt is submitted to
+a fallback model. Session forks and CLI updates are outside this preview.
 
 ## DeepSeek models and credentials
 

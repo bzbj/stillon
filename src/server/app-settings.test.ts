@@ -27,6 +27,19 @@ async function createTempFilePath() {
   return path.join(dir, "settings.json")
 }
 
+test("Gemini default model survives unrelated patches and restart without changing approval policy", async () => {
+  const filePath = await createTempFilePath()
+  const manager = new AppSettingsManager(filePath)
+  try {
+    await manager.initialize()
+    await manager.writePatch({ defaultProvider: "gemini", providerDefaults: { gemini: { model: "sample-pro" } } })
+    await manager.writePatch({ machineName: "Test" })
+    const settings = await readAppSettingsSnapshot(filePath)
+    expect(settings.defaultProvider).toBe("gemini")
+    expect(settings.providerDefaults.gemini).toMatchObject({ model: "sample-pro", permissionMode: "request" })
+  } finally { manager.dispose() }
+})
+
 test("DeepSeek settings survive partial patches and reload without changing other providers", async () => {
   const filePath = await createTempFilePath()
   const manager = new AppSettingsManager(filePath)

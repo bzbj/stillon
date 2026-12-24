@@ -5,10 +5,10 @@ export { CODEX_REASONING_OPTIONS, CODEX_MODEL_POLICY } from "./codex-model-polic
 export const STORE_VERSION = 2 as const
 export const PROTOCOL_VERSION = 1 as const
 
-export type AddonProvider = "deepseek"
+export type AddonProvider = "deepseek" | "gemini"
 export type AgentProvider = "claude" | "codex" | AddonProvider
 export type UpdatableCliProvider = "claude" | "codex"
-export function isAddonProvider(value: unknown): value is AddonProvider { return value === "deepseek" }
+export function isAddonProvider(value: unknown): value is AddonProvider { return value === "deepseek" || value === "gemini" }
 export type CodexTransport = "exec" | "app-server"
 export type LlmProviderKind = "openai" | "openrouter" | "custom"
 export type AppThemePreference = "light" | "dark" | "system"
@@ -237,10 +237,19 @@ export const DEEPSEEK_PERMISSION_OPTIONS = [
   { id: "full", label: "Full Access", description: "Run without sandbox restrictions or approval prompts." },
 ] as const
 export type DeepSeekPermissionMode = "request" | "full"
-export function normalizeAddonPreference(_provider: AddonProvider, value?: {
+export function normalizeAddonPreference(provider: AddonProvider, value?: {
   model?: string; modelOptions?: Partial<AddonModelOptions>; permissionMode?: unknown; effort?: unknown
 }): ProviderPreference<AddonModelOptions, DeepSeekPermissionMode> & { permissionMode: DeepSeekPermissionMode } {
+  if (provider === "gemini") return normalizeGeminiPreference(value)
   return normalizeDeepSeekPreference(value)
+}
+// Keep older settings unchanged until a Gemini default is explicitly saved.
+export function geminiDefaults(value?: { model?: string }) {
+  return value ? { gemini: normalizeGeminiPreference(value) } : {}
+}
+function normalizeGeminiPreference(value?: { model?: string }) {
+  return { model: typeof value?.model === "string" && value.model.trim() ? value.model : "default",
+    modelOptions: { reasoningEffort: "default" }, permissionMode: "request" as const }
 }
 export function normalizeDeepSeekPreference(value?: {
   model?: string; modelOptions?: Partial<DeepSeekModelOptions>; permissionMode?: unknown; effort?: unknown
@@ -287,6 +296,7 @@ export interface CodexModelOptions {
 export interface ProviderModelOptionsByProvider {
   claude: ClaudeModelOptions
   codex: CodexModelOptions
+  gemini: AddonModelOptions
   deepseek: DeepSeekModelOptions
 }
 
@@ -300,6 +310,7 @@ export type ChatProviderPreferences = {
   claude: ProviderPreference<ClaudeModelOptions, ClaudePermissionMode>
   codex: ProviderPreference<CodexModelOptions, CodexPermissionMode>
   /** Optional on older persisted snapshots. */
+  gemini?: ProviderPreference<AddonModelOptions, "request">
   deepseek?: ProviderPreference<DeepSeekModelOptions, DeepSeekPermissionMode>
 }
 
@@ -442,6 +453,10 @@ export const PROVIDERS: ProviderCatalogEntry[] = [
     defaultModel: getCodexModelForRole("conversation"),
     models: CODEX_MODELS,
     efforts: [...CODEX_REASONING_OPTIONS],
+  },
+  {
+    id: "gemini", label: "Gemini CLI", defaultModel: "default",
+    models: [{ id: "default", label: "CLI default", supportsEffort: false }], efforts: [],
   },
   {
     id: "deepseek",
@@ -811,6 +826,7 @@ export interface AppSettingsPatch {
   providerDefaults?: {
     claude?: Partial<ProviderPreference<ClaudeModelOptions>>
     codex?: Partial<ProviderPreference<CodexModelOptions>>
+    gemini?: Partial<ProviderPreference<AddonModelOptions>>
     deepseek?: Partial<ProviderPreference<DeepSeekModelOptions>>
   }
   network?: Partial<AgentNetworkProxySettings>

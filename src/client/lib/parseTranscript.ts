@@ -66,6 +66,14 @@ export function processTranscriptMessages(entries: TranscriptEntry[], cache?: Tr
       if (abortedTurnResult) continue
     }
 
+    // Join adjacent streamed chunks without mutating a cached earlier snapshot.
+    if (entry.kind === "assistant_text" && entry.messageId?.startsWith("acp:")) {
+      const previous = messages.at(-1)
+      if (previous?.kind === "assistant_text" && previous.messageId === entry.messageId) {
+        messages[messages.length - 1] = { ...previous, text: previous.text + entry.text }
+        continue
+      }
+    }
     const cacheable = entry.kind !== "tool_call" && entry.kind !== "tool_result"
     const cached = cacheable ? cache?.entries.get(entry) : undefined
     if (cached) { messages.push(cached); continue }
@@ -171,6 +179,7 @@ export function processTranscriptMessages(entries: TranscriptEntry[], cache?: Tr
         })
         break
       case "status":
+        if (entry.activityKey === "codex-goal") continue
         messages.push({
           ...createBaseMessage(entry),
           kind: "status",

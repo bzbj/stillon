@@ -45,7 +45,7 @@ export function ProviderAddonsPanel() {
       {addon.busy && <p className="text-sm text-muted-foreground">Finish or stop this agent's active chats before disabling it.</p>}
       {addon.enabled && addon.compatible && isAddonProvider(addon.id) && <div className="space-y-3 border-t border-border pt-3">
         <AgentSetupPanel initialProvider={addon.id} showProviderPicker={false} hideUseWhenReady collapseWhenReady onStatus={() => { void refresh().catch(error => setError(error.message)) }} onUse={async () => {}} />
-        <Link className="inline-block text-sm underline" to={`/settings/providers?provider=${addon.id}&models=1`}>Configure Harness models and credentials</Link>
+        {addon.id === "gemini" ? <p className="text-sm">Run gemini in a terminal to sign in. Uses your local CLI model and tool policies. Only enable for trusted workspaces.</p> : <Link className="inline-block text-sm underline" to={`/settings/providers?provider=${addon.id}&models=1`}>Configure Harness models and credentials</Link>}
       </div>}
     </article>})}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

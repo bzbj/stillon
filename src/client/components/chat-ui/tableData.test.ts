@@ -35,3 +35,8 @@ test("reject invalid workbook, malformed CSV and oversized TSV", () => {
   expect(() => parseTable(bytes('"unclosed'), "csv")).toThrow()
   expect(() => parseTable(bytes("a\t".repeat(2048)), "tsv")).toThrow()
 })
+
+test("TSV with mixed record separators keeps quoted CRLF and escaped quotes", () => {
+  const sheet = parseTable(bytes('a\tb\r\nc\t"d""e\r\nf"\ng\t001\n'), "tsv").sheets[0]
+  expect(sheet.rows.map(row => row.cells)).toEqual([["a", "b"], ["c", 'd"e\r\nf'], ["g", "001"]])
+})

@@ -11,7 +11,7 @@ import { getSettingsFilePath, LOG_PREFIX } from "../shared/branding"
 import { normalizeMachineName } from "./machine-name"
 import { applyAgentNetworkPatch, normalizeAgentNetworkSettings } from "./agent-network"
 import {
-  normalizeDeepSeekPreference,
+  normalizeDeepSeekPreference, geminiDefaults,
   type DeepSeekModelOptions,
   DEFAULT_CLAUDE_MODEL_OPTIONS,
   DEFAULT_CLAUDE_PERMISSION_MODE,
@@ -67,6 +67,7 @@ interface AppSettingsFile {
   providerDefaults?: {
     claude?: Partial<ProviderPreference<Partial<ClaudeModelOptions>>> & { effort?: unknown }
     codex?: Partial<ProviderPreference<Partial<CodexModelOptions>>> & { effort?: unknown }
+    gemini?: { model?: string }
     deepseek?: Partial<ProviderPreference<Partial<DeepSeekModelOptions>>> & { effort?: unknown }
   }
   network?: unknown
@@ -152,7 +153,7 @@ function normalizeChatSoundId(value: unknown): ChatSoundId {
 }
 
 function normalizeDefaultProvider(value: unknown): DefaultProviderPreference {
-  return value === "deepseek" || value === "claude" || value === "codex" || value === "last_used" ? value : "last_used"
+  return value === "gemini" || value === "deepseek" || value === "claude" || value === "codex" || value === "last_used" ? value : "last_used"
 }
 
 function normalizeDefaultProjectId(value: unknown): string | null {
@@ -203,6 +204,7 @@ function normalizeProviderDefaults(value: AppSettingsFile["providerDefaults"] | 
   return {
     claude: normalizeClaudePreference(value?.claude ?? defaults.claude),
     codex: normalizeCodexPreference(value?.codex ?? defaults.codex),
+    ...geminiDefaults(value?.gemini),
     deepseek: normalizeDeepSeekPreference(value?.deepseek),
   }
 }
@@ -231,6 +233,7 @@ function toFilePayload(state: AppSettingsState) {
       ...state.providerDefaults,
       claude: normalizeClaudePreference(state.providerDefaults.claude),
       codex: normalizeCodexPreference(state.providerDefaults.codex),
+      ...geminiDefaults(state.providerDefaults.gemini),
       deepseek: normalizeDeepSeekPreference(state.providerDefaults.deepseek),
     },
     network: state.network,
@@ -260,6 +263,7 @@ function toSnapshot(state: AppSettingsState): AppSettingsSnapshot {
       ...state.providerDefaults,
       claude: normalizeClaudePreference(state.providerDefaults.claude),
       codex: normalizeCodexPreference(state.providerDefaults.codex),
+      ...geminiDefaults(state.providerDefaults.gemini),
       deepseek: normalizeDeepSeekPreference(state.providerDefaults.deepseek),
     },
     network: state.network,
@@ -396,6 +400,7 @@ function applyPatch(
       ...patch.editor,
     },
     providerDefaults: {
+      ...geminiDefaults(patch.providerDefaults?.gemini?.model ? patch.providerDefaults.gemini : state.providerDefaults.gemini),
       deepseek: normalizeDeepSeekPreference({ ...state.providerDefaults.deepseek, ...patch.providerDefaults?.deepseek,
         modelOptions: { ...state.providerDefaults.deepseek?.modelOptions, ...patch.providerDefaults?.deepseek?.modelOptions } }),
       claude: {

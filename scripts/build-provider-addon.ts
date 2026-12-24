@@ -23,11 +23,29 @@ export async function buildDeepSeekAddon(): Promise<AddonPackage> {
 }
 if (import.meta.main) {
   const provider = process.argv[2] ?? "deepseek"
-  if (provider !== "deepseek") throw new Error("Usage: bun scripts/build-provider-addon.ts [deepseek]")
-  const bundle = await buildDeepSeekAddon()
+  if (provider !== "deepseek" && provider !== "gemini") throw new Error("Usage: bun scripts/build-provider-addon.ts [deepseek|gemini]")
+  const bundle = provider === "gemini" ? await buildGeminiAddon() : await buildDeepSeekAddon()
   const directory = path.resolve(import.meta.dir, "../dist/addons")
   await mkdir(directory, { recursive: true })
   const file = path.join(directory, `${bundle.manifest.id}-${bundle.manifest.version}.stillon-addon`)
   await Bun.write(file, JSON.stringify(bundle))
   console.log(file)
+}
+
+export async function buildGeminiAddon(): Promise<AddonPackage> {
+  const build = await Bun.build({ entrypoints: [path.resolve(import.meta.dir, "../addons/gemini/src/entry.ts")],
+    root: path.resolve(import.meta.dir, ".."), target: "bun", format: "esm", packages: "bundle" })
+  if (!build.success || build.outputs.length !== 1) throw new Error(`Gemini build failed: ${build.logs.join("\n")}`)
+  const code = await build.outputs[0]!.text()
+  const manifest = addonManifestSchema.parse({
+    format: 1, id: "gemini", name: "Gemini CLI", version: "0.1.0", hostApi: 1,
+    targets: ["darwin-arm64", "darwin-x64", "win32-x64", "win32-arm64", "linux-x64", "linux-arm64"],
+    testedCliVersions: ["0.74.1"],
+    catalog: { id: "gemini", label: "Gemini CLI", defaultModel: "default",
+      models: [{ id: "default", label: "CLI default", supportsEffort: false }],
+      efforts: [{ id: "default", label: "CLI default" }] },
+    capabilities: { resume: true, fork: false, images: true, streaming: true, questions: true, permissions: ["request"] },
+    sha256: createHash("sha256").update(code).digest("hex"),
+  })
+  return { manifest, code }
 }

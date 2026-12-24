@@ -12,7 +12,19 @@ interface Props {
   isLatest: boolean
 }
 
-// Local components for DRY
+function QuestionText({ item }: { item: AskUserQuestionItem }) {
+  const text = item.question
+  if (item.header !== "Gemini permission" || !text.startsWith("Allow once?\n{")) return <>{text}</>
+  return (
+    <span className="block min-w-0 w-full">
+      Allow once?
+      <span tabIndex={0} role="region" aria-label="Gemini tool request"
+        className="block mt-2 max-h-[40dvh] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] select-text font-mono text-xs font-normal">
+        {text.slice(text.indexOf("\n") + 1)}
+      </span>
+    </span>
+  )
+}
 
 function QuestionCard({
   question,
@@ -21,7 +33,7 @@ function QuestionCard({
   onBack,
   children
 }: {
-  question: string
+  question: AskUserQuestionItem
   currentIndex: number
   totalQuestions: number
   onBack?: () => void
@@ -43,7 +55,7 @@ function QuestionCard({
           ) : totalQuestions > 1 ? (
             <span className="font-bold text-muted-foreground whitespace-nowrap">{currentIndex + 1} of {totalQuestions}</span>
           ) : null}
-          {question}
+          <QuestionText item={question} />
         </h3>
         {/* Progress bar */}
         {totalQuestions > 1 && (
@@ -284,7 +296,7 @@ export function AskUserQuestionMessage({ message, onSubmit, isLatest }: Props) {
                   !isLast && "border-b border-border"
                 )}
               >
-                <div className="text-sm text-pretty">{question.question}</div>
+                <div className="text-sm text-pretty"><QuestionText item={question} /></div>
                 {answerValue.length > 0 && <div className="text-sm font-medium text-right max-w-[50%] text-pretty">{answerValue.join(", ")}</div>}
                 {answerValue.length === 0 && (
                   <div className="text-sm font-medium text-right italic">
@@ -315,7 +327,7 @@ export function AskUserQuestionMessage({ message, onSubmit, isLatest }: Props) {
                 index < questions.length - 1 && "border-b border-border",
               )}
             >
-              <div className="text-sm text-pretty">{question.question}</div>
+              <div className="text-sm text-pretty"><QuestionText item={question} /></div>
               <div className="max-w-[50%] text-right text-xs text-muted-foreground text-pretty">
                 {question.options?.map((option) => option.label).join(", ") || "Freeform response"}
               </div>
@@ -347,7 +359,7 @@ export function AskUserQuestionMessage({ message, onSubmit, isLatest }: Props) {
   return (
     <div className="w-full space-y-3">
       <QuestionCard
-        question={currentQuestion.question}
+        question={currentQuestion}
         currentIndex={currentIndex}
         totalQuestions={questions.length}
         onBack={currentIndex > 0 ? handleBack : undefined}
@@ -362,7 +374,7 @@ export function AskUserQuestionMessage({ message, onSubmit, isLatest }: Props) {
           />
         ))}
 
-        {/* Custom input */}
+        {currentQuestion.header !== "Gemini permission" && (
         <div className="transition-all bg-background">
           <div className="flex pr-5 items-center justify-between gap-3">
             <input
@@ -380,6 +392,7 @@ export function AskUserQuestionMessage({ message, onSubmit, isLatest }: Props) {
             />
           </div>
         </div>
+        )}
       </QuestionCard>
 
       <div className="flex justify-end gap-2 mx-2">

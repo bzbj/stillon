@@ -343,12 +343,17 @@ try {
         await panel.getByRole("cell",{name:name==="CSV"?"中文,示例":"中文制表符", exact:true}).waitFor()
         await panel.getByRole("cell",{name:"00123",exact:true}).waitFor()
         if (name === "TSV") {
-          const scrolled = await panel.locator("table").evaluate(table => {
+          const grid = await panel.locator("table").evaluate(async table => {
             const container = table.parentElement!
-            container.scrollTo(120, 200)
-            return container.scrollTop > 0 && container.scrollLeft > 0
+            const { clientWidth, clientHeight, scrollWidth, scrollHeight } = container
+            container.scrollTo({ left: 120, top: 200, behavior: "instant" })
+            await new Promise(resolve => requestAnimationFrame(resolve))
+            const { scrollLeft, scrollTop } = container
+            return { clientWidth, clientHeight, scrollWidth, scrollHeight, scrollLeft, scrollTop }
           })
-          assert(scrolled, "Wide and tall worksheets must scroll on both axes")
+          console.log("TSV grid", grid)
+          assert(grid.scrollWidth > grid.clientWidth && grid.scrollHeight > grid.clientHeight, "TSV fixture must overflow both axes")
+          assert(grid.scrollTop > 0 && grid.scrollLeft > 0, "Wide and tall worksheets must scroll on both axes")
           await panel.getByRole("button", { name: "›" }).click()
           await panel.getByText("记录 160", { exact: true }).waitFor()
         } else {

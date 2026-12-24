@@ -18,7 +18,7 @@ interface ChatInputDockProps {
   runtimeStatus: string | null
   canCancel: boolean
   projectId: string | null
-  activeProvider: "claude" | "codex" | "deepseek" | null
+  activeProvider: "claude" | "codex" | "deepseek" | "gemini" | null
   codexTransport: CodexTransport | null
   focusWhenReady?: boolean
   preferencesReady: boolean

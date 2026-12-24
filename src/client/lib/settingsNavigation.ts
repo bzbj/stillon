@@ -19,7 +19,7 @@ export function isSetupComplete() {
   try {
     if (completedInMemory || localStorage.getItem(COMPLETE_KEY) === "1") return true
     const progress = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")
-    return (progress.nameConfirmed === true && (progress.codexChecked === true || progress.claudeChecked === true || progress.deepseekChecked === true))
+    return (progress.nameConfirmed === true && (progress.codexChecked === true || progress.claudeChecked === true || progress.deepseekChecked === true || progress.geminiChecked === true))
   } catch { return completedInMemory }
 }
 export function finishSetup() {

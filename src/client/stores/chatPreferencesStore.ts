@@ -1,7 +1,7 @@
 import { isAddonProvider, normalizeAddonPreference } from "../../shared/types"
 import { create } from "zustand"
 import {
-  normalizeDeepSeekPreference,
+  normalizeDeepSeekPreference, geminiDefaults,
   type DeepSeekModelOptions,
   DEFAULT_CLAUDE_MODEL_OPTIONS,
   DEFAULT_CLAUDE_PERMISSION_MODE,
@@ -74,7 +74,7 @@ type LegacyPersistedChatPreferencesState = Partial<{
 }>
 
 type PersistedComposerState =
-  | { provider: "deepseek"; model?: string; modelOptions?: Partial<DeepSeekModelOptions>; permissionMode?: unknown }
+  | { provider: "deepseek" | "gemini"; model?: string; modelOptions?: Partial<DeepSeekModelOptions>; permissionMode?: unknown }
   | {
     provider: "claude"
     model?: string
@@ -147,6 +147,7 @@ export function createDefaultProviderDefaults(): ChatProviderPreferences {
 }
 
 export function normalizeProviderDefaults(value?: {
+  gemini?: { model?: string }
   deepseek?: { model?: string; modelOptions?: Partial<DeepSeekModelOptions>; permissionMode?: unknown }
   claude?: {
     model?: string
@@ -164,6 +165,7 @@ export function normalizeProviderDefaults(value?: {
   return {
     claude: normalizeClaudePreference(value?.claude),
     codex: normalizeCodexPreference(value?.codex),
+    ...geminiDefaults(value?.gemini),
     deepseek: normalizeDeepSeekPreference(value?.deepseek),
   }
 }
@@ -202,7 +204,7 @@ export function composerFromProviderDefaults(
 }
 
 function cloneComposerState(state: ComposerState): ComposerState {
-  if (state.provider === "deepseek") return { provider: state.provider, ...normalizeAddonPreference(state.provider, state) }
+  if (state.provider === "deepseek" || state.provider === "gemini") return { provider: state.provider, ...normalizeAddonPreference(state.provider, state) }
   return state.provider === "claude"
     ? {
       provider: "claude",
@@ -227,7 +229,7 @@ function sameComposerState(left: ComposerState | undefined, right: ComposerState
       && left.modelOptions.contextWindow === right.modelOptions.contextWindow && left.modelOptions.fastMode === right.modelOptions.fastMode
   }
 
-  if (left.provider === "deepseek" && right.provider === "deepseek") return left.modelOptions.reasoningEffort === right.modelOptions.reasoningEffort
+  if ((left.provider === "deepseek" || left.provider === "gemini") && (right.provider === "deepseek" || right.provider === "gemini")) return left.modelOptions.reasoningEffort === right.modelOptions.reasoningEffort
 
   if (left.provider === "codex" && right.provider === "codex") {
     return left.modelOptions.reasoningEffort === right.modelOptions.reasoningEffort
@@ -551,7 +553,7 @@ export const useChatPreferencesStore = create<ChatPreferencesState>()(
         set((state) => ({
           chatStates: {
             ...state.chatStates,
-            [chatId]: composerState.provider === "deepseek"
+            [chatId]: (composerState.provider === "deepseek" || composerState.provider === "gemini")
               ? { provider: composerState.provider, ...normalizeAddonPreference(composerState.provider, composerState) }
               : composerState.provider === "claude"
               ? {
@@ -572,7 +574,7 @@ export const useChatPreferencesStore = create<ChatPreferencesState>()(
         set((state) => withChatComposerState(state, chatId, () => composerFromProviderDefaults(provider, state.providerDefaults))),
       setChatComposerModel: (chatId, model) =>
         set((state) => withChatComposerState(state, chatId, (composerState) => (
-          composerState.provider === "deepseek"
+          (composerState.provider === "deepseek" || composerState.provider === "gemini")
             ? { provider: composerState.provider, ...normalizeAddonPreference(composerState.provider, { ...composerState, model }) }
             : composerState.provider === "claude"
             ? {
@@ -599,7 +601,7 @@ export const useChatPreferencesStore = create<ChatPreferencesState>()(
         ))),
       setChatComposerModelOptions: (chatId, modelOptions) =>
         set((state) => withChatComposerState(state, chatId, (composerState) => (
-          composerState.provider === "deepseek"
+          (composerState.provider === "deepseek" || composerState.provider === "gemini")
             ? { provider: composerState.provider, ...normalizeAddonPreference(composerState.provider, { ...composerState, modelOptions: { ...composerState.modelOptions, ...modelOptions as Partial<DeepSeekModelOptions> } }) }
             : composerState.provider === "claude"
             ? {
@@ -629,7 +631,7 @@ export const useChatPreferencesStore = create<ChatPreferencesState>()(
         ))),
       setChatComposerPermissionMode: (chatId, permissionMode) =>
         set((state) => withChatComposerState(state, chatId, (composerState) => (
-          composerState.provider === "deepseek"
+          (composerState.provider === "deepseek" || composerState.provider === "gemini")
             ? { provider: composerState.provider, ...normalizeAddonPreference(composerState.provider, { ...composerState, permissionMode }) }
             : composerState.provider === "claude"
             ? {

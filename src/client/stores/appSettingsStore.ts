@@ -3,7 +3,7 @@ import { mergeQuickCommands } from "../../shared/quick-commands"
 import { mergeAppearance } from "../../shared/appearance"
 import { create } from "zustand"
 import {
-  normalizeDeepSeekPreference,
+  normalizeDeepSeekPreference, geminiDefaults,
   normalizeClaudePermissionMode,
   normalizeCodexPermissionMode,
   type AppSettingsPatch,
@@ -43,6 +43,7 @@ export function mergeAppSettingsPatch(
       ...patch.network,
     },
     providerDefaults: {
+      ...geminiDefaults(patch.providerDefaults?.gemini?.model ? patch.providerDefaults.gemini : settings.providerDefaults.gemini),
       deepseek: normalizeDeepSeekPreference({ ...settings.providerDefaults.deepseek, ...patch.providerDefaults?.deepseek, modelOptions: { ...settings.providerDefaults.deepseek?.modelOptions, ...patch.providerDefaults?.deepseek?.modelOptions } }),
       claude: {
         ...settings.providerDefaults.claude,
