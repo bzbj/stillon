@@ -29,7 +29,7 @@ test.skipIf(process.platform !== "darwin")("shipped Mac integration enables and 
   await buildBundledIntegrations(directory)
   const environment = { HOME: root, PATH: "", DSH_EXECUTABLE: path.join(root, "missing-dsh") }
   let manager = new ProviderAddons(root, () => environment); await manager.initialize(directory)
-  expect(manager.snapshot().map(addon => [addon.id, addon.compatible, addon.enabled])).toEqual([["deepseek", true, false], ["gemini", true, false]])
+  expect(manager.snapshot().map(addon => [addon.id, addon.compatible, addon.enabled])).toEqual([["deepseek", true, false], ["gemini", true, false], ["agy", true, false]])
   await manager.change("deepseek", "enable")
   const status = await manager.status("deepseek", true)
   expect(status.state).toBe("error"); expect(status.message).toContain("missing")

@@ -56,6 +56,7 @@ async function bundledRuntime(root: string, version = "0.2.0") {
   await mkdir(directory, { recursive: true })
   await writeFile(path.join(directory, "deepseek.stillon-addon"), JSON.stringify(bundle(version, version, true)))
   await writeFile(path.join(directory, "gemini.stillon-addon"), JSON.stringify(bundle(version, version, false, "gemini")))
+  await writeFile(path.join(directory, "agy.stillon-addon"), JSON.stringify(bundle(version, version, false, "agy")))
   return directory
 }
 
@@ -66,6 +67,7 @@ test("the bundled integration is visible but disabled on first launch; no adapte
   expect(manager.snapshot().map(({ id, enabled, bundled }) => ({ id, enabled, bundled }))).toEqual([
     { id: "deepseek", enabled: false, bundled: true },
     { id: "gemini", enabled: false, bundled: true },
+    { id: "agy", enabled: false, bundled: true },
   ])
   expect(manager.providers()).toEqual([])
   await expect(manager.startTurn("deepseek", turnArgs(root))).rejects.toThrow("Enable")
@@ -197,7 +199,7 @@ test("a registry written by builds that bundled CodeBuddy still loads DeepSeek",
   await writeFile(path.join(root, "addons/installed.json"), JSON.stringify({ schema: 1, installations: {
     deepseek: { version: "0.2.0", enabled: true }, codebuddy: { version: "0.1.0-preview.5", enabled: true } } }))
   const manager = new ProviderAddons(root); await manager.initialize(directory)
-  expect(manager.snapshot().map(({ id, enabled, compatible }) => ({ id, enabled, compatible }))).toEqual([{ id: "deepseek", enabled: true, compatible: true }, { id: "gemini", enabled: false, compatible: true }])
+  expect(manager.snapshot().map(({ id, enabled, compatible }) => ({ id, enabled, compatible }))).toEqual([{ id: "deepseek", enabled: true, compatible: true }, { id: "gemini", enabled: false, compatible: true }, { id: "agy", enabled: false, compatible: true }])
   expect(manager.providers().map(p => p.id)).toEqual(["deepseek"])
 })
 

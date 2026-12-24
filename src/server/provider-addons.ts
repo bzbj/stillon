@@ -1,3 +1,4 @@
+import { agyCatalog } from "../shared/agy-models"
 import { createHash, randomUUID } from "node:crypto"
 import { geminiModelsSchema } from "../shared/gemini-models"
 import { mkdir, mkdtemp, rm, readFile, rename, writeFile } from "node:fs/promises"
@@ -21,10 +22,14 @@ export function parseAddonPackage(value: unknown): AddonPackage {
   return { manifest, code: input.code }
 }
 
+class AcpCatalog {
+  models: { id: string; label: string }[] = []
+  refresh?: Promise<void>
+  lastDiscovery = 0
+}
+
 export class ProviderAddons {
-  private geminiModels: { id: string; label: string }[] = []
-  private geminiRefresh?: Promise<void>
-  private lastDiscovery = 0
+  private acp = { gemini: new AcpCatalog(), agy: new AcpCatalog() }
   private records = new Map<string, RecordEntry>()
   private leases = new Map<string, number>()
   private mutating = false
@@ -43,7 +48,7 @@ export class ProviderAddons {
     try {
       const saved = JSON.parse(await readFile(path.join(this.root, "installed.json"), "utf8"))
       if (saved.schema !== 1 || !saved.installations || typeof saved.installations !== "object") throw new Error("Invalid add-on registry.")
-      for (const [id, installation] of Object.entries({ ...saved.installations, ...(saved.gemini ? { gemini: saved.gemini } : {}) }) as [string, Installation][]) {
+      for (const [id, installation] of Object.entries({ ...saved.installations, ...(saved.agy ? { agy: saved.agy } : {}), ...(saved.gemini ? { gemini: saved.gemini } : {}) }) as [string, Installation][]) {
         if (id === "codebuddy") continue
         if (!isAddonProvider(id) || !installation || !safeVersion(installation.version) || typeof installation.enabled !== "boolean"
           || (installation.previousVersion !== undefined && !safeVersion(installation.previousVersion))) throw new Error("Invalid add-on registry entry.")
@@ -58,8 +63,8 @@ export class ProviderAddons {
         this.records.clear(); this.loadError = "The add-on registry is damaged. Restore its backup before changing packages."
       }
     }
-    try {
-      this.geminiModels = geminiModelsSchema.parse(JSON.parse(await readFile(path.join(this.root, "gemini-models.json"), "utf8")))
+    for (const id of ["gemini", "agy"] as const) try {
+      this.acp[id].models = geminiModelsSchema.parse(JSON.parse(await readFile(path.join(this.root, id + "-models.json"), "utf8")))
     } catch { /* A missing or damaged cache can be rediscovered. */ }
     if (bundledDirectory && !this.loadError) await this.initializeBundled(bundledDirectory)
   }
@@ -118,8 +123,8 @@ export class ProviderAddons {
     await mkdir(this.root, { recursive: true })
     const file = path.join(this.root, "installed.json"), temporary = path.join(this.root, `installed-${randomUUID()}.tmp`)
     // Older releases reject unknown IDs inside installations on rollback.
-    const { gemini, ...installations } = Object.fromEntries([...records].map(([id, record]) => [id, record.installation]))
-    await writeFile(temporary, JSON.stringify({ schema: 1, installations, gemini }) + "\n", { flag: "wx" })
+    const { gemini, agy, ...installations } = Object.fromEntries([...records].map(([id, record]) => [id, record.installation]))
+    await writeFile(temporary, JSON.stringify({ schema: 1, installations, gemini, agy }) + "\n", { flag: "wx" })
     await rename(temporary, file)
     this.records = records; this.changed()
   }
@@ -140,8 +145,10 @@ export class ProviderAddons {
     })
   }
   private catalog(manifest: AddonManifest): ProviderCatalogEntry {
+    if (manifest.id === "agy") return { ...manifest.catalog, capabilities: manifest.capabilities,
+      models: [...manifest.catalog.models, ...agyCatalog(this.acp.agy.models)] }
     if (manifest.id === "gemini") return { ...manifest.catalog, capabilities: manifest.capabilities,
-      models: [...manifest.catalog.models, ...this.geminiModels.map(model => ({ ...model, supportsEffort: false }))] }
+      models: [...manifest.catalog.models, ...this.acp.gemini.models.map(model => ({ ...model, supportsEffort: false }))] }
     const policy = manifest.capabilities.modelManagement ? this.modelPolicies.get(manifest.id) : undefined
     return { ...manifest.catalog, ...(policy ? { models: policy.models.map(model => ({ ...model,
       efforts: [{ id: "default", label: "Harness default" }, ...model.efforts] })), defaultModel: policy.defaultModel, defaultEffort: "default" } : {}), capabilities: manifest.capabilities }
@@ -195,7 +202,7 @@ export class ProviderAddons {
   require(provider: AgentProvider) {
     const record = this.records.get(provider)
     if (!record?.manifest || !record.installation.enabled || record.error || this.loadError || this.bundleErrors.has(provider)) {
-      throw new Error(this.bundleErrors.get(provider) ?? record?.error ?? this.loadError ?? `Enable ${provider === "gemini" ? "Gemini CLI" : "DeepSeek Harness"} in Settings → Advanced → Integrations to continue this chat.`)
+      throw new Error(this.bundleErrors.get(provider) ?? record?.error ?? this.loadError ?? `Enable ${BUNDLED_INTEGRATIONS[provider as keyof typeof BUNDLED_INTEGRATIONS] ?? provider} in Settings → Advanced → Integrations to continue this chat.`)
     }
     return record.manifest
   }
@@ -271,25 +278,27 @@ export class ProviderAddons {
       return { client, manifest, release }
     } catch (error) { try { if (client) await client.close() } finally { release(); if (exclusive) this.mutating = false } throw error }
   }
-  async refreshGeminiModels(force: boolean) {
-    this.require("gemini")
-    if (!force && Date.now() - this.lastDiscovery < 15 * 60_000) return
-    this.geminiRefresh ??= this.discoverGeminiModels().finally(() => { this.geminiRefresh = undefined })
-    await this.geminiRefresh
+  refreshGeminiModels(force: boolean) { return this.refreshAcpModels("gemini", force) }
+  async refreshAcpModels(id: "gemini" | "agy", force: boolean) {
+    this.require(id)
+    const cache = this.acp[id]
+    if (!force && Date.now() - cache.lastDiscovery < 15 * 60_000) return
+    cache.refresh ??= this.discoverAcpModels(id).finally(() => { cache.refresh = undefined })
+    await cache.refresh
   }
 
-  private async discoverGeminiModels() {
-    const { client, release } = await this.acquire("gemini")
+  private async discoverAcpModels(id: "gemini" | "agy") {
+    const { client, release } = await this.acquire(id)
     let cwd: string | undefined
     try {
       // Discovery never starts inside the user's active workspace.
-      cwd = await mkdtemp(path.join(this.root, "gemini-probe-"))
+      cwd = await mkdtemp(path.join(this.root, id + "-probe-"))
       const models = geminiModelsSchema.parse(await client.call("models", { cwd }, 50000))
       const temporary = path.join(this.root, randomUUID() + ".tmp")
       await writeFile(temporary, JSON.stringify(models), { flag: "wx", mode: 0o600 })
-      await rename(temporary, path.join(this.root, "gemini-models.json"))
-      this.geminiModels = models
-      this.lastDiscovery = Date.now()
+      await rename(temporary, path.join(this.root, id + "-models.json"))
+      this.acp[id].models = models
+      this.acp[id].lastDiscovery = Date.now()
       this.changed()
     } finally {
       try { await client.close() } finally {

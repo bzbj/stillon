@@ -66,6 +66,7 @@ export const PROVIDER_ICONS: Record<AgentProvider, IconComponent> = {
   claude: AnthropicIcon,
   codex: OpenAIIcon,
   gemini: Bot,
+  agy: Bot,
   deepseek: Bot,
 }
 
@@ -206,14 +207,14 @@ export function ChatPreferenceControls({
   className,
 }: ChatPreferenceControlsProps) {
   const [discovery, setDiscovery] = useState<"idle" | "pending" | "failed" | "shared">("idle")
-  if (selectedProvider === "gemini") {
+  if (selectedProvider === "gemini" || selectedProvider === "agy") {
     modelRefresh = {
       pending: discovery === "pending", failed: discovery === "failed", added: [],
       async run(force) {
         if (discovery === "pending" || discovery === "shared") return
         setDiscovery("pending")
         try {
-          const response = await fetch("/api/addons/gemini/models" + (force ? "?force=1" : ""), { method: "POST" })
+          const response = await fetch(`/api/addons/${selectedProvider}/models` + (force ? "?force=1" : ""), { method: "POST" })
           if (response.status === 403) { setDiscovery("shared"); return }
           if (!response.ok) throw new Error()
           notifyAddonsChanged()
@@ -236,7 +237,7 @@ export function ChatPreferenceControls({
   const fastMode = (claudeModelOptions ?? codexModelOptions)?.fastMode
   const selectedContextWindow = claudeModelOptions?.contextWindow ?? CLAUDE_CONTEXT_WINDOW_OPTIONS[0].id
   const ContextWindowIcon = selectedContextWindow === "1m" ? SquareMenu : SquareMinus
-  const permissionOptions = selectedProvider === "gemini" ? [{ id: "request" as const, label: "CLI approvals", description: "Uses local Gemini policies. StillOn asks when the CLI requests permission." }] : isAddonProvider(selectedProvider) ? DEEPSEEK_PERMISSION_OPTIONS.filter(option => !providerConfig.capabilities || providerConfig.capabilities.permissions.some(id => id === option.id)) : selectedProvider === "claude" ? CLAUDE_PERMISSION_OPTIONS : CODEX_PERMISSION_OPTIONS
+  const permissionOptions = (selectedProvider === "gemini" || selectedProvider === "agy") ? [{ id: "request" as const, label: "CLI approvals", description: "Uses local CLI policies. StillOn asks when the CLI requests permission." }] : isAddonProvider(selectedProvider) ? DEEPSEEK_PERMISSION_OPTIONS.filter(option => !providerConfig.capabilities || providerConfig.capabilities.permissions.some(id => id === option.id)) : selectedProvider === "claude" ? CLAUDE_PERMISSION_OPTIONS : CODEX_PERMISSION_OPTIONS
   const defaultPermissionMode = isAddonProvider(selectedProvider) ? "request" : selectedProvider === "claude" ? DEFAULT_CLAUDE_PERMISSION_MODE : DEFAULT_CODEX_PERMISSION_MODE
   const selectedPermission = permissionOptions.find((option) => option.id === (permissionMode ?? defaultPermissionMode)) ?? permissionOptions[0]
 
@@ -311,7 +312,7 @@ export function ChatPreferenceControls({
               key={candidate.id}
               onClick={() => {
                 onModelChange(selectedProvider, candidate.id)
-                if (isAddonProvider(selectedProvider) && candidate.efforts) onModelOptionChange({ type: "addonReasoningEffort", provider: selectedProvider, effort: "default" })
+                if (selectedProvider === "deepseek" && candidate.efforts) onModelOptionChange({ type: "addonReasoningEffort", provider: selectedProvider, effort: "default" })
                 close()
               }}
               selected={model === candidate.id}
@@ -321,12 +322,12 @@ export function ChatPreferenceControls({
             />
           )
         })}
-        {modelRefresh && !(selectedProvider === "gemini" && discovery === "shared") && <div className="border-t p-1">
+        {modelRefresh && !((selectedProvider === "gemini" || selectedProvider === "agy") && discovery === "shared") && <div className="border-t p-1">
           <button type="button" className="w-full rounded px-2 py-1 text-left text-sm hover:bg-muted disabled:opacity-60"
             disabled={modelRefresh.pending} onClick={() => modelRefresh.run(true)}>
             {modelRefresh.pending ? "Refreshing…" : "Refresh models"}
           </button>
-          {modelRefresh.failed && <p role="status" className="px-2 text-xs text-muted-foreground">{selectedProvider === "gemini" ? "Refresh failed. Check Gemini CLI sign-in. Saved models remain available." : "Refresh failed. Showing saved models."}</p>}
+          {modelRefresh.failed && <p role="status" className="px-2 text-xs text-muted-foreground">{(selectedProvider === "gemini" || selectedProvider === "agy") ? "Refresh failed. Check CLI sign-in. Saved models remain available." : "Refresh failed. Showing saved models."}</p>}
         </div>}
         </>}
       </InputPopover>

@@ -11,7 +11,7 @@ import os from "node:os"
 import path from "node:path"
 import type { ServerWebSocket } from "bun"
 import { INITIAL_CHAT_HISTORY_ENTRY_LIMIT } from "../shared/transcript-history"
-import { PROTOCOL_VERSION, normalizeDeepSeekPreference, geminiDefaults, getCodexModelForRole, normalizeClaudePermissionMode, normalizeCodexPermissionMode } from "../shared/types"
+import { PROTOCOL_VERSION, normalizeDeepSeekPreference, geminiDefaults, agyDefaults, getCodexModelForRole, normalizeClaudePermissionMode, normalizeCodexPermissionMode } from "../shared/types"
 import type { ClientEnvelope, ServerEnvelope, SubscriptionTopic } from "../shared/protocol"
 import { isClientEnvelope } from "../shared/protocol"
 import { SocketTransport, SOCKET_TRANSPORT_READY } from "../shared/socket-transport"
@@ -582,6 +582,7 @@ export function createWsRouter({
     },
     providerDefaults: {
       ...geminiDefaults(patch.providerDefaults?.gemini?.model ? patch.providerDefaults.gemini : snapshot.providerDefaults.gemini),
+      ...agyDefaults(snapshot.providerDefaults.agy, patch.providerDefaults?.agy),
       deepseek: normalizeDeepSeekPreference({ ...snapshot.providerDefaults.deepseek, ...patch.providerDefaults?.deepseek, modelOptions: { ...snapshot.providerDefaults.deepseek?.modelOptions, ...patch.providerDefaults?.deepseek?.modelOptions } }),
       claude: {
         ...snapshot.providerDefaults.claude,
@@ -1457,7 +1458,7 @@ export function createWsRouter({
         case "chat.startQuickCommand": {
           if (typeof command.name !== "string" || !command.name.trim() || command.name.length > 100
             || typeof command.content !== "string" || !command.content.trim() || command.content.length > 50_000) throw new Error("Invalid quick command")
-          if (!command.preferences || !["claude", "codex", "deepseek", "gemini"].includes(command.preferences.provider)
+          if (!command.preferences || !["claude", "codex", "deepseek", "gemini", "agy"].includes(command.preferences.provider)
             || typeof command.preferences.model !== "string" || !command.preferences.model.trim()) throw new Error("Invalid quick command preferences")
           const chat = await store.createChat(command.projectId)
           await store.renameChat(chat.id, command.name)

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { buildDeepSeekAddon, buildGeminiAddon } from "../../scripts/build-provider-addon"
+import { buildDeepSeekAddon, buildGeminiAddon, buildAgyAddon } from "../../scripts/build-provider-addon"
 import { deepSeekVersion, killDeepSeekTree, spawnDeepSeek } from "../../addons/deepseek/src/deepseek-cli"
 import { ProviderAddons } from "./provider-addons"
 
@@ -30,6 +30,7 @@ test.skipIf(!["win32", "darwin"].includes(process.platform))("bundled Windows AR
     await writeFile(path.join(current, `${bundle.manifest.id}.stillon-addon`), JSON.stringify(bundle))
   }
   await writeFile(path.join(current, "gemini.stillon-addon"), JSON.stringify(await buildGeminiAddon()))
+  await writeFile(path.join(current, "agy.stillon-addon"), JSON.stringify(await buildAgyAddon()))
   const environment = () => { throw new Error("Upgrade must not launch vendor CLIs") }
   const before = new ProviderAddons(root, environment); await before.initialize(previous)
   const supportedBefore = before.snapshot().find(item => item.id === "deepseek")!.compatible
@@ -38,6 +39,7 @@ test.skipIf(!["win32", "darwin"].includes(process.platform))("bundled Windows AR
   expect(after.snapshot().map(item => [item.id, item.version, item.compatible, item.enabled])).toEqual([
     ["deepseek", "0.2.0-preview.6", true, supportedBefore],
     ["gemini", "0.1.0", true, false],
+    ["agy", "0.1.0", true, false],
   ])
   await after.change("deepseek", "enable")
   const restarted = new ProviderAddons(root, environment); await restarted.initialize(current)
@@ -53,6 +55,7 @@ test.skipIf(process.platform !== "win32")("unmodified bundled integrations enabl
   const directory = path.join(root, "runtime/dist/integrations")
   await mkdir(directory, { recursive: true })
   await writeFile(path.join(directory, "gemini.stillon-addon"), JSON.stringify(await buildGeminiAddon()))
+  await writeFile(path.join(directory, "agy.stillon-addon"), JSON.stringify(await buildAgyAddon()))
   const bundle = await buildDeepSeekAddon()
   await writeFile(path.join(directory, `${bundle.manifest.id}.stillon-addon`), JSON.stringify(bundle))
   const environment = () => { throw new Error("Enabling must not launch a vendor CLI") }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { ProviderAddons } from "./provider-addons"
 import type { HarnessEvent } from "./harness-types"
 
-test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async () => {
+test.each(["gemini", "agy"] as const)("%s ACP bundled lifecycle, session replay, permissions and stop", async provider => {
   const root = await mkdtemp(path.join(tmpdir(), "gemini acp "))
   try {
     const windows = process.platform === "win32"
@@ -18,7 +18,7 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
       // The Windows CLI shim runs via PowerShell and cmd.exe. Provide their
       // system variables while keeping the profile and temp files isolated.
       const manager = new ProviderAddons(root, () => ({
-        HOME: root, PATH: process.env.PATH, GEMINI_TEST_SCENARIO: scenario, GEMINI_EXECUTABLE: file,
+        HOME: root, PATH: process.env.PATH, GEMINI_TEST_SCENARIO: scenario, GEMINI_EXECUTABLE: provider === "gemini" ? file : undefined, AGY_EXECUTABLE: provider === "agy" ? file : undefined,
         ...(windows ? {
           USERPROFILE: root, TEMP: root, TMP: root, SystemRoot: process.env.SystemRoot,
           ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT, WINDIR: process.env.WINDIR,
@@ -27,27 +27,36 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
       await manager.initialize(root)
       return manager
     }
+    const builder = provider === "agy" ? "buildAgyAddon" : "buildGeminiAddon"
     const build = Bun.spawn([process.execPath, "-e",
-      'import { buildGeminiAddon } from "./scripts/build-provider-addon"; await Bun.write(process.argv[1], JSON.stringify(await buildGeminiAddon()))',
-      path.join(root, "gemini.stillon-addon")], { cwd: path.resolve(import.meta.dir, "../.."), stderr: "inherit" })
+      `import { ${builder} } from "./scripts/build-provider-addon"; await Bun.write(process.argv[1], JSON.stringify(await ${builder}()))`,
+      path.join(root, provider + ".stillon-addon")], { cwd: path.resolve(import.meta.dir, "../.."), stderr: "inherit" })
     expect(await build.exited).toBe(0)
     const manager = await setup()
     expect(manager.providers()).toEqual([])
-    await manager.change("gemini", "enable")
-    expect((await manager.status("gemini", false)).state).toBe("ready")
-    await manager.refreshGeminiModels(true)
+    await manager.change(provider, "enable")
+    expect((await manager.status(provider, false)).state).toBe("ready")
+    await manager.refreshAcpModels(provider, true)
     const restarted = await setup()
-    expect(restarted.getCatalog("gemini").models.map(m => m.id)).toEqual(["default", "pro", "flash"])
+    expect(restarted.getCatalog(provider).models.map(m => m.id)).toEqual(["default", "pro", "flash"])
+    if (provider === "agy") {
+      expect(restarted.getCatalog(provider).models[1]?.efforts?.map(item => item.id)).toEqual(["default", "low", "high"])
+      const result = await restarted.startTurn(provider, { cwd: root, model: "pro", effort: "high", sessionToken: null,
+        content: "describe", permissionMode: "request", onToolRequest: async () => ({ discarded: true }) })
+      const events = []
+      for await (const event of result.stream) events.push(event)
+      expect(events.at(-1)?.entry).toMatchObject({ result: "new pro-high text" })
+    }
     for (const [model, sessionToken] of [["pro", null], ["flash", "gemini-test-session"]] as const) {
-      const turn = await restarted.startTurn("gemini", { cwd: root, model, sessionToken, content: "describe", permissionMode: "request",
+      const turn = await restarted.startTurn(provider, { cwd: root, model, sessionToken, content: "describe", permissionMode: "request",
         media: [{ type: "image", mimeType: "image/png", data: "YWJj" }, { type: "audio", mimeType: "audio/wav", data: "Zg==" }],
         onToolRequest: async () => ({ discarded: true }) })
       const events = []
       for await (const event of turn.stream) events.push(event)
-      expect(events.at(-1)?.entry).toMatchObject({ result: `${sessionToken ? "resumed" : "new"} ${model} text image/png=3 audio/wav=1`, isError: false })
+      expect(events.at(-1)?.entry).toMatchObject({ result: `${sessionToken ? "resumed" : "new"} ${provider === "agy" && model === "pro" ? "pro-low" : model} text image/png=3 audio/wav=1`, isError: false })
     }
     const mixed = async () => {
-      const pending = await restarted.startTurn("gemini", { cwd: root, model: "flash", sessionToken: null, content: "review", permissionMode: "request",
+      const pending = await restarted.startTurn(provider, { cwd: root, model: "flash", sessionToken: null, content: "review", permissionMode: "request",
         media: [{ type: "image", mimeType: "image/png", data: "YWJj" },
           ...(scenario === "text" ? [] : [{ type: "resource" as const, mimeType: "application/pdf", data: "JVBERg==" }])],
         onToolRequest: async () => ({ discarded: true }) })
@@ -58,8 +67,8 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
     scenario = "config"
     expect((await mixed()).at(-1)?.entry).toMatchObject({ result: "new flash text image/png=3 application/pdf=4", isError: false })
     scenario = "missing"
-    await expect(restarted.refreshGeminiModels(true)).rejects.toThrow()
-    expect(restarted.getCatalog("gemini").models.map(m => m.id)).toEqual(["default", "pro", "flash"])
+    await expect(restarted.refreshAcpModels(provider, true)).rejects.toThrow()
+    expect(restarted.getCatalog(provider).models.map(m => m.id)).toEqual(["default", "pro", "flash"])
     for (scenario of ["missing", "text"]) {
       const events = await mixed()
       expect(events).toHaveLength(1)
@@ -68,7 +77,7 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
     scenario = ""
     let preview = ""
     const turn = (content: string, sessionToken: string | null = null, decision = "Deny") =>
-      restarted.startTurn("gemini", { cwd: root, sessionToken, content, model: "default", permissionMode: "request",
+      restarted.startTurn(provider, { cwd: root, sessionToken, content, model: "default", permissionMode: "request",
         onToolRequest: async ({ tool }) => {
           preview = JSON.stringify(tool.input)
           return { answers: { decision: [decision] } }
@@ -92,6 +101,10 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
     const card = permissionEvents.find(event => event.entry?.kind === "tool_call")?.entry
     expect(card?.kind === "tool_call" && JSON.stringify(card.tool.input)).toBe(preview)
     expect(preview).toContain("x".repeat(9000) + "END_COMMAND")
+    if (provider === "agy") {
+      expect(preview).toContain("Review this action")
+      expect((await collect("/logout")).at(-1)?.entry).toMatchObject({ isError: true })
+    }
     expect(preview).toContain("before edit")
     expect(preview).toContain("after edit")
     expect((await collect("large-permission", null, "Allow once")).at(-1)?.entry).toMatchObject({ result: "deny" })
@@ -100,7 +113,7 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
     const toolEvents = await collect("tools")
     expect(toolEvents.map(e => e.entry?.kind)).toEqual([undefined, "tool_call", "tool_result", "assistant_text", "result"])
     let revoked = false
-    const revoking = await restarted.startTurn("gemini", { cwd: root, sessionToken: null, content: "revoke", model: "default",
+    const revoking = await restarted.startTurn(provider, { cwd: root, sessionToken: null, content: "revoke", model: "default",
       permissionMode: "request", onToolRequest: ({ signal }) => new Promise(resolve => {
         signal?.addEventListener("abort", () => { revoked = true; resolve({ discarded: true }) })
       }) })
@@ -110,7 +123,7 @@ test("Gemini ACP bundled lifecycle, session replay, permissions and stop", async
     expect(revoked).toBe(true)
     const holding = await turn("hold")
     for await (const event of holding.stream) { if (event.sessionToken) await holding.interrupt() }
-    await restarted.change("gemini", "disable")
+    await restarted.change(provider, "disable")
     expect(restarted.providers()).toEqual([])
   } finally {
     // Windows may release the CLI working directory just after process exit.
