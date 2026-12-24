@@ -74,17 +74,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15-intel
+          - os: macos-26
             platform: darwin
-            architecture: x64
-          - os: macos-15
-            platform: darwin
-            architecture: arm64
-          - os: windows-latest
-            platform: win32
-            architecture: x64
-          - os: windows-11-arm
-            platform: win32
             architecture: arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
