@@ -266,7 +266,7 @@ describe("CodexAppServerManager", () => {
     expect(threadStart?.params.serviceTier).toBe("fast")
     expect(turnStart?.params.effort).toBe(model === "gpt-6.3-astra" ? "persistent" : "xhigh")
     expect(turnStart?.params.serviceTier).toBe("fast")
-    expect(turnStart?.params.collaborationMode?.settings?.reasoning_effort).toBeNull()
+    expect(turnStart?.params.collaborationMode?.settings?.reasoning_effort).toBe(turnStart?.params.effort)
   })
 
   test.each([false, true])("maps context usage independently of debug collection (enabled=%s)", async enabled => {
