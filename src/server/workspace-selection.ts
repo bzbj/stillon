@@ -52,8 +52,9 @@ export class WorkspaceSelection {
       "SELECT target,label FROM workspace_grant WHERE parent=? AND source=? ORDER BY rowid DESC LIMIT 1"
     ).get(chat,source.projectId)
     if (!row) return
-    const [hostId,workspaceId] = row.target.split(":")
-    return {workspaceId:workspaceId!, ...(hostId ? {hostId} : {}), label:row.label}
+    const shared = row.target.startsWith("team:")
+    const [hostId,workspaceId] = (shared ? row.target.slice(5) : row.target).split(":")
+    return {...(shared ? {shared:true} : {}),workspaceId:workspaceId!, ...(hostId ? {hostId} : {}), label:row.label}
   }
 
   async targets(connected: boolean, valid: () => boolean) {

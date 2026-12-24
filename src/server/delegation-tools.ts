@@ -201,10 +201,11 @@ export class DelegationTools {
       const valid = () => this.agent.canContinueDelegation(chat) &&
         this.store.getChat(chat)?.projectId === source.projectId
       if (!valid()) throw Error("CONVERSATION_BUSY")
-      const label = await this.selection.resolve(chat,input,valid)
+      const info = {shared:false}
+      const label = await this.selection.resolve(chat,input,valid,info)
       if (label !== input.label || (source.provider && !["claude","codex"].includes(source.provider)) || source.planMode || (input.hostId && !this.supportsRemote()))
         throw Error("Workspace unavailable")
-      const target = (input.hostId ?? "") + ":" + input.workspaceId
+      const target = (info.shared ? "team:" : "") + (input.hostId ?? "") + ":" + input.workspaceId
       db.query("INSERT INTO workspace_grant(parent,source,request,fingerprint,target,label) VALUES(?,?,?,?,?,?)")
         .run(chat,source.projectId,input.requestId,fingerprint,target,label)
       try {
@@ -264,6 +265,8 @@ export class DelegationTools {
     }
     const grant = !selected && context.ownerSession && this.selection.grant(chat)
     if (grant) {
+      if (grant.shared && !["submit_task","get_task","list_delegations"].includes(name))
+        throw Error("Shared @ only permits new text tasks and their results")
       const destination = (grant.hostId ?? "") + ":" + grant.workspaceId
       const scoped = z.object({
         workspaceId:workspaceId.optional(), hostId:hostId.optional(),
@@ -348,6 +351,7 @@ export class DelegationTools {
         const destinationInfo = {shared:false}
         const targetLabel=await this.selection.resolve(chat,data,valid,destinationInfo)
         const team = destinationInfo.shared
+        if (grant && !!grant.shared !== team) throw Error("Select the workspace again")
         if (team && (data.conversationId || continueTaskId || data.provider)) throw Error("Shared @ supports only new text tasks with the target default agent")
         if (team) {
           if ((grant && grant.label !== targetLabel) || (selected && selected !== targetLabel)) throw Error("Workspace changed")
