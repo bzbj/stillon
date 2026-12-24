@@ -282,7 +282,7 @@ const SortableProjectGroup = memo(function SortableProjectGroup({
           <TooltipTrigger asChild>
             <span data-stillon-part="workspace-title" className="min-w-0 flex-1 truncate text-sm font-semibold leading-5">{projectTitle}</span>
           </TooltipTrigger>
-          <TooltipContent side="right" sideOffset={4}><p>{projectTitle}</p>{group.description && <p className="my-1 max-w-xs whitespace-pre-wrap break-words">{group.description}</p>}<p>{localPath}</p><p className="mt-1 opacity-70">{description}</p><p>{workspaceAction}</p></TooltipContent>
+          <TooltipContent side="right" sideOffset={4}><p>{projectTitle}</p>{group.description && <p className="my-1 max-w-xs whitespace-pre-wrap break-words">{group.description}</p>}{!guest && <p>{localPath}</p>}<p className="mt-1 opacity-70">{description}</p><p>{workspaceAction}</p></TooltipContent>
         </Tooltip>
       </button>
       {hasProjectMenu ? <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" className="size-7 shrink-0 rounded-lg text-muted-foreground" title="Workspace options" aria-label={`${projectTitle} workspace options`} onClick={openContextMenuFromButton}><MoreHorizontal className="size-4" /></Button></TooltipTrigger><TooltipContent side="right" sideOffset={4}>Workspace options</TooltipContent></Tooltip> : null}
