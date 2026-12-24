@@ -51,6 +51,14 @@ the entry has no dedicated operation. Browser columns assume owner access.
 
 ## Identity and access
 
+- **Tool discovery.** For both local and Connect turns, the host advertises
+  available workspace and schedule tools through the per-chat MCP bridge.
+  When a task supplies a fallback CLI prefix, append `help` to list
+  current tool names, or `help TOOL` for one description and input schema.
+  Both paths check the same turn context. Help has no side effects and
+  confers no access. An unavailable tool or expired authorization cannot
+  be bypassed by using the CLI.
+
 - **WebUI.** Owner access permits viewing delegation links in the source chat.
   The destination checks access again on open. A shared browser session is
   limited to its workspace and cannot inspect the owner's delegation list.
@@ -335,8 +343,19 @@ available file entries without conversation titles, message IDs or source
 history. Downloads always recheck current file access.
 
 ### 0.10 Preview 2
-Only first owner execution turns without a workspace entry receive organization guidance on loopback and Connect.
-The guidance is advisory. No extra job, task grant or file permission is created.
+Ordinary text turns pass the received body through unchanged, including the
+first turn without a workspace entry. The host does not append tool guides,
+CLI paths, past grants or replies. MCP tool schemas remain available separately.
+Selecting a target with the @ picker adds instructions for that turn alone.
+Typing a name does not select a target. Existing grant checks still apply.
+Owners can use `list_delegations` with `includeContext: true` to retrieve the
+current selection or permitted recent replies. With a selected target, use
+`get_task` for its individual results. The default list response is unchanged.
+Scheduled runs send the saved task prompt verbatim. Schedule metadata stays
+in the transcript and authorized tools remain available separately.
+Task interpretations, file-source grants and attachments retain their
+task-specific context.
+
 New Conversation offers one optional action at a time. Setup is for empty
 workspaces without an entry. Organize starts at five conversations and Dreaming
 at twenty. Dismissal and organize cooldown are local browser preferences.

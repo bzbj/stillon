@@ -192,7 +192,7 @@ describe("normalizeClaudeStreamMessage", () => {
 
 describe("attachment prompt helpers", () => {
   test("leaves turns without uploads unchanged", () => {
-    expect(buildPromptText("  Continue the report  ", [])).toBe("Continue the report")
+    expect(buildPromptText("  Continue the report  ", [])).toBe("  Continue the report  ")
   })
 
   test("appends a structured attachment hint block for all attachment kinds", () => {
@@ -1812,6 +1812,8 @@ describe("AgentCoordinator claude integration", () => {
       await send()
       await waitFor(()=>store.turnFinishedCount===3)
       expect(modes).toEqual([false,true,false])
+      expect(prompts[0]).toBe("Example")
+      expect(prompts[2]).toBe("Example")
       expect(prompts[1]).toContain("Missing index")
       expect(prompts[1]).not.toContain("<stillon-workspaces>")
     } finally { await coordinator.shutdown() }

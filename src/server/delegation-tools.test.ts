@@ -5,7 +5,15 @@ import { tmpdir } from "node:os"
 import { createHash } from "node:crypto"
 import { CodexTransportManager } from "./codex-transport"
 import { startStillOnServer } from "./server"
+import { delegationInstructions } from "./schedule-tools"
 import type { HarnessTurn } from "./harness-types"
+
+test("no default workspace instructions without an explicit target", () => {
+  expect(delegationInstructions()).toBe("")
+  const files = delegationInstructions("source:workspace")
+  expect(files).toContain("download_file")
+  expect(files).not.toMatch(/sha-?256/i)
+})
 
 test("owner tools delegate through two workspaces and verify a file without local setup", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "delegate-"))
@@ -129,7 +137,19 @@ test("owner tools delegate through two workspaces and verify a file without loca
       }),
     )
     try {
-      expect((await client.listTools()).tools.map((t) => t.name)).toContain("submit_task")
+      const names = (await client.listTools()).tools.map(t => t.name)
+      expect(names).toContain("submit_task")
+      expect(await rawCall("A", "help")).toEqual(names)
+      await expect(rawCall("A", "help", { tool: "unknown" })).rejects.toThrow("Tool unavailable")
+      const prompt = turns.mock.calls[0]![0].content
+      expect(prompt).toBe("test")
+      expect(names).toContain("set_schedule")
+      const help = Bun.spawn([process.execPath, path.resolve(import.meta.dir, "../../bin/stillon"), "schedule", "help", "submit_task"],
+        { env: config, stdout: "pipe", stderr: "pipe", stdin: "ignore" })
+      const info = await new Response(help.stdout).json()
+      expect(await help.exited).toBe(0)
+      expect(info.name).toBe("submit_task")
+      expect(info.inputSchema).toBeDefined()
       expect((await client.callTool({ name: "list_workspaces", arguments: {} })).isError).not.toBe(true)
     } finally {
       await client.close()
@@ -323,7 +343,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect(after.cards.map((c:any)=>c.taskId)).toEqual([sent.taskId])
     expect(after.links).toEqual([])
     await command({type:"chat.send",chatId:parent.id,content:"explain this",provider:"codex"})
-    expect(turns.mock.calls.at(-1)![0].content).toContain(result)
+    expect(turns.mock.calls.at(-1)![0].content).toBe("explain this")
+    expect((await rawCall("A","list_delegations",{includeContext:true})).replies).toContain(result)
     finish.at(-1)!()
 
     // @ sends a real source turn. Only that owner conversation can use the grant.
@@ -354,6 +375,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     finish[baseline]!()
     await Bun.sleep(100)
     await command({type:"chat.send",chatId:session.id,content:"While waiting, another question",provider:"codex"})
+    expect(turns.mock.calls.at(-1)![0].content).toBe("While waiting, another question")
     finish[baseline+1]!()
     await Bun.sleep(100)
     expect(finish.length).toBe(baseline+3)
@@ -370,7 +392,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await Bun.sleep(100)
     expect(finish.length).toBe(baseline+4)
     await command({type:"chat.send",chatId:session.id,content:"follow up",provider:"codex"})
-    expect(turns.mock.calls.at(-1)![0].content).toContain("self-contained")
+    expect(turns.mock.calls.at(-1)![0].content).toBe("follow up")
+    expect((await rawCall("A","list_delegations",{includeContext:true})).grant.workspaceId).toBe(c.id)
     finish.at(-1)!()
     await Bun.sleep(50)
     // Only another explicit picker action changes the grant. An old retry cannot undo it.
@@ -393,7 +416,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await Bun.sleep(50)
     const isolated = await app.store.createChat(a.id)
     await command({type:"chat.send",chatId:isolated.id,content:"@C",provider:"codex"})
-    expect(turns.mock.calls.at(-1)![0].content).not.toContain("self-contained")
+    expect(turns.mock.calls.at(-1)![0].content).toBe("@C")
     finish.at(-1)!()
   } finally {
     socket.close()

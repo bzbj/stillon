@@ -1,10 +1,8 @@
 import { geminiAttachments } from "./gemini-media"
-import { needsWorkspaceEntry } from "./workspace-entry"
-import { workspaceCare } from "../shared/workspace-care"
 import { checkDestination, DelegationBusyError, type Delegation } from "./delegation"
 import type { Schedule, ScheduleRun, ScheduleRunState } from "../shared/schedules"
 import type { ScheduleToolContext } from "./schedule-service"
-import { delegationInstructions, scheduleEnvironment, scheduleInstructions, type ScheduleBridgeConfig } from "./schedule-tools"
+import { bridgeInstructions, delegationInstructions, scheduleEnvironment, type ScheduleBridgeConfig } from "./schedule-tools"
 import { ClaudeStatistics } from "./claude-statistics"
 import { query, type CanUseTool, type EffortLevel, type PermissionResult, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk"
 import type {
@@ -353,7 +351,7 @@ export function buildAttachmentHintText(attachments: ChatAttachment[]) {
 export function buildPromptText(content: string, attachments: ChatAttachment[]) {
   const attachmentHint = buildAttachmentHintText(attachments)
   if (!attachmentHint) {
-    return content.trim()
+    return content
   }
 
   const trimmed = content.trim()
@@ -937,6 +935,7 @@ interface ChatRunControl {
 }
 
 interface StartTurnArgs {
+  workspaceSelected?: boolean
   review?: { runId:string; valid:()=>boolean }
   fileSource?: string
   delegation?: Delegation
@@ -1069,6 +1068,15 @@ export class AgentCoordinator {
 
   workspaceContext(chatId:string) {
     return this.isChatBusy(chatId) ? this.workspaceAccess.get(chatId) : undefined
+  }
+
+  async recentWorkspaceReplies(chatId: string) {
+    const context = this.workspaceContext(chatId)
+    if (!context || !("chain" in context) || !context.ownerSession || context.chain.length !== 1)
+      throw new Error("Owner turn required")
+    const replies = await this.workspaceReplyContext?.(chatId)
+    if (this.workspaceContext(chatId) !== context) throw new Error("Delegation ended")
+    return replies ?? ""
   }
 
   canContinueDelegation(chatId: string) {
@@ -1786,15 +1794,12 @@ export class AgentCoordinator {
     }
 
     const bridge = args.review ? undefined : this.getScheduleBridge?.(args.chatId)
-    const ownerTurn = args.scheduleAccess && !args.scheduledRun && !args.review && !args.delegation && !args.fileSource
-    const replies = ownerTurn ? await this.workspaceReplyContext?.(args.chatId).catch(()=>"") : ""
-    const instructions = bridge && this.workspaceAccess.has(args.chatId)
-      ? delegationInstructions(args.fileSource, ownerTurn ? this.workspaceGrant?.(args.chatId) : undefined)
-      : ""
-    const initialize = ownerTurn && !args.planMode && !hasExistingMessages && args.appendUserPrompt &&
-      await needsWorkspaceEntry(project.localPath)
-    const content = args.content + (initialize ? "\n\n" + workspaceCare : "") + (replies ?? "") + instructions +
-      (bridge && (args.scheduleAccess || args.scheduledRun) ? scheduleInstructions() : "")
+    // Tool availability is independent of prompt text. Only the picker can
+    // mark this turn as selected. An earlier grant never changes a normal send.
+    const grant = args.workspaceSelected ? this.workspaceGrant?.(args.chatId) : undefined
+    const instructions = bridge && this.workspaceAccess.has(args.chatId) && (args.fileSource || grant)
+      ? delegationInstructions(args.fileSource, grant) : ""
+    const content = instructions ? args.content + instructions + bridgeInstructions() : args.content
     let previousToolRequest = Promise.resolve()
     const onToolRequest = async (request: HarnessToolRequest): Promise<unknown> => {
       let release!: () => void
@@ -2080,7 +2085,7 @@ export class AgentCoordinator {
     }
   }
 
-  async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean; fileSource?: string; delegation?:Delegation }) {
+  async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean; workspaceSelected?: boolean; fileSource?: string; delegation?:Delegation }) {
     if (rawCommand.requireIdle && rawCommand.chatId && !this.canContinueDelegation(rawCommand.chatId))
       throw new DelegationBusyError("CONVERSATION_BUSY")
     const command = this.resolveSendDefaults(rawCommand)
@@ -2150,6 +2155,7 @@ export class AgentCoordinator {
         appendUserPrompt: true,
         profile,
         expectedGeneration: generation,
+        workspaceSelected: access?.workspaceSelected,
         fileSource: access?.fileSource,
         delegation: access?.delegation,
         scheduleAccess: access?.schedules === true,
