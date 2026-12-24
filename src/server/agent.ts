@@ -187,7 +187,7 @@ interface CodexManager {
 }
 
 interface AgentCoordinatorArgs {
-  workspaceGrant?: (chat:string)=>{workspaceId:string;hostId?:string;label:string}|undefined
+  workspaceGrant?: (chat:string)=>{workspaceId:string;hostId?:string;label:string;shared?:boolean}|undefined
   workspaceReplyContext?: (chat:string)=>Promise<string>
   getScheduleBridge?: (chatId: string) => ScheduleBridgeConfig | undefined
   onAnswerChange?: (chat:string)=>void

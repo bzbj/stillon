@@ -201,10 +201,11 @@ export class DelegationTools {
       const valid = () => this.agent.canContinueDelegation(chat) &&
         this.store.getChat(chat)?.projectId === source.projectId
       if (!valid()) throw Error("CONVERSATION_BUSY")
-      const label = await this.selection.resolve(chat,input,valid)
+      const info = {shared:false}
+      const label = await this.selection.resolve(chat,input,valid,info)
       if (label !== input.label || (source.provider && !["claude","codex"].includes(source.provider)) || source.planMode || (input.hostId && !this.supportsRemote()))
         throw Error("Workspace unavailable")
-      const target = (input.hostId ?? "") + ":" + input.workspaceId
+      const target = (info.shared ? "team:" : "") + (input.hostId ?? "") + ":" + input.workspaceId
       db.query("INSERT INTO workspace_grant(parent,source,request,fingerprint,target,label) VALUES(?,?,?,?,?,?)")
         .run(chat,source.projectId,input.requestId,fingerprint,target,label)
       try {
@@ -264,6 +265,8 @@ export class DelegationTools {
     }
     const grant = !selected && context.ownerSession && this.selection.grant(chat)
     if (grant) {
+      if (grant.shared && !["submit_task","get_task","list_delegations"].includes(name))
+        throw Error("Shared @ only permits new text tasks and their results")
       const destination = (grant.hostId ?? "") + ":" + grant.workspaceId
       const scoped = z.object({
         workspaceId:workspaceId.optional(), hostId:hostId.optional(),
@@ -345,8 +348,15 @@ export class DelegationTools {
         } else checkDestination(context, data.workspaceId)
         if (grant && data.conversationId)
           throw Error("Only the user-selected workspace and delegated threads are authorized")
-        const targetLabel=await this.selection.resolve(chat,data,valid)
-        if (grant) {
+        const destinationInfo = {shared:false}
+        const targetLabel=await this.selection.resolve(chat,data,valid,destinationInfo)
+        const team = destinationInfo.shared
+        if (grant && !!grant.shared !== team) throw Error("Select the workspace again")
+        if (team && (data.conversationId || continueTaskId || data.provider)) throw Error("Shared @ supports only new text tasks with the target default agent")
+        if (team) {
+          if ((grant && grant.label !== targetLabel) || (selected && selected !== targetLabel)) throw Error("Workspace changed")
+          await this.selection.confirm(chat,targetLabel,data.text,"Shared · new text task",valid)
+        } else if (grant) {
           if (grant.label !== targetLabel) throw Error("Workspace changed. Select it again.")
         } else if (selected) {
           if (selected!==targetLabel) throw Error("Workspace changed. Select it again.")
@@ -362,7 +372,7 @@ export class DelegationTools {
         this.sending.add(lock)
         try {
           const label = targetLabel
-          const mode = data.conversationId ? "chat:"+data.conversationId : newConversation ? "new" : continueTaskId ?? "auto"
+          const mode = team ? "new" : data.conversationId ? "chat:"+data.conversationId : newConversation ? "new" : continueTaskId ?? "auto"
           this.followups.track(chat,data.requestId,destination,label,data.text)
           const prior = this.events.planDelegation(chat,destination,data.requestId,mode,label+" · "+data.text.trim().replace(/\s+/g," ").slice(0,64))
           const prefix = data.hostId ? destination+":" : ""
@@ -379,6 +389,7 @@ export class DelegationTools {
           this.events.recordDelegation(chat,data.requestId,taskId,receipt.conversationUrl ?? (localTask ? "/chat/"+encodeURIComponent(localTask.chat) : null))
           const enabled=!data.hostId || receipt.delivery==="async"
           this.followups.accepted(chat,data.requestId,enabled)
+          if(team) return {taskId,delivery:"manual",instruction:"Poll get_task until complete. Shared tasks do not send automatic replies."}
           if(grant || followUp){
             return {taskId,delivery:enabled?"async":"manual",...(enabled?{followUp:modeRequested}:{})}
           }

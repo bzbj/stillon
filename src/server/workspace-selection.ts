@@ -19,7 +19,7 @@ const machine = z.object({
 const catalog = z.object({
   textDelivery: z.literal(1).optional(),
   computers: z.array(machine.extend({ workspaces: z.array(entry), status: z.string() })),
-  sharedWorkspaces: z.array(machine.merge(entry)),
+  sharedWorkspaces: z.array(machine.merge(entry).extend({teamAt:z.number().optional()})),
 })
 export const selection = z
   .object({
@@ -52,8 +52,9 @@ export class WorkspaceSelection {
       "SELECT target,label FROM workspace_grant WHERE parent=? AND source=? ORDER BY rowid DESC LIMIT 1"
     ).get(chat,source.projectId)
     if (!row) return
-    const [hostId,workspaceId] = row.target.split(":")
-    return {workspaceId:workspaceId!, ...(hostId ? {hostId} : {}), label:row.label}
+    const shared = row.target.startsWith("team:")
+    const [hostId,workspaceId] = (shared ? row.target.slice(5) : row.target).split(":")
+    return {...(shared ? {shared:true} : {}),workspaceId:workspaceId!, ...(hostId ? {hostId} : {}), label:row.label}
   }
 
   async targets(connected: boolean, valid: () => boolean) {
@@ -93,7 +94,7 @@ export class WorkspaceSelection {
           name: w.workspaceName,
           description: w.description,
           shared: true,
-          unavailable: true,
+          unavailable: !w.online || data.textDelivery !== 1 || w.teamAt !== 1,
         })
     }
     for (const t of targets) {
@@ -110,7 +111,7 @@ export class WorkspaceSelection {
     return { targets, partial, recent }
   }
 
-  async resolve(parent: string, input: { hostId?: string; workspaceId: string }, valid: () => boolean) {
+  async resolve(parent: string, input: { hostId?: string; workspaceId: string }, valid: () => boolean, selected?: {shared:boolean}) {
     const { targets } = await this.targets(!!input.hostId, valid)
     const matches = targets.filter((t) => targetKey(t) === targetKey(input))
     const target = matches[0]
@@ -122,6 +123,7 @@ export class WorkspaceSelection {
       (!target.hostId && this.store.requireChat(parent).projectId === target.workspaceId)
     )
       throw Error("Workspace unavailable")
+    if (selected) selected.shared = !!target.shared
     return [target.machine, target.name, target.disambiguator].filter(Boolean).join(" · ")
   }
   proposal(chat: string) {
