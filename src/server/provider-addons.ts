@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { geminiModelsSchema } from "../shared/gemini-models"
+import { mkdir, mkdtemp, rm, readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { ADDON_API, BUNDLED_INTEGRATIONS, MAX_ADDON_BYTES, addonManifestSchema, type AddonManifest, type AddonPackage, type AddonSnapshot } from "../shared/provider-addons"
 import type { AgentProvider, ProviderCatalogEntry } from "../shared/types"
@@ -21,6 +22,9 @@ export function parseAddonPackage(value: unknown): AddonPackage {
 }
 
 export class ProviderAddons {
+  private geminiModels: { id: string; label: string }[] = []
+  private geminiRefresh?: Promise<void>
+  private lastDiscovery = 0
   private records = new Map<string, RecordEntry>()
   private leases = new Map<string, number>()
   private mutating = false
@@ -39,7 +43,7 @@ export class ProviderAddons {
     try {
       const saved = JSON.parse(await readFile(path.join(this.root, "installed.json"), "utf8"))
       if (saved.schema !== 1 || !saved.installations || typeof saved.installations !== "object") throw new Error("Invalid add-on registry.")
-      for (const [id, installation] of Object.entries(saved.installations) as [string, Installation][]) {
+      for (const [id, installation] of Object.entries({ ...saved.installations, ...(saved.gemini ? { gemini: saved.gemini } : {}) }) as [string, Installation][]) {
         if (id === "codebuddy") continue
         if (!isAddonProvider(id) || !installation || !safeVersion(installation.version) || typeof installation.enabled !== "boolean"
           || (installation.previousVersion !== undefined && !safeVersion(installation.previousVersion))) throw new Error("Invalid add-on registry entry.")
@@ -54,6 +58,9 @@ export class ProviderAddons {
         this.records.clear(); this.loadError = "The add-on registry is damaged. Restore its backup before changing packages."
       }
     }
+    try {
+      this.geminiModels = geminiModelsSchema.parse(JSON.parse(await readFile(path.join(this.root, "gemini-models.json"), "utf8")))
+    } catch { /* A missing or damaged cache can be rediscovered. */ }
     if (bundledDirectory && !this.loadError) await this.initializeBundled(bundledDirectory)
   }
 
@@ -110,7 +117,9 @@ export class ProviderAddons {
   private async save(records: Map<string, RecordEntry>) {
     await mkdir(this.root, { recursive: true })
     const file = path.join(this.root, "installed.json"), temporary = path.join(this.root, `installed-${randomUUID()}.tmp`)
-    await writeFile(temporary, JSON.stringify({ schema: 1, installations: Object.fromEntries([...records].map(([id, record]) => [id, record.installation])) }) + "\n", { flag: "wx" })
+    // Older releases reject unknown IDs inside installations on rollback.
+    const { gemini, ...installations } = Object.fromEntries([...records].map(([id, record]) => [id, record.installation]))
+    await writeFile(temporary, JSON.stringify({ schema: 1, installations, gemini }) + "\n", { flag: "wx" })
     await rename(temporary, file)
     this.records = records; this.changed()
   }
@@ -131,6 +140,8 @@ export class ProviderAddons {
     })
   }
   private catalog(manifest: AddonManifest): ProviderCatalogEntry {
+    if (manifest.id === "gemini") return { ...manifest.catalog, capabilities: manifest.capabilities,
+      models: [...manifest.catalog.models, ...this.geminiModels.map(model => ({ ...model, supportsEffort: false }))] }
     const policy = manifest.capabilities.modelManagement ? this.modelPolicies.get(manifest.id) : undefined
     return { ...manifest.catalog, ...(policy ? { models: policy.models.map(model => ({ ...model,
       efforts: [{ id: "default", label: "Harness default" }, ...model.efforts] })), defaultModel: policy.defaultModel, defaultEffort: "default" } : {}), capabilities: manifest.capabilities }
@@ -184,7 +195,7 @@ export class ProviderAddons {
   require(provider: AgentProvider) {
     const record = this.records.get(provider)
     if (!record?.manifest || !record.installation.enabled || record.error || this.loadError || this.bundleErrors.has(provider)) {
-      throw new Error(this.bundleErrors.get(provider) ?? record?.error ?? this.loadError ?? "Enable DeepSeek Harness in Settings → Advanced → Integrations to continue this chat.")
+      throw new Error(this.bundleErrors.get(provider) ?? record?.error ?? this.loadError ?? `Enable ${provider === "gemini" ? "Gemini CLI" : "DeepSeek Harness"} in Settings → Advanced → Integrations to continue this chat.`)
     }
     return record.manifest
   }
@@ -260,6 +271,34 @@ export class ProviderAddons {
       return { client, manifest, release }
     } catch (error) { try { if (client) await client.close() } finally { release(); if (exclusive) this.mutating = false } throw error }
   }
+  async refreshGeminiModels(force: boolean) {
+    this.require("gemini")
+    if (!force && Date.now() - this.lastDiscovery < 15 * 60_000) return
+    this.geminiRefresh ??= this.discoverGeminiModels().finally(() => { this.geminiRefresh = undefined })
+    await this.geminiRefresh
+  }
+
+  private async discoverGeminiModels() {
+    const { client, release } = await this.acquire("gemini")
+    let cwd: string | undefined
+    try {
+      // Discovery never starts inside the user's active workspace.
+      cwd = await mkdtemp(path.join(this.root, "gemini-probe-"))
+      const models = geminiModelsSchema.parse(await client.call("models", { cwd }, 50000))
+      const temporary = path.join(this.root, randomUUID() + ".tmp")
+      await writeFile(temporary, JSON.stringify(models), { flag: "wx", mode: 0o600 })
+      await rename(temporary, path.join(this.root, "gemini-models.json"))
+      this.geminiModels = models
+      this.lastDiscovery = Date.now()
+      this.changed()
+    } finally {
+      try { await client.close() } finally {
+        release()
+        if (cwd) await rm(cwd, { recursive: true, force: true }).catch(() => {})
+      }
+    }
+  }
+
   async status(provider: AgentProvider, local: boolean): Promise<ProviderSetupStatus> {
     let acquired: Awaited<ReturnType<ProviderAddons["acquire"]>> | undefined
     try {

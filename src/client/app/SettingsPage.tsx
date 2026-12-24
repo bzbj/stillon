@@ -1122,18 +1122,19 @@ export type OnboardingProgress = {
   codexChecked: boolean
   claudeChecked: boolean
   deepseekChecked?: boolean
+  geminiChecked?: boolean
 }
 
 type OnboardingCopyStatus = "idle" | "copied" | "error"
 
 export function getOnboardingCompletedTaskCount(
   progress: OnboardingProgress,
-  readiness: { localServiceReady: boolean; codexReady: boolean; claudeReady: boolean; deepseekReady?: boolean }
+  readiness: { localServiceReady: boolean; codexReady: boolean; claudeReady: boolean; deepseekReady?: boolean; geminiReady?: boolean }
 ) {
   return [
     progress.nameConfirmed,
     readiness.localServiceReady,
-    (progress.codexChecked && readiness.codexReady) || (progress.claudeChecked && readiness.claudeReady) || (progress.deepseekChecked && readiness.deepseekReady),
+    (progress.codexChecked && readiness.codexReady) || (progress.claudeChecked && readiness.claudeReady) || (progress.deepseekChecked && readiness.deepseekReady) || (progress.geminiChecked && readiness.geminiReady),
   ].filter(Boolean).length
 }
 
@@ -2731,7 +2732,7 @@ function OwnerSettingsPage() {
                       onStatus={observeEngineStatus} onUse={async provider => { await handleWriteAppSettings({ defaultProvider: provider }) }} />
                     {!setupComplete && <Link className="inline-block py-3 text-sm underline" to="/settings/welcome">Return to setup</Link>}
                     {isAddonProvider(providerTab) && state.availableProviders.some(provider => provider.id === providerTab) && <div>
-                      <SettingsRow title="DeepSeek Harness Defaults" alignStart>
+                      <SettingsRow title={providerTab === "gemini" ? "Gemini CLI Defaults" : "DeepSeek Harness Defaults"} alignStart>
                         <ChatPreferenceControls availableProviders={state.availableProviders} selectedProvider={providerTab} showProviderPicker={false} providerLocked
                           model={normalizeAddonPreference(providerTab, providerDefaults[providerTab]).model}
                           modelOptions={normalizeAddonPreference(providerTab, providerDefaults[providerTab]).modelOptions}

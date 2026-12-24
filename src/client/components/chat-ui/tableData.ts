@@ -22,6 +22,24 @@ function decode(bytes: Uint8Array, encoding: string) {
   return { text: new TextDecoder(encoding).decode(bytes), encoding }
 }
 
+// Papa selects one line ending per file. Normalize mixed record separators
+// without changing CRLF inside quoted cells or quotes in unquoted text.
+function tsvRecords(text: string) {
+  if (!text.includes("\r\n") || !/(^|[^\r])\n/.test(text)) return text
+  let quoted = false, start = 0
+  const chunks: string[] = []
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '"') {
+      if (quoted && text[i + 1] === '"') i++
+      else if (quoted || !i || text[i - 1] === "\t" || text[i - 1] === "\n") quoted = !quoted
+    } else if (!quoted && text[i] === "\r" && text[i + 1] === "\n") {
+      chunks.push(text.slice(start, i))
+      start = i + 1
+    }
+  }
+  return chunks.join("") + text.slice(start)
+}
+
 function delimited(bytes: Uint8Array, kind: "csv" | "tsv", choice: string): TableResult {
   const { text, encoding } = decode(bytes, choice)
   if (text.includes("\0")) throw Error("无法识别编码，请切换字符编码。")
@@ -29,7 +47,7 @@ function delimited(bytes: Uint8Array, kind: "csv" | "tsv", choice: string): Tabl
   let width = 0,
     count = 0
   const separator = kind === "csv" && text.match(/^sep=([,;|\t])\r?\n/i)
-  const source = separator ? text.slice(separator[0].length) : text
+  const source = kind === "tsv" ? tsvRecords(text) : separator ? text.slice(separator[0].length) : text
   Papa.parse<string[]>(source, {
     delimiter: kind === "tsv" ? "\t" : separator ? separator[1] : "",
     delimitersToGuess: [",", ";", "\t"],

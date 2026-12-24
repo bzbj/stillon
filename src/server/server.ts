@@ -859,6 +859,18 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             }
           }
 
+          if (url.pathname === "/api/addons/gemini/models") {
+            if (req.method !== "POST") return new Response(null, { status: 405 })
+            if (sharedWorkspaceId || (ingress.kind !== "remote" && (ingress.kind !== "local" ||
+                !req.headers.has("origin") || (auth ? !auth.validateOrigin(req) : req.headers.get("origin") !== url.origin))))
+              return new Response(null, { status: 403 })
+            try {
+              await addons.refreshGeminiModels(url.searchParams.get("force") === "1")
+              return Response.json({ ok: true })
+            } catch {
+              return Response.json({ error: "Check Gemini CLI sign-in and retry." }, { status: 409 })
+            }
+          }
           const addonResponse = await handleProviderAddons(req, url, addons, ingress.kind === "local")
           if (addonResponse) return addonResponse
           if (url.pathname === "/api/codex-sources") {

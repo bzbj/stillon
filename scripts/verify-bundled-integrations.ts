@@ -21,7 +21,7 @@ if (process.argv[2] === "--child") {
   }
   try {
     const fresh = await snapshot()
-    assert.deepEqual(fresh.addons.map((item: any) => [item.id, item.enabled, item.bundled]), [["deepseek", false, true]])
+    assert.deepEqual(fresh.addons.map((item: any) => [item.id, item.enabled, item.bundled]), [["deepseek", false, true], ["gemini", false, true]])
     assert.deepEqual(fresh.providers.map((item: any) => item.id), ["claude", "codex"])
     if (["win32", "darwin"].includes(process.platform) && ["x64", "arm64"].includes(process.arch)) {
       assert(fresh.addons.every((item: any) => item.compatible), "the bundled integration must support this Windows or Mac host")
@@ -31,12 +31,14 @@ if (process.argv[2] === "--child") {
     if (fresh.addons.every((item: any) => item.compatible)) {
       await change("deepseek", "enable")
       assert.deepEqual((await snapshot()).providers.map((item: any) => item.id), ["claude", "codex", "deepseek"])
+      await change("gemini", "enable")
       // Real host restart with the same isolated data. No vendor process is needed.
       await app.stop(); app = await startStillOnServer(options)
-      assert.deepEqual((await snapshot()).addons.map((item: any) => [item.id, item.enabled]), [["deepseek", true]])
+      assert.deepEqual((await snapshot()).addons.map((item: any) => [item.id, item.enabled]), [["deepseek", true], ["gemini", true]])
+      await change("gemini", "disable")
       await change("deepseek", "disable")
     }
-    console.log("PASS: packaged server includes the disabled DeepSeek integration; owner toggles and restart persistence work without source builds or vendor CLIs.")
+    console.log("PASS: packaged server includes the disabled DeepSeek and Gemini integrations; owner toggles and restart persistence work without source builds or vendor CLIs.")
   } finally { await app.stop() }
   process.exit(0)
 } else {
@@ -49,7 +51,7 @@ if (process.argv[2] === "--child") {
   // Exercise the archive's regular files, not Bun install's staging hardlinks.
   const manifest = process.argv[2] ? await verifyBundle(runtime, target) : await unpackBundle(
     await Bun.file(path.resolve("dist/desktop/release", artifactName(pkg.version, target.platform, target.architecture))).bytes(), runtime, target)
-  for (const id of ["deepseek"]) {
+  for (const id of ["deepseek", "gemini"]) {
     const file = `dist/integrations/${id}.stillon-addon`
     assert(file in manifest.files, "adapter must be sealed in desktop runtime manifest")
     const bundle = JSON.parse(await readFile(path.join(runtime, file), "utf8"))

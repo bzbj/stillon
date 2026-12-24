@@ -1,3 +1,4 @@
+import { geminiAttachments } from "./gemini-media"
 import { needsWorkspaceEntry } from "./workspace-entry"
 import { workspaceCare } from "../shared/workspace-care"
 import { checkDestination, DelegationBusyError, type Delegation } from "./delegation"
@@ -1277,10 +1278,10 @@ export class AgentCoordinator {
     type Base = { model: string; modelOptions?: object; permissionMode?: string }
     const configured: Base | undefined = (defaults.providerDefaults as unknown as Partial<Record<AgentProvider, Base>>)[provider]
     let base: Partial<Base> | undefined = last ?? configured
-    // An add-on offers whatever is enabled right now. A remembered or stored choice it no longer
-    // offers (including a built-in placeholder) is dropped so the add-on applies its own default.
+    // DeepSeek drops obsolete placeholders. Gemini keeps the selected model
+    // so a stale listing cannot silently reroute a prompt to another model.
     const addonCatalog = isAddonProvider(provider) ? this.addons?.getCatalog(provider) : undefined
-    if (base && addonCatalog) {
+    if (base && addonCatalog && provider !== "gemini") {
       const find = (id: string | undefined) => addonCatalog.models.find((candidate) => candidate.id === id || candidate.aliases?.includes(id ?? ""))
       const chosen = find(command.model ?? base.model)
       const effort = (base.modelOptions as { reasoningEffort?: string } | undefined)?.reasoningEffort
@@ -1763,6 +1764,7 @@ export class AgentCoordinator {
       throw new Error("Workspace not found")
     }
 
+    const uploads = args.provider === "gemini" ? await geminiAttachments(project.localPath, args.attachments) : undefined
     if (args.appendUserPrompt) {
       const userPromptEntry = timestamped(
         { kind: "user_prompt", content: args.content, attachments: args.attachments, steered: args.steered, ...(args.scheduledRun ? { scheduleSource: { kind: "schedule" as const, scheduleId: args.scheduledRun.scheduleId, name: args.scheduledRun.name, runId: args.scheduledRun.id } } : {}) },
@@ -1843,7 +1845,8 @@ export class AgentCoordinator {
     if (isAddonProvider(args.provider)) {
       if (chat.pendingForkSessionToken) throw new Error("Add-on session forking is not supported. Start a new chat instead.")
       if (!this.addons) throw new Error("Install and enable the provider add-on in Settings → Add-ons.")
-      turn = await this.addons.startTurn(args.provider, { cwd: project.localPath, content: buildPromptText(content, args.attachments),
+      turn = await this.addons.startTurn(args.provider, { cwd: project.localPath, content: buildPromptText(content, uploads?.other ?? args.attachments),
+        media: uploads?.media,
         applicationEnvironment: scheduleEnvironment(bridge),
         model: args.model, effort: args.effort, sessionToken: chat.sessionToken,
         collectStatistics: this.store.shouldCollectStatistics(args.chatId),

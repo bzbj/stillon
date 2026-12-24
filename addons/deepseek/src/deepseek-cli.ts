@@ -1,3 +1,5 @@
+import { cliCommand as deepSeekCommand } from "../../cli-command"
+export { deepSeekCommand }
 import { execFile, spawn } from "node:child_process"
 import { homedir } from "node:os"
 import path from "node:path"
@@ -5,19 +7,6 @@ import { promisify } from "node:util"
 import { findCliExecutable } from "../../../src/server/cli-environment"
 
 const exec = promisify(execFile)
-const quote = (value: string) => `'${value.replaceAll("'", "''")}'`
-
-/** Launch the documented CLI, including Desktop's public Windows shim. */
-export function deepSeekCommand(executable: string, args: string[], environment: NodeJS.ProcessEnv, platform = process.platform) {
-  if (platform === "win32" && /\.(cmd|bat|ps1)$/iu.test(executable)) {
-    const script = `& ${[executable, ...args].map(quote).join(" ")}; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }`
-    return {
-      command: path.win32.join(environment.SystemRoot ?? "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe"),
-      args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
-    }
-  }
-  return { command: executable, args }
-}
 
 export function deepSeekCandidates(environment: NodeJS.ProcessEnv, platform = process.platform): string[] {
   const p = platform === "win32" ? path.win32 : path.posix

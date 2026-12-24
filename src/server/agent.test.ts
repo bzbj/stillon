@@ -2243,7 +2243,7 @@ function createFakeStore() {
     id: "chat-1",
     projectId: "project-1",
     title: "New Chat",
-    provider: null as "claude" | "codex" | "deepseek" | null,
+    provider: null as "claude" | "codex" | "deepseek" | "gemini" | null,
     lastTurnPreferences: null as ChatTurnPreferences | null,
     planMode: false,
     sessionToken: null as string | null,
@@ -2274,7 +2274,7 @@ function createFakeStore() {
     async hasMessages() {
       return this.messages.length > 0
     },
-    async setChatProvider(_chatId: string, provider: "claude" | "codex" | "deepseek") {
+    async setChatProvider(_chatId: string, provider: "claude" | "codex" | "deepseek" | "gemini") {
       chat.provider = provider
     },
     async setChatTurnPreferences(_chatId: string, preferences: ChatTurnPreferences) {

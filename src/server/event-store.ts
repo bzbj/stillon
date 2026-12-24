@@ -61,7 +61,7 @@ function normalizeSidebarProjectOrder(value: unknown) {
 }
 
 function cloneChatTurnPreferences(preferences: ChatTurnPreferences): ChatTurnPreferences {
-  if (preferences.provider === "deepseek") return { ...preferences, modelOptions: { ...preferences.modelOptions } }
+  if (preferences.provider === "deepseek" || preferences.provider === "gemini") return { ...preferences, modelOptions: { ...preferences.modelOptions } }
   return preferences.provider === "claude"
     ? { ...preferences, modelOptions: { ...preferences.modelOptions } }
     : { ...preferences, modelOptions: { ...preferences.modelOptions } }
@@ -72,7 +72,7 @@ function sameChatTurnPreferences(left: ChatTurnPreferences | null | undefined, r
     && left.model === right.model
     && left.permissionMode === right.permissionMode
     && left.modelOptions.reasoningEffort === right.modelOptions.reasoningEffort
-    && (left.provider === "deepseek" ? right.provider === "deepseek" : left.provider === "claude"
+    && (left.provider === "deepseek" || left.provider === "gemini" ? right.provider === left.provider : left.provider === "claude"
       ? right.provider === "claude" && left.modelOptions.contextWindow === right.modelOptions.contextWindow && left.modelOptions.fastMode === right.modelOptions.fastMode
       : right.provider === "codex" && left.modelOptions.fastMode === right.modelOptions.fastMode)
 }

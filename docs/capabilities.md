@@ -379,3 +379,31 @@ Binary Word uses the same local and Connect preview target grants and size limit
 Only authorized original bytes reach the browser. A bounded-time worker parses DOC
 and a sandboxed frame displays sanitized markup. Unsupported documents can still
 be opened locally or downloaded remotely. No conversion, editing or upload.
+
+## Gemini CLI integration
+
+The local owner enables or disables Gemini under `/api/addons` and can select
+an executable under `/api/provider-setup/gemini/executable`. Remote mutation
+is denied. The provider catalog exposes Gemini only while enabled and compatible.
+Existing workspace and chat grants govern sending, stopping, reading and
+responding to the current tool request through loopback and Connect. A reply
+must match the active chat and pending tool ID. Revoked or stale replies grant
+no access. The adapter provides no ACP client filesystem, terminal or MCP
+servers. The CLI retains its own local tools and trust policy.
+
+The local owner and authenticated Connect owner can request model discovery at
+`POST /api/addons/gemini/models`. Concurrent requests share one isolated CLI
+session. Shared workspace callers can read the published catalog through
+`GET /api/providers` but cannot refresh it. A failed refresh preserves the
+last successful list. The selected model must be available in the target
+session before the prompt is sent.
+
+Gemini receives uploaded media bytes over ACP. The host checks the current
+project upload directory, file type, size and link status before reading.
+Media is limited to 12 MiB combined per turn. Ordinary files keep the existing
+workspace reference behavior. A missing ACP media capability fails the turn.
+
+The host persists the Gemini session ID per chat. A reconnect reads StillOn
+history without resending. Failed resume never starts a replacement session.
+Cancel requests ACP cancellation before process cleanup. Retry only after the
+prior process exits. See [setup and limits](provider-add-on-packages.md#gemini-cli-over-acp).

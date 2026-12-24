@@ -1,3 +1,4 @@
+import { notifyAddonsChanged } from "../../hooks/useProviderCatalog"
 import { codexEffortLabel } from "../../../shared/codex-model-policy"
 import { useState, type ComponentType, type SVGProps } from "react"
 import { Bot, Box, Brain, Gauge, LockOpen, Shield, ShieldCheck, ShieldQuestion, ShieldX, SquareMenu, SquareMinus, Wrench, Zap } from "lucide-react"
@@ -64,6 +65,7 @@ function OpenAIIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
 export const PROVIDER_ICONS: Record<AgentProvider, IconComponent> = {
   claude: AnthropicIcon,
   codex: OpenAIIcon,
+  gemini: Bot,
   deepseek: Bot,
 }
 
@@ -203,6 +205,23 @@ export function ChatPreferenceControls({
   compactOnMobile,
   className,
 }: ChatPreferenceControlsProps) {
+  const [discovery, setDiscovery] = useState<"idle" | "pending" | "failed" | "shared">("idle")
+  if (selectedProvider === "gemini") {
+    modelRefresh = {
+      pending: discovery === "pending", failed: discovery === "failed", added: [],
+      async run(force) {
+        if (discovery === "pending" || discovery === "shared") return
+        setDiscovery("pending")
+        try {
+          const response = await fetch("/api/addons/gemini/models" + (force ? "?force=1" : ""), { method: "POST" })
+          if (response.status === 403) { setDiscovery("shared"); return }
+          if (!response.ok) throw new Error()
+          notifyAddonsChanged()
+          setDiscovery("idle")
+        } catch { setDiscovery("failed") }
+      },
+    }
+  }
   const providerConfig = availableProviders.find((provider) => provider.id === selectedProvider) ?? getProviderCatalog(selectedProvider)
   const addonEfforts = providerConfig.models.find(candidate => candidate.id === model)?.efforts ?? providerConfig.efforts
   const ProviderIcon = PROVIDER_ICONS[selectedProvider]
@@ -217,7 +236,7 @@ export function ChatPreferenceControls({
   const fastMode = (claudeModelOptions ?? codexModelOptions)?.fastMode
   const selectedContextWindow = claudeModelOptions?.contextWindow ?? CLAUDE_CONTEXT_WINDOW_OPTIONS[0].id
   const ContextWindowIcon = selectedContextWindow === "1m" ? SquareMenu : SquareMinus
-  const permissionOptions = isAddonProvider(selectedProvider) ? DEEPSEEK_PERMISSION_OPTIONS.filter(option => !providerConfig.capabilities || providerConfig.capabilities.permissions.some(id => id === option.id)) : selectedProvider === "claude" ? CLAUDE_PERMISSION_OPTIONS : CODEX_PERMISSION_OPTIONS
+  const permissionOptions = selectedProvider === "gemini" ? [{ id: "request" as const, label: "CLI approvals", description: "Uses local Gemini policies. StillOn asks when the CLI requests permission." }] : isAddonProvider(selectedProvider) ? DEEPSEEK_PERMISSION_OPTIONS.filter(option => !providerConfig.capabilities || providerConfig.capabilities.permissions.some(id => id === option.id)) : selectedProvider === "claude" ? CLAUDE_PERMISSION_OPTIONS : CODEX_PERMISSION_OPTIONS
   const defaultPermissionMode = isAddonProvider(selectedProvider) ? "request" : selectedProvider === "claude" ? DEFAULT_CLAUDE_PERMISSION_MODE : DEFAULT_CODEX_PERMISSION_MODE
   const selectedPermission = permissionOptions.find((option) => option.id === (permissionMode ?? defaultPermissionMode)) ?? permissionOptions[0]
 
@@ -302,12 +321,12 @@ export function ChatPreferenceControls({
             />
           )
         })}
-        {modelRefresh && <div className="border-t p-1">
+        {modelRefresh && !(selectedProvider === "gemini" && discovery === "shared") && <div className="border-t p-1">
           <button type="button" className="w-full rounded px-2 py-1 text-left text-sm hover:bg-muted disabled:opacity-60"
             disabled={modelRefresh.pending} onClick={() => modelRefresh.run(true)}>
             {modelRefresh.pending ? "Refreshing…" : "Refresh models"}
           </button>
-          {modelRefresh.failed && <p role="status" className="px-2 text-xs text-muted-foreground">Refresh failed. Showing saved models.</p>}
+          {modelRefresh.failed && <p role="status" className="px-2 text-xs text-muted-foreground">{selectedProvider === "gemini" ? "Refresh failed. Check Gemini CLI sign-in. Saved models remain available." : "Refresh failed. Showing saved models."}</p>}
         </div>}
         </>}
       </InputPopover>
