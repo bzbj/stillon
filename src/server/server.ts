@@ -8,6 +8,7 @@ import { localAgent } from "./local-agent"
 import { agentFiles } from "./agent-files"
 import { WorkspaceEvents } from "./workspace-events"
 import { normalizeQuickCommands } from "../shared/quick-commands"
+import { teamAt } from "./team-at"
 import { handleWorkspaceSharing } from "./workspace-sharing"
 import { workspaceHttpAllowed } from "./workspace-access"
 import { ClaudeModelPolicyManager, type ClaudeModelDiscoveryOptions } from "./claude-model-policy-manager"
@@ -176,6 +177,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const providerCliSettings = new ProviderCliSettings(store.dataDir)
   const remoteOperations = new RemoteOperations(store.dataDir)
   const workspaceEvents = new WorkspaceEvents(store.dataDir)
+  const team = teamAt(workspaceEvents.db)
   const codexModelPolicy = new CodexModelPolicyManager(store.dataDir, {
     ...options.codexModelDiscovery,
     getEnvironment: () => getAgentEnvironment(),
@@ -529,7 +531,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             if (ingress instanceof Response) return ingress
             const sharedWorkspaceId = ingress.kind === "remote" ? ingress.workspaceId : undefined
             if (sharedWorkspaceId && !workspaceHttpAllowed(url, req.method, sharedWorkspaceId)) return Response.json({ error: "WORKSPACE_ONLY" }, { status: 403 })
-            if (url.pathname === "/api/workspace-sharing") return await handleWorkspaceSharing(req, ingress, connector, store) ?? new Response(null, { status: 404 })
+            if (url.pathname === "/api/workspace-sharing") return await handleWorkspaceSharing(req, ingress, connector, store, team) ?? new Response(null, { status: 404 })
             if (url.pathname.startsWith(LOCAL_PREVIEW_ASSET_PREFIX)) {
               const resource = ["GET", "HEAD"].includes(req.method) ? previewResources.resolve(url.pathname) : null
               if (!resource) return new Response("Preview expired or unavailable", { status: 403 })
@@ -759,7 +761,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             const project = store.getProject(projectId)
             if (!project) return new Response(null, { status: 404 })
             const response = (data: unknown) => Response.json(data, { headers: { "Cache-Control": "no-store" } })
-            if (workspaceRead[2] === "introduction") return response(catalogEntry(project))
+            if (workspaceRead[2] === "introduction") {
+              const member = url.searchParams.get("teamMember")
+              const host = connector?.status().hostId
+              const allowed = host && member && ingress.kind === "remote" && ingress.workspaceId === projectId &&
+                ingress.actorId !== ingress.ownerId && team.allows(host,projectId,member)
+              return response({...catalogEntry(project), ...(allowed ? {teamAt:1} : {})})
+            }
             if (workspaceRead[2] === "events") {
               const taskRun = url.searchParams.get("taskRun")
               if (taskRun) {

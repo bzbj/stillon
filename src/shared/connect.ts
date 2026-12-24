@@ -82,7 +82,7 @@ export interface AccessLease {
 }
 
 export interface WorkspaceSharingSnapshot {
-  workspaces: { workspaceId: string; title: string; members: { id: string; email: string; status: "pending" | "joined"; invitationUrl: string }[] }[]
+  workspaces: { workspaceId: string; title: string; members: { id: string; email: string; status: "pending" | "joined"; teamAt?: boolean; invitationUrl: string }[] }[]
 }
 export interface SharedWorkspaceEntry {
   id: string; hostId: string; machineName: string; workspaceId: string; workspaceName: string; name: string;

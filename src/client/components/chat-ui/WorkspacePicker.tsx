@@ -68,7 +68,7 @@ export function WorkspacePicker({
         t.machine,
         duplicate ? targetKey(t) : "",
         t.description,
-        t.shared ? "Shared · view only" : t.unavailable ? "Unavailable" : "",
+        t.shared ? (t.unavailable ? "Shared · view only" : "Shared · new text task") : t.unavailable ? "Unavailable" : "",
       ]
         .filter(Boolean)
         .join(" · "),
