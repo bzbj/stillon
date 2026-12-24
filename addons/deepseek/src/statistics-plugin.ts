@@ -1,6 +1,7 @@
 /** Runs inside the user's DSH SDK runtime. Values come from its original projections. */
 export const name = "stillon-session-statistics"
-export const inject = ["sessionProjections", "sdkSessionActivation"]
+// DSH 0.2.1 exposes projections without sdkSessionActivation.
+export const inject = ["sessionProjections"]
 interface Session { id: string }
 interface Context {
   sessionProjections: {

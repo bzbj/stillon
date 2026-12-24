@@ -11,7 +11,7 @@ import { createMacIntegrationCliFixture } from "./macos-integration-fixture"
 if (!process.argv.includes("--run") || process.platform !== "darwin") throw new Error("Pass --run on macOS with the pinned public CLIs installed in test-artifacts/macos-cli.")
 const root = path.resolve("test-artifacts/macos-integrations", crypto.randomUUID())
 await mkdir(root, { recursive: true })
-const fixture = await createMacIntegrationCliFixture(root), data = path.join(root, "data"), bundles = path.join(root, "bundled")
+const fixture = await createMacIntegrationCliFixture(root, process.env.STILLON_TEST_DSH_DIR), data = path.join(root, "data"), bundles = path.join(root, "bundled")
 try {
   await buildBundledIntegrations(bundles)
   let manager = new ProviderAddons(data, () => fixture.environment); await manager.initialize(bundles)
@@ -32,7 +32,9 @@ try {
     console.log(`PASS ${process.arch}: ${provider} real public CLI runs without debug statistics`)
     for (const marker of ["MAC_TEXT", "MAC_RESUME", "MAC_READ", "MAC_QUESTION", "MAC_HOLD"]) {
       let questions = 0
-      const turn = await manager.startTurn(provider, { collectStatistics: true, cwd: fixture.workspace, content: marker, model, sessionToken: token, permissionMode: "request",
+      // Restore the same session under narrower permissions after a full-access turn.
+      const permissionMode = marker === "MAC_TEXT" ? "full" : "request"
+      const turn = await manager.startTurn(provider, { collectStatistics: true, cwd: fixture.workspace, content: marker, model, sessionToken: token, permissionMode,
         onToolRequest: async request => {
           questions++
           assert.equal(request.tool.toolKind, "ask_user_question")

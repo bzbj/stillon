@@ -4,6 +4,13 @@
 recovery require the corresponding endpoint updates.
 Availability depends on the caller's grant and the selected workspace.
 
+## DeepSeek session permissions
+
+Local and authorized Connect callers use the same host adapter. On resume
+it applies the current turn's permitted Workspace Access or Full Access
+selection before sending the prompt. A failed permission change stops the
+turn. This does not change who can send messages or grant Full Access.
+
 ## Sidebar access
 
 Local and remote owners can read subscription quotas through

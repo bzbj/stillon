@@ -43,8 +43,12 @@ the tested SDK does not expose a per-turn cancellation RPC.
 
 Permissions are passed through the shipped SDK profile's `DSH_PERMISSION_MODE`
 setting: Workspace Access uses `workspace-write`, Full Access uses
-`danger-full-access`. This avoids the newer `session/query` RPC absent in the
-tested Desktop release. Users who customize their SDK profile must retain the
+`danger-full-access`. On resume the adapter passes the same preset in
+`session/resume` for DSH 0.3. DSH 0.2 ignores that field, so a temporary SDK
+plugin applies the preset to the restored session and confirms its effective
+value before any prompt. A rejected override or missing legacy confirmation
+stops the turn. The adapter never retries with the saved permissions.
+Users who customize their SDK profile must retain the
 profile's permission setting. Approval requests and native user questions appear
 in StillOn; dismissing a question never grants permission. Only visible assistant
 text and tool events enter the StillOn transcript, not raw request configuration.
@@ -56,6 +60,14 @@ inference, file reading, process restart/session resume, and cancellation throug
 StillOn's coordinator. Protocol and launcher tests cover response ordering,
 split UTF-8, Windows quoting, non-Windows command construction, privacy filtering,
 permission boot settings, host questions, and rejection.
+
+On macOS arm64, an isolated loopback model verified that sessions created
+with 0.2.1-rc.5 and 0.2.2-rc.1 kept their identity when resumed under
+0.3.0-rc.4. Native session records showed the requested switch from Full
+Access to Workspace Access and back, both before and across upgrades.
+These checks cover preset selection, not individual OS sandbox decisions.
+The 0.2.1-rc.5 SDK did not advertise the interactive question tool in this
+test. The complete Mac integration suite targets 0.2.2-rc.1 and 0.3.0-rc.4.
 
 Run the optional real-model check with:
 
@@ -72,8 +84,8 @@ uses a separate StillOn home as well as a separate data directory, while
 
 This is a trial integration. Session forking, native slash commands, import of
 existing Desktop history, incremental token streaming, and usage/cost reporting
-are not implemented. macOS Intel and Apple Silicon CI uses the same pinned
-public CLI for reproducible CLI/loopback model acceptance. Those test versions
+are not implemented. macOS Intel and Apple Silicon CI use pinned
+public CLIs for reproducible CLI/loopback model acceptance. Those test versions
 do not restrict which installed CLI versions users may select. Linux installations
 still need platform qualification. Changing the user's SDK
 profile can change capabilities.

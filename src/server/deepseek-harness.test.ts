@@ -87,6 +87,8 @@ describe("DeepSeek protocol boundary", () => {
 })
 
 test.each([false, true])("turn uses official API without injecting statistics unless enabled (debug=%s)", async enabled => {
+  const mode = enabled ? "full" : "request"
+  const expectedPermission = enabled ? "danger-full-access" : "workspace-write"
   const child = new FakeProcess()
   let environment: NodeJS.ProcessEnv = {}
   let patches: string[] = []
@@ -104,14 +106,14 @@ test.each([false, true])("turn uses official API without injecting statistics un
       child.reply(frame, { messageId: "message-1" })
     }
   }
-  const turn = startDeepSeekTurn({ collectStatistics: enabled, cwd: "/workspace", content: "hello", model: "deepseek-flash", effort: "off", sessionToken: "existing-session", permissionMode: "request", environment: { DSH_PERMISSION_MODE: "danger-full-access" }, onToolRequest: async () => null }, {
-    discover: async () => "dsh", version: async () => "0.2.1-rc.5", spawn: (_cli, _cwd, env, extraArgs) => { patches = extraArgs ?? []; environment = env; return child.asChild() },
+  const turn = startDeepSeekTurn({ collectStatistics: enabled, cwd: "/workspace", content: "hello", model: "deepseek-flash", effort: "off", sessionToken: "existing-session", permissionMode: mode, environment: { DSH_PERMISSION_MODE: enabled ? "workspace-write" : "danger-full-access" }, onToolRequest: async () => null }, {
+    discover: async () => "dsh", version: async () => "0.3.0-rc.4", spawn: (_cli, _cwd, env, extraArgs) => { patches = extraArgs ?? []; environment = env; return child.asChild() },
   })
   const events: HarnessEvent[] = []
   for await (const event of turn.stream) events.push(event)
   expect(child.requests.find(frame => frame.method === "initialize").params.provider).toBe("deepseek-official")
-  expect(child.requests.some(frame => frame.method === "session/resume")).toBe(true)
-  expect(environment.DSH_PERMISSION_MODE).toBe("workspace-write")
+  expect(child.requests.find(frame => frame.method === "session/resume").params).toEqual({ sessionId: "existing-session", permissionMode: expectedPermission })
+  expect(environment.DSH_PERMISSION_MODE).toBe(expectedPermission)
   expect(patches.includes("--patch")).toBe(enabled)
   expect(Boolean(environment.STILLON_DSH_STATISTICS_SESSION_ID)).toBe(enabled)
   expect(events.filter(event => event.entry?.kind === "assistant_text")).toHaveLength(1)
@@ -152,4 +154,26 @@ test("host questions preserve ids, detail and labels; dismissal never grants app
     for await (const _event of turn.stream) { /* Drain and release the owned process. */ }
     expect(captured).toEqual(approval ? { outcome: "cancelled" } : { answers: [{ id: "choose", selected: ["Second"], custom: "custom reply" }] })
   }
+})
+
+test.each(["denied", "missing", "wrong-mode", "wrong-session"])("resume fails closed without a prompt or retry (%s)", async scenario => {
+  const child = new FakeProcess()
+  child.handler = frame => {
+    if (frame.method === "initialize") child.reply(frame, { serverInfo: { name: "deepseek-harness-sdk-runtime" } })
+    else if (scenario === "denied") child.send({ id: frame.id, error: { code: -32602, message: "permission override denied" } })
+    else {
+      if (scenario !== "missing") child.send({ method: "stillon.permissions", params: {
+        sessionId: scenario === "wrong-session" ? "other" : "existing-session",
+        permissionMode: scenario === "wrong-mode" ? "danger-full-access" : "workspace-write",
+      } })
+      child.reply(frame, {})
+    }
+  }
+  const turn = startDeepSeekTurn({ cwd: "/workspace", content: "continue", model: "deepseek-flash",
+    sessionToken: "existing-session", permissionMode: "request", environment: {}, onToolRequest: async () => null },
+  { discover: async () => "dsh", version: async () => scenario === "denied" ? "0.3.0-rc.4" : "0.2.2-rc.1", spawn: () => child.asChild() })
+  const events: HarnessEvent[] = []
+  for await (const event of turn.stream) events.push(event)
+  expect(child.requests.map(frame => frame.method)).toEqual(["initialize", "session/resume", "shutdown"])
+  expect(events.at(-1)?.entry).toMatchObject({ kind: "result", isError: true })
 })
