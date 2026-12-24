@@ -30,9 +30,15 @@ test("API success with a stuck tunnel switches the complete route, then recovers
     await Bun.write(process.env.STILLON_FIXTURE_OUTPUT!, JSON.stringify({config,environment:Object.fromEntries(["http_proxy","HTTPS_PROXY","ALL_PROXY","NO_PROXY","no_proxy"].map(key=>[key,process.env[key]]))}));
     if(process.env.STILLON_FIXTURE_TLS) console.error("x509: certificate signed by unknown authority");
     setInterval(()=>{},1000);`)
-  const compiler = Bun.spawn([process.execPath, "build", "--compile", fixtureSource, "--outfile", binary], { stdout: "ignore", stderr: "pipe" })
-  const compileError = await new Response(compiler.stderr).text()
-  expect(await compiler.exited, compileError).toBe(0)
+  if (process.platform === "darwin") {
+    // Newly compiled fixture executables can stall before their first write on
+    // macOS. Run the same child through the test runtime with the original argv.
+    await writeFile(binary, '#!/bin/sh\nexec "$STILLON_FIXTURE_BUN" "$0.ts" "$@"\n', { mode: 0o700 })
+  } else {
+    const compiler = Bun.spawn([process.execPath, "build", "--compile", fixtureSource, "--outfile", binary], { stdout: "ignore", stderr: "pipe" })
+    const compileError = await new Response(compiler.stderr).text()
+    expect(await compiler.exited, compileError).toBe(0)
+  }
   const keys = newDeviceKeys(), gateway = newDeviceKeys()
   let clock = Date.now(), heartbeats = 0, connections = 0
   let unavailable = false
@@ -40,6 +46,7 @@ test("API success with a stuck tunnel switches the complete route, then recovers
   const versions: unknown[] = []
   const cloud = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request): Promise<Response> {
     if (new URL(request.url).pathname === "/health") return Response.json({ ok: true })
+    if (request.method !== "POST") return new Response(null, { status: 405 })
     const input = await request.json()
     if (new URL(request.url).pathname.endsWith("/challenge")) return Response.json({ challenge: "fixture-challenge" })
     if (input.action === "connect") return Response.json({ clientVersionReporting: ++connections > 1 ? 1 : undefined, token: "fixture-token", generation: 1, epoch: 1,
@@ -60,7 +67,7 @@ test("API success with a stuck tunnel switches the complete route, then recovers
   await writeFile(statePath, JSON.stringify({ version: 1, origin: `http://localhost:${cloud.port}`, name: "Fixture", keys,
     binding: { hostId: "a".repeat(32), name: "Fixture", email: "fixture@example.com", epoch: 1, gatewayPublicKey: gateway.publicKey, url: `http://localhost:${cloud.port}` }, paused: false, pendingUnbind: false }))
   const proxy = await proxyServer(cloud.port!)
-  const environment = { ...process.env, http_proxy: proxy.url, HTTPS_PROXY: "http://127.0.0.1:2", ALL_PROXY: "socks5://127.0.0.1:3", NO_PROXY: "", no_proxy: "", STILLON_FIXTURE_OUTPUT: output }
+  const environment = { ...process.env, http_proxy: proxy.url, HTTPS_PROXY: "http://127.0.0.1:2", ALL_PROXY: "socks5://127.0.0.1:3", NO_PROXY: "", no_proxy: "", STILLON_FIXTURE_OUTPUT: output, STILLON_FIXTURE_BUN: process.execPath }
   const originalEnvironment = { ...environment }
   let connector: Awaited<ReturnType<typeof createConnector>> | undefined
   async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean) {
