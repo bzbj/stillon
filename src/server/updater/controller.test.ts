@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+import { requireFreePort } from "../distribution/desktop-state"
 import { appStatus, appCommand, localFetch, pauseManagedServer, resumeManagedServer, UpdateBusyError } from "./control"
 import { atomicJson, exists, json } from "./files"
 import { verifyRuntime } from "./engine"
@@ -153,10 +154,24 @@ test.skipIf(!supported)("a managed bind failure reports EADDRINUSE and preserves
     expect((await json<UpdateRunnerStatus>(path.join(root, "runner.json"))).instance).toBe(blocked.instance)
     expect(controller.exitCode).toBeNull()
     expect(await Bun.file(exit.stderrLog).text()).toContain("EADDRINUSE")
-    expect((await localFetch(`http://127.0.0.1:${blocker.port}/`)).status).toBe(503)
+    const occupied = await localFetch(`http://127.0.0.1:${blocker.port}/`)
+    expect(occupied.status).toBe(503)
+    expect(await occupied.text()).toBe("occupied")
     await blocker.stop(true)
+    // Only signal an explicit retry after the test listener releases the port.
+    // A premature attempt would consume the retry and block the supervisor again.
+    await waitFor(async () => {
+      try { await requireFreePort(config.port); return true }
+      catch { return false }
+    }, 3_000).catch(() => { throw new Error("The test listener did not release its port before retry") })
     await resumeManagedServer(config, runtime)
-    await waitFor(async () => (await appStatus(config))?.version === "1.0.0")
+    await waitFor(async () => {
+      const state = await json<UpdateRunnerStatus>(path.join(root, "runner.json"))
+      if (state.instance !== blocked.instance && state.restart?.blocked) {
+        throw new Error(`Managed restart was blocked after retry: ${state.error}`)
+      }
+      return (await appStatus(config))?.version === "1.0.0"
+    })
     const restarted = await json<UpdateRunnerStatus>(path.join(root,"runner.json"))
     expect(restarted.instance).not.toBe(blocked.instance)
     expect(restarted.restart?.blocked).toBeFalsy()
