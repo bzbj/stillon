@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ChevronRight, Monitor } from "lucide-react"
 import { RECENT_WORKSPACE_LIMIT, targetKey, type WorkspaceComputer, type WorkspaceTarget } from "../../../shared/workspace-target"
+import { FOCUS_FALLBACK_IGNORE_ATTRIBUTE } from "../../app/chatFocusPolicy"
 import { cn } from "../../lib/utils"
 
 type Batch = { targets: WorkspaceTarget[]; partial: boolean }
@@ -100,9 +101,11 @@ export function WorkspacePicker({ projectId, choose, close }: {
   }, [batch])
 
   const available = [local, ...(computers ?? [])]
-  const shortcuts = history.filter(t => t.hostId
-    ? computers?.some(m => m.online && m.hostId === t.hostId && m.hostName === t.machine && !!m.shared === !!t.shared)
-    : t.workspaceId !== projectId).slice(0, RECENT_WORKSPACE_LIMIT)
+  const shortcuts = history.flatMap(t => {
+    if (!t.hostId) return t.workspaceId === projectId ? [] : [t]
+    const machine = computers?.find(m => m.hostId === t.hostId && !!m.shared === !!t.shared)
+    return machine?.online ? [{ ...t, machine: machine.hostName }] : []
+  }).slice(0, RECENT_WORKSPACE_LIMIT)
   const targets = batch?.targets.filter(t => t.hostId || t.workspaceId !== projectId) ?? []
 
   function computer(machine: WorkspaceComputer) {
@@ -130,6 +133,7 @@ export function WorkspacePicker({ projectId, choose, close }: {
 
   return (
     <div ref={panel} role="dialog" aria-labelledby="workspace-title" tabIndex={-1}
+      data-state="open" {...{ [FOCUS_FALLBACK_IGNORE_ATTRIBUTE]: "" }}
       className={cn("absolute bottom-full left-0 z-50 mb-1 flex max-h-[55dvh] w-full overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg outline-none md:left-10 md:w-[calc(100%-2.5rem)]",
         selected ? "max-w-[472px]" : shortcuts.length ? "max-w-[272px]" : "max-w-[224px]")}
       onKeyDown={event => {
