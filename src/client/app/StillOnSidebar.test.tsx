@@ -219,7 +219,7 @@ test("Settings and Usage have separate buttons and exclude connection status", (
   expect(buttons.some(button => button.includes("Still On"))).toBe(false)
 })
 
-test("guests return to the portal instead of browsing destinations", () => {
+test("guests get a computer switcher beside the independent connection status", () => {
   const initial = useWorkspaceSharingStore.getInitialState()
   const previous = initial.view
   initial.view = { mode: "guest", workspaceId: "project-a", portalUrl: "https://connect.example.com", workspaces: [] }
@@ -229,13 +229,10 @@ test("guests return to the portal instead of browsing destinations", () => {
     expect(html).not.toContain("Usage")
     expect(html).not.toContain("Synthetic Mac")
     expect(html).toContain('role="img" aria-label="Connected to this workspace"')
-    const link = html.match(/<a [^>]*#shared-workspaces[^>]*>.*?<\/a>/s)?.[0]
-    expect(link).toContain("Shared with me")
-    expect(link).not.toContain("bg-emerald")
+    expect(html).toContain('aria-label="Switch computer or workspace"')
+    expect(html).not.toContain("Shared with me")
+    expect(html).not.toContain("Remote access")
     expect(html).toContain("bg-emerald-400")
-    expect(html).not.toContain("Switch computer →")
-    expect(html).toContain("/computers#shared-workspaces")
-    expect(html).not.toContain("Switch workspace")
   } finally { initial.view = previous }
 })
 
