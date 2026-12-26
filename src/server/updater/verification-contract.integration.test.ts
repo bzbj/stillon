@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { startStillOnServer } from "../server"
+import { waitUntil } from "./control"
 import { readUpdateSettingsSnapshot } from "./settings-snapshot"
 
 test("paused application keeps WebSocket/mutations closed while local settings evidence remains readable", async () => {
@@ -47,7 +48,16 @@ test("paused application keeps WebSocket/mutations closed while local settings e
     expect((await fetch(origin + "/_stillon/update/resume", { method: "POST" })).status).toBe(403)
     expect((await Bun.file(service).json()).origin).toBe(previousOrigin)
     expect((await fetch(origin + "/_stillon/update/resume", { method: "POST", headers: { Authorization: "Bearer fixture-private-key" } })).status).toBe(200)
-    for (let i = 0; i < 100 && (await Bun.file(service).json()).origin === previousOrigin; i++) await Bun.sleep(20)
+    // Wait for the connector itself. Reopening service.json during migration
+    // can hold the destination open while Windows tries to replace it.
+    await waitUntil(async () => {
+      const response = await fetch(origin + "/api/connect-local/status", { headers: { Origin: origin } })
+      const status = await response.json()
+      if (response.status === 503 && status.error === "CONNECTOR_STARTING") return false
+      expect(response.status).toBe(200)
+      expect(status.origin).toBe(nextOrigin)
+      return true
+    }, 10_000, 100)
     expect((await Bun.file(service).json()).origin).toBe(nextOrigin)
     expect((await (await fetch(origin + "/health")).json()).updateReady).toBe(true)
     expect((await fetch(origin + "/ws", { headers: { Origin: origin } })).status).not.toBe(503)
