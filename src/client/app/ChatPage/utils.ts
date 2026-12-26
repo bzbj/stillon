@@ -1,4 +1,4 @@
-import type { ResolvedTranscriptRow } from "../StillOnTranscript"
+import type { VisibleTranscriptRow } from "../StillOnTranscript"
 
 export const EMPTY_STATE_TEXT = "What are we working on?"
 export const EMPTY_STATE_TYPING_INTERVAL_MS = 19
@@ -14,7 +14,7 @@ export function shouldAutoFollowTranscriptResize(
   return !showScrollButton || now < selectionAutoFollowUntil
 }
 
-export function isInteractiveTranscriptRow(row: ResolvedTranscriptRow) {
+export function isInteractiveTranscriptRow(row: VisibleTranscriptRow) {
   return row.kind === "single"
     && row.message.kind === "tool"
     && (
@@ -24,7 +24,7 @@ export function isInteractiveTranscriptRow(row: ResolvedTranscriptRow) {
     )
 }
 
-export function estimateTranscriptRowHeight(row: ResolvedTranscriptRow) {
+export function estimateTranscriptRowHeight(row: VisibleTranscriptRow) {
   if (row.kind === "work") return 40
   if (row.kind === "tool-group") {
     return 160
@@ -39,7 +39,7 @@ export function estimateTranscriptRowHeight(row: ResolvedTranscriptRow) {
   }
 }
 
-export function getPinnedTailStartIndex(rows: ResolvedTranscriptRow[], isProcessing: boolean) {
+export function getPinnedTailStartIndex(rows: VisibleTranscriptRow[], isProcessing: boolean) {
   let tailStartIndex = Math.max(0, rows.length - ALWAYS_UNVIRTUALIZED_TAIL_ROWS)
 
   for (let index = rows.length - 1; index >= 0; index -= 1) {

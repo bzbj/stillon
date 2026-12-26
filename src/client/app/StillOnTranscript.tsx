@@ -62,16 +62,37 @@ export interface ResolvedToolGroupTranscriptRow {
 }
 
 export type ResolvedTranscriptRow = ResolvedSingleTranscriptRow | ResolvedToolGroupTranscriptRow
-  | { kind: "work"; id: string }
+
+type ActivityDisclosure = { expansionKey: string; expanded: boolean }
+export type VisibleTranscriptRow = ResolvedSingleTranscriptRow
+  | (ResolvedToolGroupTranscriptRow & ActivityDisclosure)
+  | ({ kind: "work"; id: string } & ActivityDisclosure)
+
+function liveTurnStart(messages: HydratedTranscriptMessage[]) {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!
+    if (message.kind === "result" || message.kind === "interrupted" || message.kind === "context_cleared"
+      || (message.kind === "user_prompt" && !message.steered)) return index + 1
+  }
+  return 0
+}
 
 // Project onto the virtual list so collapsed messages cost no DOM or measured height.
 // Inspect the original sequence too: successful result markers are normally invisible.
 export function foldWorkRows(
   rows: ResolvedTranscriptRow[], messages: HydratedTranscriptMessage[],
   loading: boolean, expanded: Record<string, boolean>,
-): ResolvedTranscriptRow[] {
-  const visible: ResolvedTranscriptRow[] = []
+): VisibleTranscriptRow[] {
+  const liveStart = loading ? liveTurnStart(messages) : messages.length
+  const visible: VisibleTranscriptRow[] = []
   const pending: ResolvedTranscriptRow[] = []
+
+  function disclosure(id: string, live: boolean) {
+    // Manual toggles while streaming must not pin the group open after completion.
+    const expansionKey = live ? "live:" + id : id
+    return { expansionKey, expanded: expanded[expansionKey] ?? live }
+  }
+
   function flush(mode: "all" | "work" | "completed") {
     if (!pending.length) return
     // Older histories and other providers have no phase. Keep the last reply
@@ -80,32 +101,46 @@ export function foldWorkRows(
     const answered = last.kind === "single" && last.message.kind === "assistant_text" && last.message.text.trim()
     const count = mode === "work" ? pending.length : mode === "completed" && answered ? pending.length - 1 : 0
     let start = 0
-    if (count && !(count === 1 && pending[0]!.kind === "tool-group")) {
-      const id = "work:" + pending[0]!.id
-      visible.push({ kind: "work", id })
-      if (!expanded[id]) start = count
+    const first = pending[0]!
+    if (count && !(count === 1 && first.kind === "tool-group")) {
+      const id = "work:" + first.id
+      const index = first.kind === "single" ? first.index : first.startIndex
+      const state = disclosure(id, index >= liveStart)
+      visible.push({ kind: "work", id, ...state })
+      if (!state.expanded) start = count
     }
-    for (; start < pending.length; start++) visible.push(pending[start]!)
+    for (; start < pending.length; start++) {
+      const row = pending[start]!
+      if (row.kind === "single") visible.push(row)
+      else {
+        // Older, compacted history still loads tool payloads only on request.
+        const live = row.startIndex >= liveStart && !row.messages.some(entry => entry.kind === "tool_summary")
+        visible.push({ ...row, ...disclosure(row.id, live) })
+      }
+    }
     pending.length = 0
   }
 
   let cursor = 0
   for (const [index, message] of messages.entries()) {
     const row = rows[cursor]
-    const matches = row && (row.kind === "single" ? row.index === index
-      : row.kind === "tool-group" && row.startIndex === index)
+    const matches = row && (row.kind === "single" ? row.index : row.startIndex) === index
     if (message.kind === "result") flush(message.success && !message.cancelled ? "completed" : "all")
     else if (message.kind === "user_prompt") flush("completed")
     else if (message.kind === "interrupted") flush("all")
     if (!matches) continue
     cursor++
+    if (row.kind === "tool-group") {
+      pending.push(row)
+      continue
+    }
     if (message.kind === "assistant_text" && message.finalAnswer && !message.asyncQuestion && message.text.trim()) {
       flush("work")
     } else if (isCollapsibleToolCall(message) || (message.kind === "assistant_text" && !message.asyncQuestion)) {
       pending.push(row)
       continue
     } else {
-      flush(loading && message.kind === "status" ? "work" : "all")
+      flush(index >= liveStart && message.kind === "status" ? "work" : "all")
     }
     visible.push(row)
   }
@@ -685,8 +720,7 @@ interface StillOnTranscriptProps {
 }
 
 interface StillOnTranscriptRowProps {
-  row: ResolvedTranscriptRow
-  toolGroupExpanded?: boolean
+  row: VisibleTranscriptRow
   onToolGroupExpandedChange: (groupId: string, next: boolean) => void
   asyncQuestionResponses: Map<string, AsyncQuestionResponse>
   asyncQuestionsReadOnly?: boolean
@@ -705,7 +739,6 @@ interface StillOnTranscriptRowProps {
 
 export const StillOnTranscriptRow = memo(function StillOnTranscriptRow({
   row,
-  toolGroupExpanded,
   onToolGroupExpandedChange,
   asyncQuestionResponses,
   asyncQuestionsReadOnly = false,
@@ -715,10 +748,10 @@ export const StillOnTranscriptRow = memo(function StillOnTranscriptRow({
 }: StillOnTranscriptRowProps) {
   if (row.kind === "work") {
     return (
-      <button type="button" aria-expanded={!!toolGroupExpanded}
+      <button type="button" aria-expanded={row.expanded}
         className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        onClick={() => onToolGroupExpandedChange(row.id, !toolGroupExpanded)}>
-        <ChevronRight aria-hidden="true" className={`size-4 transition-transform ${toolGroupExpanded ? "rotate-90" : ""}`} />
+        onClick={() => onToolGroupExpandedChange(row.expansionKey, !row.expanded)}>
+        <ChevronRight aria-hidden="true" className={`size-4 transition-transform ${row.expanded ? "rotate-90" : ""}`} />
         Activity details
       </button>
     )
@@ -726,12 +759,12 @@ export const StillOnTranscriptRow = memo(function StillOnTranscriptRow({
   if (row.kind === "tool-group") {
     return (
       <TranscriptToolGroup
-        id={row.id}
+        id={row.expansionKey}
         startIndex={row.startIndex}
         messages={row.messages}
         isLoading={row.isLoading}
         localPath={row.localPath}
-        expanded={toolGroupExpanded ?? false}
+        expanded={row.expanded}
         onExpandedChange={onToolGroupExpandedChange}
       />
     )
@@ -758,7 +791,6 @@ export const StillOnTranscriptRow = memo(function StillOnTranscriptRow({
     />
   )
 }, (prev, next) => {
-  if (prev.toolGroupExpanded !== next.toolGroupExpanded) return false
   if (prev.onToolGroupExpandedChange !== next.onToolGroupExpandedChange) return false
   if (prev.asyncQuestionResponses !== next.asyncQuestionResponses) return false
   if (prev.asyncQuestionsReadOnly !== next.asyncQuestionsReadOnly) return false
@@ -767,6 +799,8 @@ export const StillOnTranscriptRow = memo(function StillOnTranscriptRow({
   if (prev.onExitPlanModeConfirm !== next.onExitPlanModeConfirm) return false
   if (prev.row.kind !== next.row.kind) return false
   if (prev.row.id !== next.row.id) return false
+  if (prev.row.kind !== "single" && next.row.kind !== "single"
+    && (prev.row.expanded !== next.row.expanded || prev.row.expansionKey !== next.row.expansionKey)) return false
 
   if (prev.row.kind === "work") return true
   if (prev.row.kind === "tool-group" && next.row.kind === "tool-group") {
@@ -838,7 +872,6 @@ function StillOnTranscriptImpl({
         >
           <StillOnTranscriptRow
             row={row}
-            toolGroupExpanded={row.kind !== "single" ? (toolGroupExpanded[row.id] ?? false) : undefined}
             onToolGroupExpandedChange={handleToolGroupExpandedChange}
             asyncQuestionResponses={asyncQuestionResponseByKey}
             asyncQuestionsReadOnly={asyncQuestionsReadOnly}
