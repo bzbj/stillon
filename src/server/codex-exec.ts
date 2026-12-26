@@ -16,7 +16,7 @@ import type {
 import { getCodexModelForRole } from "../shared/types"
 import { asyncQuestionContextFromItem } from "./async-question"
 import { inheritAgentEnvironment } from "./agent-environment"
-import { codexApiTransportArgs } from "./codex-api-transport"
+import { assertDefaultCodexEndpoint, codexApiTransportArgs } from "./codex-api-transport"
 import { getCodexCliCommand } from "./codex-cli-command"
 import {
   defaultProcessControl,
@@ -92,6 +92,7 @@ export interface StartCodexExecSessionArgs {
 }
 
 export interface StartCodexExecTurnArgs {
+  isolated?: boolean
   collectStatistics?: () => boolean
   chatId: string
   model: string
@@ -104,6 +105,7 @@ export interface StartCodexExecTurnArgs {
 }
 
 export interface GenerateCodexExecStructuredArgs {
+  isolated?: boolean
   cwd: string
   prompt: string
   model?: string
@@ -451,9 +453,10 @@ export class CodexExecManager {
 
     const baseEnvironment = this.getEnvironment()
     const environment = context.applicationEnvironment ? { ...baseEnvironment, ...context.applicationEnvironment } : baseEnvironment
+    if (args.isolated) assertDefaultCodexEndpoint(environment)
     const commandArgs = this.buildCommandArgs(context, args)
     // Each exec subcommand owns its config flags; outer overrides can be replaced.
-    commandArgs.splice(commandArgs[1] === "resume" || commandArgs[1] === "fork" ? 2 : 1, 0, ...codexApiTransportArgs(this.getApiTransport(), environment), ...scheduleMcpArgs(environment))
+    commandArgs.splice(commandArgs[1] === "resume" || commandArgs[1] === "fork" ? 2 : 1, 0, ...codexApiTransportArgs(this.getApiTransport(), environment), ...(args.isolated ? [] : scheduleMcpArgs(environment)))
     const child = await this.spawnProcess(commandArgs, context.cwd, environment)
     const pendingTurn: PendingTurn = {
       collectStatistics: args.collectStatistics ?? (() => false),
@@ -550,6 +553,7 @@ export class CodexExecManager {
         serviceTier: args.serviceTier,
         permissionMode: args.permissionMode,
         content: args.prompt,
+        isolated: args.isolated,
         planMode: false,
         onToolRequest: async () => ({}),
       })
@@ -626,6 +630,7 @@ export class CodexExecManager {
       ...reasoningConfig(args.effort),
       ...serviceTierConfig(args.serviceTier ?? context.serviceTier),
       ...permissionConfig(args.permissionMode ?? context.permissionMode),
+      ...(args.isolated ? ["features.shell_tool=false", "features.unified_exec=false", "mcp_servers={}"] : []),
     ].flatMap((config) => ["-c", config])
     const sessionToken = context.pendingForkSessionToken ?? context.sessionToken
     if (sessionToken) {
@@ -645,6 +650,10 @@ export class CodexExecManager {
     return [
       "exec",
       ...(context.ephemeral ? ["--ephemeral"] : []),
+      ...(args.isolated ? [
+        "--ignore-user-config", "--no-read-memories", "--no-subagents", "--web-search", "disabled",
+        "--disable", "view_image", "--disable", "goals", "--disable", "image_generation",
+      ] : []),
       "--json",
       "-C",
       context.cwd,

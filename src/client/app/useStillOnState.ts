@@ -1,4 +1,6 @@
 import { conversationCount, deferOrganization } from "../lib/workspaceSuggestion"
+import { updateWorkspaceReplies } from "./workspaceInbox"
+import type { WorkspaceChange } from "../../shared/protocol"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
 import { useClaudeModelPolicyStore } from "../stores/claudeModelPolicyStore"
 import { useProviderCatalog } from "../hooks/useProviderCatalog"
@@ -718,6 +720,7 @@ export interface StillOnState {
   messages: ReturnType<typeof processTranscriptMessages>
   queuedMessages: QueuedChatMessage[]
   previousPrompt: string | null
+  promptPrediction?: import("../components/chat-ui/usePromptPrediction").PromptPredictionSource
   latestToolIds: ReturnType<typeof getLatestToolIds>
   runtime: ChatSnapshot["runtime"] | null
   runtimeStatus: string | null
@@ -1178,9 +1181,19 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
     })
     setChatSnapshot(null)
     setChatReady(false)
-    const unsubscribe = socket.subscribe<ChatSnapshot | null>({ type: "chat", chatId: activeChatId, recentLimit: INITIAL_CHAT_HISTORY_ENTRY_LIMIT }, (snapshot) => {
+    // On reconnect, read once after the subscription is live to close the notification gap.
+    let needsSync = true
+    const owner = !isSharedWorkspaceBrowser() && useWorkspaceSharingStore.getState().view?.mode !== "guest"
+    const stopStatus = socket.onStatus(status => { if (status !== "connected") needsSync = true })
+    const unsubscribe = socket.subscribe<ChatSnapshot | null, WorkspaceChange>({
+      type: "chat", chatId: activeChatId, recentLimit: INITIAL_CHAT_HISTORY_ENTRY_LIMIT, workspaceEvents: owner ? 1 : undefined,
+    }, (snapshot) => {
       if (subscriptionId !== chatSubscriptionDebugRef.current) {
         return
+      }
+      if (owner && snapshot && needsSync) {
+        needsSync = false
+        updateWorkspaceReplies(activeChatId)
       }
       if (snapshot?.runtime.chatId) {
         if (snapshot.runtime.lastTurnPreferences) {
@@ -1240,8 +1253,12 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
       })
       setChatReady(true)
       setCommandError(null)
+    }, event => {
+      if (subscriptionId === chatSubscriptionDebugRef.current && event.type === "workspace.changed")
+        updateWorkspaceReplies(activeChatId)
     })
     return () => {
+      stopStatus()
       logStillOnState("unsubscribing from chat", {
         subscriptionId,
         activeChatId,
@@ -1375,6 +1392,21 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
   const isProcessing = isProcessingStatus(effectiveRuntimeStatus ?? undefined)
   const canCancel = canCancelStatus(effectiveRuntimeStatus ?? undefined)
   const isDraining = runtime?.isDraining ?? false
+  const lastEntry = transcriptEntries.at(-1)
+  const predictionResultId = appSettings?.codexPromptPredictions && connectionStatus === "connected"
+    && runtime?.provider === "codex" && runtime.codexTransport === "app-server"
+    && effectiveRuntimeStatus === "idle" && !isDraining && !queuedMessages.length
+    && lastEntry?.kind === "result" && !lastEntry.isError && lastEntry.subtype === "success"
+    ? lastEntry._id : null
+  const promptPrediction = useMemo(() => {
+    if (!activeChatId || !predictionResultId) return undefined
+    return {
+      resultId: predictionResultId,
+      read: (signal: AbortSignal) => socket.command<string | null>({
+        type: "codex.predictPrompt", chatId: activeChatId, resultId: predictionResultId,
+      }, { signal }),
+    }
+  }, [activeChatId, predictionResultId, socket])
   const fallbackLocalProjectPath = localProjects?.projects[0]?.localPath ?? null
   const navbarLocalPath =
     runtime?.localPath
@@ -2389,6 +2421,7 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
     messages,
     queuedMessages,
     previousPrompt,
+    promptPrediction,
     latestToolIds,
     statistics,
     runtime,

@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import { appStatus, appCommand, localFetch, pauseManagedServer } from "./control"
+import { appStatus, appCommand, localFetch, pauseManagedServer, resumeManagedServer, UpdateBusyError } from "./control"
 import { atomicJson, exists, json } from "./files"
 import { verifyRuntime } from "./engine"
 import { stopOrphanedApp } from "./processes"
@@ -142,8 +142,29 @@ test.skipIf(!supported)("a managed bind failure reports EADDRINUSE and preserves
     await waitFor(() => exists(path.join(root, "application-exit.json")))
     await expect(verifyRuntime(config, runtime, 1_000)).rejects.toThrow("EADDRINUSE")
     const exit = await json<{ stderrLog: string }>(path.join(root, "application-exit.json"))
+    // Neither a supervisor tick nor restarting the supervisor resets a port conflict.
+    const blocked = await json<UpdateRunnerStatus>(path.join(root, "runner.json"))
+    expect(blocked.restart?.blocked).toBe(true)
+    expect(blocked.stopped).toBe(true)
+    await Bun.sleep(1_500)
+    controller.kill(); await controller.exited
+    controller = Bun.spawn([process.execPath, entry, "serve", root], { stdout: "ignore", stderr: "ignore" })
+    await Bun.sleep(1_500)
+    expect((await json<UpdateRunnerStatus>(path.join(root, "runner.json"))).instance).toBe(blocked.instance)
+    expect(controller.exitCode).toBeNull()
     expect(await Bun.file(exit.stderrLog).text()).toContain("EADDRINUSE")
     expect((await localFetch(`http://127.0.0.1:${blocker.port}/`)).status).toBe(503)
+    await blocker.stop(true)
+    await resumeManagedServer(config, runtime)
+    await waitFor(async () => (await appStatus(config))?.version === "1.0.0")
+    const restarted = await json<UpdateRunnerStatus>(path.join(root,"runner.json"))
+    expect(restarted.instance).not.toBe(blocked.instance)
+    expect(restarted.restart?.blocked).toBeFalsy()
+    await Bun.write(path.join(config.dataRoot,"busy"),"yes")
+    await expect(pauseManagedServer(config,{ restoreOnFailure:true })).rejects.toBeInstanceOf(UpdateBusyError)
+    expect((await json<{paused:boolean}>(path.join(root,"control.json"))).paused).toBe(false)
+    await rm(path.join(config.dataRoot,"busy"))
+    await pauseManagedServer(config)
   } finally {
     await atomicJson(path.join(root, "control.json"), { runtime: "", paused: true })
     if (controller) {
@@ -197,3 +218,53 @@ for (const interruptWork of [false, true]) test.skipIf(!supported)(`managed shut
     await rm(root, { recursive: true, force: true })
   }
 }, 60_000)
+
+test.skipIf(!supported)("a real controller validates the new service on the registered port with an isolated home before opening user data", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "stillon-isolated-start-"))
+  const reserve = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null) })
+  const port = reserve.port!
+  await reserve.stop(true)
+  const home = path.join(root, "home")
+  const runtime = path.join(root, "new")
+  const deployment: UpdateDeployment = { schema: 1, ...updateTarget(), root, controller: entry, dataRoot: path.join(home, ".stillon"), port,
+    launch: { executable: process.execPath, workingDirectory: runtime, homeDirectory: home, pathEnvironment: process.env.PATH ?? "",
+      args: [path.join(runtime, "bin", "stillon"), "--port", String(port), "--no-open", "--strict-port"] } }
+  const id = randomUUID()
+  const probe = path.join(root, "transactions", id, "probe")
+  const state: UpdateState = { id, phase: "verifying", reuseProfile: true, isolatedActivation: true, newMayHaveStarted: true,
+    targetTag: "v1.0.1", prepareOnly: false, oldRuntime: path.join(root, "old"), newRuntime: runtime, updatedAt: new Date().toISOString() }
+  let child: ReturnType<typeof Bun.spawn> | undefined
+  const lease = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(id) })
+  try {
+    await mkdir(probe, { recursive: true })
+    await mkdir(deployment.dataRoot, { recursive: true })
+    await writeFile(path.join(deployment.dataRoot, "history.json"), "original")
+    await writeRuntime(runtime, "1.0.1")
+    await atomicJson(path.join(root, "deployment.json"), deployment)
+    await atomicJson(path.join(root, "lease.json"), { port: lease.port, token: id })
+    await atomicJson(path.join(root, "state.json"), state)
+    await resumeManagedServer(deployment, runtime, id)
+    child = Bun.spawn([process.execPath, "--no-env-file", entry, "serve", root],
+      { stdin: "ignore", stdout: Bun.file(path.join(root, "out.log")), stderr: Bun.file(path.join(root, "err.log")) })
+    await verifyRuntime(deployment, runtime, 10_000, id)
+    const runner = await json<UpdateRunnerStatus>(path.join(root, "runner.json"))
+    expect(runner.validationId).toBe(id)
+    expect(await Bun.file(path.join(probe, "activation-" + runner.instance, "home/.stillon/history.json")).text()).toBe("migrated")
+    await expect(verifyRuntime(deployment, runtime, 300)).rejects.toThrow("application profile")
+    expect(await Bun.file(path.join(deployment.dataRoot, "history.json")).text()).toBe("original")
+    expect(await exists(path.join(deployment.dataRoot, "new-schema.json"))).toBe(false)
+    await pauseManagedServer(deployment, { interruptWork: true })
+    await atomicJson(path.join(root, "state.json"), { ...state, profileAccepted: true, phase: "starting" })
+    await resumeManagedServer(deployment, runtime)
+    await verifyRuntime(deployment, runtime, 10_000)
+    expect((await appStatus(deployment))?.updateInstance).not.toBe(runner.instance)
+    expect(await Bun.file(path.join(deployment.dataRoot, "history.json")).text()).toBe("migrated")
+    await pauseManagedServer(deployment)
+  } finally {
+    child?.kill()
+    await child?.exited
+    await lease.stop(true)
+    if (await exists(path.join(root, "runner.json"))) await stopOrphanedApp(deployment, await json(path.join(root, "runner.json")))
+    await rm(root, { recursive: true, force: true })
+  }
+}, 40_000)

@@ -1,4 +1,5 @@
 import { onlinePreflight } from "../distribution/storage-preflight"
+import { windowsWatchdogBlocked } from "../service/windows"
 import { backupBatch } from "./backup-policy"
 import { randomUUID } from "node:crypto"
 import { mkdir, open, rename, stat, unlink } from "node:fs/promises"
@@ -6,6 +7,8 @@ import path from "node:path"
 import { atomicJson, copySourceEntry, copyTree, exists, inside, json, manifest, sameManifest, type Manifest } from "./files"
 import { appCommand, appIdle, appStatus, localFetch, pauseManagedServer, resumeManagedServer, UpdateBusyError, waitUntil } from "./control"
 import { applicationFailure } from "./startup-diagnostics"
+import { restartFor } from "./startup-retry"
+import { createProbe, probeEnvironment } from "./probe"
 import { BUNDLE_FILE, runtimeExecutable } from "../distribution/bundle"
 import { desktopTransitionPending, FINISHED_PHASES, MAX_IDLE_WAIT_SECONDS, MIN_IDLE_WAIT_SECONDS, newerRelease, releaseTag, SWITCH_PHASES, UPDATE_REPOSITORY, type UpdateControl, type UpdateDeployment, type UpdateRunnerStatus, type UpdateState } from "./model"
 
@@ -15,6 +18,8 @@ export interface UpdateEffects {
   pause: (options?: { restoreOnFailure?: boolean; interruptWork?: boolean }) => Promise<void>
   resume: (runtime: string) => Promise<void>
   verify: (runtime: string) => Promise<void>
+  /** Open the real profile only after the isolated service has been verified and stopped. */
+  openVerifiedProfile?: (state: UpdateState) => Promise<void>
   /** Authenticated native check for active agent turns, terminals and mutations. */
   idle?: () => Promise<boolean>
 }
@@ -26,6 +31,9 @@ export interface UpdateEngineOptions {
   reuseProfile?: boolean
   /** How long one idle check session runs before yielding. */
   idleSessionMs?: number
+  /** A desktop foreground can defer only before a pause has been issued. */
+  deferRequested?: () => Promise<boolean>
+  strictIdle?: boolean
   now?: () => number
   sleep?: (milliseconds: number) => Promise<void>
 }
@@ -98,6 +106,12 @@ export class UpdateEngine {
     await (this.options.sleep ?? Bun.sleep)(milliseconds)
   }
 
+  private async deferredByUser() {
+    if (!await this.options.deferRequested?.()) return false
+    await this.save("failed", { deferred: true, error: "Update postponed. The previous version is still running." })
+    return true
+  }
+
   private async assertIdle() {
     if (!this.effects.idle) throw new Error("The installed updater has no authenticated idle check.")
     return await this.effects.idle()
@@ -125,6 +139,7 @@ export class UpdateEngine {
     }
     const sessionEnd = Math.min(deadlineMs, now + (this.options.idleSessionMs ?? 5 * 60_000))
     for (;;) {
+      if (await this.deferredByUser()) return false
       if (this.now() >= deadlineMs) {
         const last = this.state.idleWaitError ? ` Last idle check: ${this.state.idleWaitError}` : ""
         await this.save("failed", { error: `Idle wait timed out after ${seconds} seconds; StillOn remains running and no update was started.${last}` })
@@ -132,12 +147,14 @@ export class UpdateEngine {
       }
       try {
         if (await this.effects.idle()) {
-          if (this.state.idleWaitError) await this.save("waiting-for-idle", { idleWaitError: undefined })
+          if (this.state.idleWaitError) await this.save("waiting-for-idle", { idleWaitError: undefined, idleReason: undefined })
           return true
         }
       } catch (error) {
+        if (this.options.strictIdle && !(error instanceof UpdateBusyError)) throw error
         const message = error instanceof Error ? error.message : "Idle check failed."
-        if (message !== this.state.idleWaitError) await this.save("waiting-for-idle", { idleWaitError: message })
+        if (message !== this.state.idleWaitError) await this.save("waiting-for-idle", { idleWaitError: message,
+          idleReason: error instanceof UpdateBusyError ? error.reason : undefined })
       }
       const remaining = Math.min(deadlineMs, sessionEnd) - this.now()
       if (remaining <= 0) return false
@@ -155,7 +172,8 @@ export class UpdateEngine {
         throw new UpdateBusyError()
       }
       await this.effects.beforePause?.()
-      await this.save("pausing", { idleWaitError: undefined })
+      if (deferred && await this.deferredByUser()) return false
+      await this.save("pausing", { idleWaitError: undefined, idleReason: undefined })
       try {
         await this.effects.pause({ restoreOnFailure: true, ...(interruptWork ? { interruptWork } : {}) })
         return true
@@ -163,7 +181,17 @@ export class UpdateEngine {
         // A new agent turn can start between the idle check and pause. The
         // controller restores its previous request, so keep waiting instead of
         // turning a racing user action into a rollback.
-        if (deferred && isBusyFailure(error)) { await this.save("waiting-for-idle"); continue }
+        if (deferred && isBusyFailure(error)) {
+          await this.save("waiting-for-idle", { idleWaitError: error instanceof Error ? error.message : undefined,
+            idleReason: error instanceof UpdateBusyError ? error.reason : undefined })
+          continue
+        }
+        // A confirmed refusal leaves the old app live and its control restored.
+        // An unacknowledged stop must still take the recovery path.
+        if (error instanceof UpdateBusyError) {
+          await this.save("failed", { error: error.message })
+          return false
+        }
         throw error
       }
     }
@@ -193,7 +221,8 @@ export class UpdateEngine {
       }
       if (this.options.reuseProfile) {
         // Persist the recovery policy before launching the candidate, including on process loss.
-        await this.save("starting", { reuseProfile: true, newMayHaveStarted: true })
+        await this.save("starting", { reuseProfile: true, newMayHaveStarted: true,
+          isolatedActivation: this.effects.openVerifiedProfile ? true : undefined, profileAccepted: undefined })
       } else {
         await this.save("backing-up", { backupBatch: await backupBatch(this.deployment.root) })
         const dataExisted = await exists(this.deployment.dataRoot)
@@ -206,6 +235,10 @@ export class UpdateEngine {
       await this.effects.resume(this.state.newRuntime)
       await this.save("verifying")
       await this.effects.verify(this.state.newRuntime)
+      if (this.state.isolatedActivation && this.options.reuseProfile && this.effects.openVerifiedProfile) {
+        await this.save("starting", { profileAccepted: true })
+        await this.effects.openVerifiedProfile(this.state)
+      }
       await this.save("succeeded")
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Update failed."
@@ -250,33 +283,52 @@ async function verifyBuildBaseline(deployment: UpdateDeployment, runtime: string
   }
 }
 
-export async function verifyRuntime(deployment: UpdateDeployment, runtime: string, timeout = 60_000) {
+export async function verifyRuntime(deployment: UpdateDeployment, runtime: string, timeout = 60_000, validationId?: string) {
   const version = (await json<{ version: string }>(path.join(runtime, "package.json"))).version
   const html = Buffer.from(await Bun.file(path.join(runtime, "dist/client/index.html")).arrayBuffer())
   const assets = [...html.toString().matchAll(/(?:src|href)="(\/assets\/[^"?#]+)/g)].map((match) => match[1])
   if (!assets.length) throw new Error("The prepared application has no built client assets.")
   let waiting = "application health"
+  let verifiedInstance: string | undefined
   try { await waitUntil(async () => {
+    const runner = await json<UpdateRunnerStatus>(path.join(deployment.root, "runner.json")).catch(() => null)
+    if ((!runner || runner.stopped || runner.runtime !== runtime) && await windowsWatchdogBlocked(deployment.launch)) {
+      waiting = "The Windows service paused automatic restarts. Check service.watchdog.log and retry."
+      throw new Error(waiting)
+    }
+    if (!runner) { waiting = "controller registration"; return false }
+    if (runner.runtime === runtime && runner.restart?.blocked) {
+      const control = await json<UpdateControl>(path.join(deployment.root, "control.json"))
+      if (restartFor(runner, control)?.blocked) { waiting = runner.error ?? "Automatic restarts paused"; throw new Error(waiting) }
+    }
     try {
       const health = await appStatus(deployment)
-      const runner = await json<UpdateRunnerStatus>(path.join(deployment.root, "runner.json"))
       if (runner.error) throw new Error(runner.error)
+      if (runner.stopped || runner.validationId !== validationId) { waiting = "expected application profile"; return false }
       if (!health?.ok) { waiting = await applicationFailure(deployment.root, runtime) ?? "application health"; return false }
       if (health.version !== version) { waiting = `version ${version} (received ${health.version ?? "none"})`; return false }
       if (health.updateProtocol !== 1 || health.updateInstance !== runner.instance || runner.runtime !== runtime) { waiting = "managed application identity"; return false }
-      const response = await localFetch(`http://127.0.0.1:${deployment.port}/`)
+      // Verify the sealed desktop bytes even when a signed interface is active.
+      // The read-only recovery URL also works on older servers that ignore the query.
+      const response = await localFetch(`http://127.0.0.1:${deployment.port}/?stillon-ui=builtin`)
       if (!Buffer.from(await response.arrayBuffer()).equals(html)) { waiting = "matching client HTML"; return false }
       for (const asset of new Set(assets)) {
         const expected = Buffer.from(await Bun.file(inside(path.join(runtime, "dist/client"), asset.slice(1))).arrayBuffer())
         const served = await localFetch(`http://127.0.0.1:${deployment.port}${asset}`)
         if (!served.ok || !Buffer.from(await served.arrayBuffer()).equals(expected)) { waiting = `matching client asset ${asset}`; return false }
       }
+      verifiedInstance = runner.instance
       return true
     } catch (error) { waiting = error instanceof Error ? error.message : "application response"; return false }
-  }, timeout) } catch { throw new Error(`Timed out waiting for the managed server: ${waiting}.`) }
-  await Bun.sleep(2_000)
+  }, timeout, 100) } catch (error) {
+    if (error instanceof Error && error.message === waiting) throw error
+    throw new Error(`Timed out waiting for the managed server: ${waiting}.`)
+  }
+  // The isolated service already passed the full preflight. Its real-profile
+  // successor still has to survive the complete stability window.
+  if (!validationId) await Bun.sleep(2_000)
   const health = await appStatus(deployment)
-  if (!health?.ok || health.version !== version) throw new Error("New runtime stopped during the stability check.")
+  if (!health?.ok || health.port !== deployment.port || health.updateProtocol !== 1 || health.version !== version || !verifiedInstance || health.updateInstance !== verifiedInstance) throw new Error("New runtime stopped during the stability check.")
 }
 
 export async function prepareSource(deployment: UpdateDeployment, state: UpdateState) {
@@ -344,19 +396,11 @@ export async function probeRuntime(deployment: UpdateDeployment, runtime: string
   const port = portReservation.port!
   await portReservation.stop(true)
   const root = path.join(transaction, "probe")
-  const home = path.join(root, "home")
-  await mkdir(home, { recursive: true, mode: 0o700 })
-  const probe: UpdateDeployment = { ...deployment, root, dataRoot: path.join(home, ".stillon"), port,
-    launch: { ...deployment.launch, homeDirectory: home, workingDirectory: runtime, environmentFile: undefined,
-      args: [path.join(runtime, "bin", "stillon"), "--no-open", "--strict-port", "--host", "127.0.0.1", "--port", String(port)] } }
+  const probe = await createProbe(deployment, runtime, root, port)
   const instance = randomUUID()
   const secret = randomUUID()
-  await atomicJson(path.join(root, "deployment.json"), probe)
   await atomicJson(path.join(root, "runner.json"), { runtime, stopped: false, instance, secret })
-  const env = { ...process.env, HOME: home, USERPROFILE: home, STILLON_UPDATE_PROBE: "1" }
-  for (const key of Object.keys(env)) {
-    if (/^(?:OPENAI_|ANTHROPIC_|CODEX_|CLAUDE_|STILLON_)/.test(key) && key !== "STILLON_UPDATE_PROBE") delete env[key as keyof typeof env]
-  }
+  const env = probeEnvironment(probe.launch.homeDirectory)
   const child = Bun.spawn([await runtimeExecutable(runtime, deployment.launch.executable), "--no-env-file", deployment.controller, "app", root, runtime, instance, secret, "1"], {
     cwd: runtime, env, stdin: "ignore", stdout: Bun.file(path.join(root, "stdout.log")), stderr: Bun.file(path.join(root, "stderr.log")),
   })

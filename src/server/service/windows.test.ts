@@ -23,6 +23,7 @@ import {
   encodeWindowsTaskXml,
   escapeWindowsTaskXml,
   getWindowsServicePaths,
+  windowsWatchdogBlocked,
   windowsServiceBackend,
 } from "./windows"
 
@@ -480,4 +481,34 @@ describe("windowsServiceBackend", () => {
     expect(await Bun.file(servicePaths.taskXml).exists()).toBe(false)
     expect(logs).toEqual(["The StillOn background service is not installed."])
   })
+})
+
+test("bounded desktop tasks preserve the original legacy XML byte for byte", async () => {
+  const legacy = createLaunch({ executable: "C:\\StillOn\\bun.exe", args: ["C:\\StillOn\\entry.js","serve","C:\\StillOn"],
+    workingDirectory: "C:\\StillOn", pathEnvironment: "C:\\Windows\\System32" })
+  const { createHash } = await import("node:crypto")
+  expect(createHash("sha256").update(buildWindowsTaskXml(legacy, "DOMAIN\\Alice")).digest("hex"))
+    .toBe("4cc9e65deb2b359638248e3b2fc38110bdf152d38fea10515bb91829afaec89c")
+  const launch = { ...legacy, windowsWatchdogId: crypto.randomUUID() }
+  const script = buildWindowsServicePowerShell(launch)
+  expect(script).toContain("$restartDelays = @(1, 2, 4)")
+  expect(script).toContain("$failureCount -ge $restartDelays.Count")
+  expect(script).toContain("Automatic restarts paused. " + launch.windowsWatchdogId)
+  expect(script).toContain("exit 0")
+  expect(buildWindowsTaskXml(launch, "DOMAIN\\Alice")).not.toContain("RestartOnFailure")
+  expect(() => buildWindowsServicePowerShell({ ...launch, windowsWatchdogId: "invalid" })).toThrow("identity")
+})
+
+test("watchdog diagnostics belong to one registration and are superseded by a fresh start", async () => {
+  const launch = createLaunch({ localAppDataDirectory: await makeTemporaryDirectory(), windowsWatchdogId: crypto.randomUUID() })
+  const { directory, watchdogLog } = getWindowsServicePaths(launch)
+  await mkdir(directory, { recursive: true })
+  const stopped = `2026-01-03T14:00:00.000+08:00 Automatic restarts paused. ${launch.windowsWatchdogId}\r\n`
+  expect(await windowsWatchdogBlocked(launch)).toBe(false)
+  await writeFile(watchdogLog, stopped)
+  expect(await windowsWatchdogBlocked(launch)).toBe(true)
+  expect(await windowsWatchdogBlocked({ ...launch, windowsWatchdogId: crypto.randomUUID() })).toBe(false)
+  expect(await windowsWatchdogBlocked(launch, Date.parse("2026-01-04"))).toBe(false)
+  await writeFile(watchdogLog, stopped + `2026-01-03T14:01:00.000+08:00 Watchdog started. ${launch.windowsWatchdogId}\r\n`)
+  expect(await windowsWatchdogBlocked(launch)).toBe(false)
 })

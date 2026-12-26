@@ -9,6 +9,13 @@ test("paused application keeps WebSocket/mutations closed while local settings e
   const dataRoot = await mkdtemp(path.join(os.tmpdir(), "stillon-paused-verification-"))
   const dataDir = path.join(dataRoot, "data")
   await mkdir(dataDir)
+  await mkdir(path.join(dataDir, "connect"))
+  await mkdir(path.join(dataRoot, "runtime"))
+  const previousOrigin = "https://old-service.example.invalid"
+  const nextOrigin = "https://new-service.example.invalid"
+  const service = path.join(dataDir, "connect", "service.json")
+  await writeFile(service, JSON.stringify({ origin: previousOrigin }))
+  await writeFile(path.join(dataRoot, "runtime", "connect.json"), JSON.stringify({ origin: nextOrigin, migrateFromOrigins: [previousOrigin] }))
   await writeFile(path.join(dataDir, "settings.json"), JSON.stringify({ machineName: "Preserved upgrade fixture" }))
   const values = { STILLON_UPDATE_INSTANCE: "verification-fixture", STILLON_UPDATE_SECRET: "fixture-private-key", STILLON_UPDATE_VERIFYING: "1" }
   const previous = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]))
@@ -16,6 +23,7 @@ test("paused application keeps WebSocket/mutations closed while local settings e
   try {
     Object.assign(process.env, values)
     server = await startStillOnServer({ dataDir, discoveryHome: dataRoot, port: 0, strictPort: true, openBrowser: false,
+      connect: { runtimeRoot: dataRoot, origin: previousOrigin },
       codexModelDiscovery: { discover: async () => { throw new Error("Disabled in verification fixture") } } })
   } finally {
     for (const [key, value] of Object.entries(previous)) {
@@ -27,7 +35,7 @@ test("paused application keeps WebSocket/mutations closed while local settings e
   try {
     const origin = `http://127.0.0.1:${server!.port}`
     const bytes = await readFile(path.join(dataDir, "settings.json"), "utf8")
-    expect((await fetch(origin + "/health")).status).toBe(200)
+    expect((await (await fetch(origin + "/health")).json()).updateReady).toBe(false)
     expect((await fetch(origin + "/ws", { headers: { Origin: origin } })).status).toBe(503)
     expect((await fetch(origin + "/api/connect-local/enroll", { method: "POST", headers: { Origin: origin } })).status).toBe(503)
     const snapshot = await readUpdateSettingsSnapshot({ dataRoot })
@@ -37,7 +45,11 @@ test("paused application keeps WebSocket/mutations closed while local settings e
     // Reading settings must not accidentally release the application gate.
     expect((await fetch(origin + "/ws", { headers: { Origin: origin } })).status).toBe(503)
     expect((await fetch(origin + "/_stillon/update/resume", { method: "POST" })).status).toBe(403)
+    expect((await Bun.file(service).json()).origin).toBe(previousOrigin)
     expect((await fetch(origin + "/_stillon/update/resume", { method: "POST", headers: { Authorization: "Bearer fixture-private-key" } })).status).toBe(200)
+    for (let i = 0; i < 100 && (await Bun.file(service).json()).origin === previousOrigin; i++) await Bun.sleep(20)
+    expect((await Bun.file(service).json()).origin).toBe(nextOrigin)
+    expect((await (await fetch(origin + "/health")).json()).updateReady).toBe(true)
     expect((await fetch(origin + "/ws", { headers: { Origin: origin } })).status).not.toBe(503)
   } finally {
     await server!.stop()

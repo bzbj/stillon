@@ -86,7 +86,9 @@ export function buildWindowsServicePowerShell(
 ) {
   assertNoWindowsServiceSecrets(launch.args)
   const argumentLiterals = launch.args.map(quotePowerShellLiteral).join(", ")
-  const restartDelays = WINDOWS_WATCHDOG_RESTART_DELAYS_SECONDS.join(", ")
+  const id = launch.windowsWatchdogId
+  if (id !== undefined && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)) throw new Error("Invalid Windows watchdog identity")
+  const restartDelays = (id ? [1, 2, 4] : WINDOWS_WATCHDOG_RESTART_DELAYS_SECONDS).join(", ")
 
   return [
     "$ErrorActionPreference = 'Stop'",
@@ -101,7 +103,7 @@ export function buildWindowsServicePowerShell(
     `$arguments = @(${argumentLiterals})`,
     `$restartDelays = @(${restartDelays})`,
     "$failureCount = 0",
-    "Write-WatchdogLog 'Watchdog started.'",
+    id ? `Write-WatchdogLog 'Watchdog started. ${id}'` : "Write-WatchdogLog 'Watchdog started.'",
     "while ($true) {",
     windowsUserPathScript(launch.pathEnvironment),
     "    $startedAt = Get-Date",
@@ -126,6 +128,12 @@ export function buildWindowsServicePowerShell(
     `    if ($runtimeSeconds -ge ${WINDOWS_WATCHDOG_STABLE_RUN_SECONDS}) {`,
     "        $failureCount = 0",
     "    }",
+    ...(id ? [
+      "    if ($serviceExitCode -eq -1 -or $failureCount -ge $restartDelays.Count) {",
+      `        Write-WatchdogLog 'Automatic restarts paused. ${id}'`,
+      "        exit 0",
+      "    }",
+    ] : []),
     "    $delayIndex = [math]::Min($failureCount, $restartDelays.Count - 1)",
     "    $delaySeconds = $restartDelays[$delayIndex]",
     "    $failureCount += 1",
@@ -203,11 +211,11 @@ export function buildWindowsTaskXml(
     <UseUnifiedSchedulingEngine>true</UseUnifiedSchedulingEngine>
     <WakeToRun>false</WakeToRun>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <Priority>7</Priority>
+    <Priority>7</Priority>${launch.windowsWatchdogId ? "" : `
     <RestartOnFailure>
       <Interval>${WINDOWS_RESTART_INTERVAL}</Interval>
       <Count>${WINDOWS_RESTART_COUNT}</Count>
-    </RestartOnFailure>
+    </RestartOnFailure>`}
   </Settings>
   <Actions Context="CurrentUser">
     <Exec>
@@ -278,6 +286,18 @@ async function readRecentLogFile(filePath: string) {
   } finally {
     await fileHandle.close()
   }
+}
+
+/** Ignore unrelated launches and old errors after an explicit retry. */
+export async function windowsWatchdogBlocked(launch: ServiceLaunchSpec, since = 0) {
+  if (!launch.windowsWatchdogId) return false
+  const log = await readRecentLogFile(getWindowsServicePaths(launch).watchdogLog).catch(() => null)
+  for (const line of (log ?? "").split("\n").reverse()) {
+    const match = /^(\S+) (Watchdog started|Automatic restarts paused)\. ([a-f0-9-]{36})$/.exec(line)
+    if (match && match[3] === launch.windowsWatchdogId)
+      return match[2] === "Automatic restarts paused" && Date.parse(match[1]) >= since
+  }
+  return false
 }
 
 export const windowsServiceBackend: ServiceBackend = {

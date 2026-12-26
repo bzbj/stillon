@@ -158,12 +158,20 @@ describe("application shutdown authorization", () => {
     expect(interrupted).toBe(true)
   })
   test("verification blocks new work until authenticated resume", () => {
-    const control = createManagedAppControl({ chatStatuses: () => new Map(), instance: "id", secret: "key", verifying: true, busy: () => false, shutdown: async () => {} })
+    let resumed = 0
+    const control = createManagedAppControl({ chatStatuses: () => new Map(), instance: "id", secret: "key", verifying: true,
+      onResume: () => { resumed++ }, busy: () => false, shutdown: async () => {} })
     expect(control.paused).toBe(true)
     const req = new Request("http://localhost/_stillon/update/resume", { method: "POST", headers: { Authorization: "Bearer key" } })
     expect(control.handle(req, "10.0.0.1")?.status).toBe(403)
+    expect(resumed).toBe(0)
     expect(control.handle(req, "127.0.0.1")?.status).toBe(200)
+    expect(control.handle(req, "127.0.0.1")?.status).toBe(200)
+    expect(resumed).toBe(1)
     expect(control.paused).toBe(false)
+    expect(control.handle(new Request("http://localhost/_stillon/update/pause", { method: "POST", headers: req.headers }), "127.0.0.1")?.status).toBe(200)
+    expect(control.handle(req, "127.0.0.1")?.status).toBe(409)
+    expect(control.paused).toBe(true)
   })
   test("unmanaged servers do not expose updater controls", () => {
     const control = createManagedAppControl({ chatStatuses: () => new Map(), busy: () => false, shutdown: async () => {} })
@@ -463,9 +471,12 @@ test("desktop confirmations share a durable request and old versions return the 
   const makeApi = () => createManagedUpdateApi(runtime, root, async () => { wakes++ }, async () => "v99.0.0")
   const api = makeApi()
   for (const tag of ["0.0.1", APP_VERSION]) {
-    expect(await api.request(tag, false)).toMatchObject({ runningVersion: APP_VERSION, enabled: true })
+    // The running app can be a Beta, but a managed request must target a stable release.
+    if (tag.includes("-beta.")) await expect(api.request(tag, false)).rejects.toThrow("stable")
+    else expect(await api.request(tag, false)).toMatchObject({ runningVersion: APP_VERSION, enabled: true })
   }
   expect(wakes).toBe(0)
+  await expect(api.request("99.0.0-beta.1", true)).rejects.toThrow("stable")
   await expect(api.request("99.0.0")).rejects.toThrow("explicitly confirm")
   await expect(api.request("99.0.0", false)).rejects.toThrow("Prepare this release")
   expect((await api.read()).autoDownload).toBe(true)
@@ -547,3 +558,84 @@ test("compatible interrupted switches require a matching recovery policy", async
   f.engine.state = engine.state
   await expect(f.engine.restoreData()).rejects.toThrow("No verified data backup")
 })
+
+test("an acknowledged busy refusal before the first stop never attempts rollback or a second pause", async () => {
+  const f = await fixture()
+  f.effects.pause = async () => { f.calls.push("pause"); throw new UpdateBusyError("new conversation") }
+  await f.engine.execute()
+  expect(f.calls).toEqual(["prepare", "pause"])
+  expect(f.engine.state.phase).toBe("failed")
+  expect(f.engine.state.error).toBe("new conversation")
+  expect(f.engine.state.newMayHaveStarted).toBeUndefined()
+  expect(await Bun.file(path.join(f.engine.transaction,"data-manifest.json")).exists()).toBe(false)
+  expect(await readFile(path.join(f.config.dataRoot,"history.json"),"utf8")).toBe("original")
+})
+
+test("an ambiguous pause error must still recover the previous service", async () => {
+  const f = await fixture()
+  f.effects.pause = async options => {
+    f.calls.push("pause")
+    if (options?.restoreOnFailure) throw new Error("lost pause acknowledgement")
+  }
+  await f.engine.execute()
+  expect(f.engine.state.phase).toBe("rolled-back")
+  expect(f.calls).toEqual(["prepare","pause","pause","old","verify"])
+})
+
+test("a reversible upgrade admits the real profile only after isolated validation and rolls back only code", async () => {
+  for (const fault of ["candidate", "profile", "none"]) {
+    const f = await fixture()
+    const history = path.join(f.config.dataRoot, "history.json")
+    const engine = new UpdateEngine(f.config, { ...f.effects,
+      async resume(runtime) { f.calls.push(runtime === f.state.oldRuntime ? "old" : "isolated") },
+      async verify(runtime) {
+        if (runtime !== f.state.newRuntime) return
+        f.calls.push("verify")
+        expect(await readFile(history, "utf8")).toBe("original")
+        if (fault === "candidate") throw new Error("candidate rejected")
+      },
+      async openVerifiedProfile(state) {
+        const journal = await json<UpdateState>(path.join(f.root, "transactions", state.id, "journal.json"))
+        expect(journal.profileAccepted).toBe(true)
+        expect(journal.phase).toBe("starting")
+        f.calls.push("real")
+        await writeFile(history, "compatible write")
+        if (fault === "profile") throw new Error("profile startup rejected")
+      },
+    }, { reuseProfile: true })
+    await engine.execute()
+    expect(engine.state.phase).toBe(fault === "none" ? "succeeded" : "rolled-back")
+    expect(f.calls.includes("real")).toBe(fault !== "candidate")
+    expect(f.calls.includes("old")).toBe(fault !== "none")
+    expect(await readFile(history, "utf8")).toBe(fault === "candidate" ? "original" : "compatible write")
+    expect(await Bun.file(path.join(engine.transaction, "data-manifest.json")).exists()).toBe(false)
+    expect(engine.state.backupReady).toBeUndefined()
+  }
+})
+
+test("install later before or during the final recheck leaves the current app running", async () => {
+  for (const duringCheck of [false, true]) {
+    const f = await fixture(600)
+    let defer = !duringCheck
+    f.effects.beforePause = async () => { defer = true }
+    const engine = new UpdateEngine(f.config, f.effects, { deferRequested: async () => defer })
+    await engine.execute()
+    expect(f.calls).toEqual(["prepare"])
+    expect(engine.state).toMatchObject({ phase: "failed", deferred: true })
+    expect(engine.state.backupReady).toBeUndefined()
+  }
+})
+
+test("a desktop idle wait accepts a busy reply but stops on unexpected authentication failures", async () => {
+  const f = await fixture(600)
+  let checks = 0
+  f.effects.idle = async () => {
+    if (++checks === 1) throw new UpdateBusyError("conversation")
+    throw new Error("different service")
+  }
+  const engine = new UpdateEngine(f.config, f.effects, { strictIdle: true, idlePollMs: 1 })
+  await engine.execute()
+  expect(checks).toBe(2)
+  expect(engine.state).toMatchObject({ phase: "failed", error: "different service" })
+  expect(f.calls).toEqual(["prepare"])
+}, 2000)

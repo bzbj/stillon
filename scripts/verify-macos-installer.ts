@@ -17,6 +17,9 @@ async function run(command: string[]) {
   return stdout
 }
 try {
+  const versionTest = path.join(root, "launcher-version-test")
+  await run(["/usr/bin/clang", "-fobjc-arc", "-framework", "Cocoa", "packaging/macos/launcher.test.m", "-o", versionTest])
+  await run([versionTest])
   await mkdir(mount)
   await run(["/usr/bin/hdiutil", "attach", path.resolve("dist/desktop/release", images[0]), "-readonly", "-nobrowse", "-mountpoint", mount])
   attached = true
@@ -29,10 +32,13 @@ try {
   if (architecture !== (process.arch === "x64" ? "x86_64" : "arm64")) throw new Error("Launcher architecture mismatch")
   const payload = path.join(app, "Contents/Resources/payload")
   const bundle = await verifyBundle(payload, updateTarget())
+  const shortVersion = (await run(["/usr/libexec/PlistBuddy", "-c", "Print :CFBundleShortVersionString", plist])).trim()
+  if (shortVersion !== bundle.version.match(/^\d+\.\d+\.\d+/)?.[0]) throw new Error("Invalid macOS short version")
+  if (!images[0].startsWith(`StillOn-${bundle.version}-macos-`)) throw new Error("DMG version mismatch")
   if ((await run([path.join(payload, "runtime/bun"), "--no-env-file", path.join(payload, "bin/stillon"), "--version"])).trim() !== bundle.version) throw new Error("Installed app CLI mismatch")
   await mkdir("dist/desktop/reports", { recursive: true })
   await writeFile("dist/desktop/reports/macos-installer.json", JSON.stringify({ status: "passed", architecture,
-    checks: ["read-only DMG mount", "app copy to path with spaces", "strict app signature verification", "app metadata and native launcher architecture", "installed payload integrity and bundled CLI"] }, null, 2) + "\n")
+    checks: ["native upgrade ordering", "read-only DMG mount", "app copy to path with spaces", "strict app signature verification", "app metadata and native launcher architecture", "installed payload integrity and bundled CLI"] }, null, 2) + "\n")
 } finally {
   if (attached) await run(["/usr/bin/hdiutil", "detach", mount])
   await rm(root, { recursive: true, force: true })

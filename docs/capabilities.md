@@ -37,15 +37,19 @@ the entry has no dedicated operation. Browser columns assume owner access.
 
 | Operation | WebUI, local or Connect | Built-in tools | Agent HTTP v1, local or Connect |
 | --- | --- | --- | --- |
-| Discover workspaces | Local workspace list or Connect computer and share selection | list_workspaces, local by default or connected | GET /workspaces on the granted computer |
+| Discover workspaces | Local list or Connect picker | list_workspaces returns only the selected owned target | GET /workspaces on the granted computer |
+| Authorize one collaborator | Owner selects a workspace or disconnects in one chat | No grant or switch operation | — |
+| Inspect cross-workspace actions | Source owner sees activities and task cards on both entries | Local task history via list_delegations | — |
 | Publish or clear a workspace introduction | Owner via Workspace options on either entry | Read published purpose | Read published text via GET /workspaces |
 | Start work | Select with @ or confirm a tool proposal | submit_task, newConversation for independent work | POST /tasks starts fresh by default |
+| Preview a Codex follow-up | Owner only, after opt-in, in an open chat | — | — |
 | Continue work | Open the target chat or ask the source agent | Automatic, continueTaskId or conversationId | POST /tasks with continueTaskId or authorized conversationId |
 | Recover delegated threads | Source label in the transcript | list_delegations for this source chat | GET /tasks for the current grant and workspace |
 | List active conversations and read messages | Sidebar and chat | list_conversations and read_messages | GET /conversations and /messages |
 | Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} |
 | Stop work | Cancel in the target chat | cancel_run | POST /control with runId |
 | Answer a question | Respond in the target chat | answer_question | POST /control with messageId and values |
+| Resolve a blocking task question | Source task Details on either owner entry | Original active @ session and pending question only | — |
 | List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access |
 | Manage schedules | Automations on Home and in chats | list_schedules, set_schedule and delete_schedule when authorized | — |
 
@@ -65,25 +69,68 @@ the entry has no dedicated operation. Browser columns assume owner access.
   Guests return to Shared with me on the account portal to choose another
   authorized workspace. Neither the sidebar nor settings load destination
   lists in a guest session. Local and remote owners retain their switcher.
-  Selecting @ and sending in an owner chat grants the source agent the selected
-  host and workspace for that chat only. The next explicit selection replaces
-  the target. A typed name, model output, scheduled turn or child cannot grant
-  access. The source composes a self-contained task. The server checks the
-  target on each submission and rejects unrelated conversations. Without a
-  session grant, proposals require explicit owner confirmation.
-  Completion queues one read-only interpretation in the original chat,
+  Choosing a workspace in the @ picker immediately authorizes just that
+  target in this chat. An empty composer is fine. The owner-only
+  `POST /api/chats/{chat}/workspace-dispatch` accepts a strict `select: true`
+  request with a unique request ID, workspace identity, displayed label and
+  the advertised collaboration scope when present. The host resolves the
+  identity again. No prompt, file or model arguments enter this operation.
+  Identical retries of the active selection are safe. A conflicting or
+  stale selection fails with 409. The composer and later owner turns
+  read that selection locally, including after a restart. Ordinary follow-ups
+  stay in the source chat. The owner agent sees a bounded, untrusted description
+  of the selected resource. It decides whether the current task needs help.
+  A 30-day grant covers one chat and one target. It creates no reply route.
+  Acceptance of a new task renews access, while conversation, duplicate
+  receipts and heartbeats do not. New clients never upgrade older consent
+  implicitly. Disconnect takes effect locally even offline. Changes sync
+  through device heartbeats. A changed sharing membership or consent
+  invalidates the grant before the next submission.
+  Use × before choosing another target. This revokes the grant even while
+  a response is running or messages are queued. Accepted tasks retain their
+  original return paths. Stale removals cannot disconnect a newer
+  selection. A typed name, model output, scheduled turn or child cannot grant
+  access. For both owned and shared targets the source agent resolves
+  references in the current chat and writes a self-contained request for
+  the help needed. It keeps local work in the source workspace and quotes
+  the user's wording verbatim only on explicit request. The server checks
+  the target on each submission and rejects unrelated conversations.
+  Legacy shared selections still require per-task confirmation. The older
+  combined selection and message format remains available for older clients.
+  Each shared task starts
+  a new conversation. Compatible shared and owned targets both support async
+  delivery. With an active grant and async delivery, completion
+  queues one read-only interpretation in the original chat,
   with the remote result collapsed inline. Expired or uncertain deliveries
   require inspection. In the destination, owners see a source label on each
   delegated prompt. Local links require an available parent. Remote watches
-  provide no source name or link. Sending a new instruction there ends the
+  provide no source name or link. For new cross-account @ tasks,
+  everyone with access sees “Task from another agent” above the first prompt.
+  A display flag on that prompt carries no sender identity or link and does
+  not change the model input. Older tasks, direct chats and follow-up messages
+  have no such label. Sending a new instruction there ends the
   delegation without confirmation. The worker queue stays intact, the source
   receives no further text or questions and no automatic review starts.
   A later user request defaults to a fresh thread after takeover.
   Replaying a selection request ID cannot change its text
   or restore a superseded grant.
-- **Built-in tools.** Owner turns can discover destinations. Guests, planning
-  turns and delegated children cannot initiate workspace tasks. Sharing a
-  workspace does not grant permission to dispatch to it.
+- **Built-in tools.** The host checks the owner turn, current grant ID, host,
+  workspace and any task ID before access. Without a selection, discovery is
+  empty and cross-workspace reads, control, downloads and submissions fail.
+  The current chat retains its own history. Guests, schedules, planning turns
+  and delegated children cannot borrow the owner's selection. Separate source
+  file grants remain limited to their named source. Shared targets allow
+  only new tasks and their own results. An unknown optional capability
+  version disables that feature without invalidating other targets.
+- **Task attachments.** The owner can select uploaded files in the local or
+  Connect composer for an idle turn with active 30-day access.
+  Up to 50 files totaling 10 MiB can accompany the first submission of this
+  turn. The agent cannot choose a path or add another file through its tool.
+  The receiving workspace gets new copies and its members may see them.
+  No action is required at rest. Remote delivery needs compatible endpoints
+  and the gateway. A modified file, expired permission or incompatible target
+  fails the transfer. Identical retries reuse the task and attachment receipt.
+  External API and MCP keys, guests and delegated turns cannot enable this.
 - **Source files.** Text submissions carry no source file grant. Request a
   specific output through the existing verified file-transfer tools. A
   returned path alone does not transfer a file.
@@ -98,11 +145,27 @@ the entry has no dedicated operation. Browser columns assume owner access.
 
 The source chat owns each [follow-up](agent-api.md#asynchronous-task-delivery-in-the-built-in-tools).
 Local work uses the local event journal without a Connect dependency. Across
-computers on one account, negotiated heartbeats carry identifiers, revisions
-and status. Results and questions are fetched separately under the original
-task grant. The source device caches the latest snapshot (up to 16,000 text
+computers, negotiated heartbeats carry identifiers and revisions. Same-account
+notices also include status. Results and questions are fetched separately under
+the original task grant. Shared tasks require both clients and the gateway to
+support automatic delivery. Each read rechecks the membership, delegation
+permission and original task. Older connections return manual tracking. The source device caches the latest snapshot (up to 16,000 text
 characters) and shows up to 100 inline replies. Allow several heartbeats for delivery.
 Remote tracking expires after seven days. Check the original task after expiry.
+
+The same owner inbox returns up to 100 recent standalone activities.
+Each has an ID, timestamp, workspace label and plain-text summary. New tools
+can provide a readable summary before a specialized view exists. Reads and
+controls leave a record without copying message contents. A submission without
+a receipt stays unconfirmed. Acceptance replaces that entry with the task
+card and its confirmed attachment names. Neither discovery nor routine
+status reads add entries. Additional fields are optional.
+
+An owner can opt in to `workspace.changed` on the current chat subscription.
+It carries no task data. Only the owner endpoint can return the inbox, and
+the browser checks it again on reconnect. While visible, the browser also
+checks every 30 seconds, or every 1.8 seconds during confirmation or pending
+delivery. Older hosts retain the faster checks while the agent is replying.
 
 In an unshared source, ordinary owner turns can use the latest three successful
 replies as untrusted evidence, up to 6,000 characters each. If membership checks
@@ -110,10 +173,30 @@ fail, the host omits that context.
 
 The owner can read replies or answer an outstanding question from loopback or
 the authenticated owner entry. Shared visitors and external tokens receive no
-card access. Each answer requires explicit input and a fresh operation ID.
-Recheck the question on its executing host. A stale answer fails closed.
-A queued review requires an unchanged, successful source turn, an idle Codex
-chat and a completed result with no open questions. It has read-only sandbox
+card access. Each submission uses a fresh operation ID. Recheck the question on
+its executing host. A stale answer fails closed.
+
+For new @ tasks with automatic delivery and a current session grant, the source
+host can answer a blocking clarification while the worker waits. Only the
+worker adapter can mark a live, non-secret Codex input request or Claude
+AskUserQuestion as eligible. Permission requests, MCP forms, plan approval,
+asynchronous messages, ordinary text and final results have no such marker.
+Older hosts retain manual handling. Connect uses the existing follow and control
+routes, including the shared task ID where required. No new browsing grant is issued.
+
+The source reserves each question once before making a separate, temporary
+model call with the sent task and question. Only a supplied choice, an excerpt
+of the sent task or fixed guidance on reversible defaults can go back to the
+worker. Revalidate the session ID, task, destination and outstanding question
+before submitting. A disconnect, new selection, takeover, cancellation or
+changed question invalidates the attempt. An uncertain send is never replayed.
+Confirmed answers appear in the task details. The source chat has no extra
+turn until the normal completion review.
+
+An automatic interpretation requires an idle, unpaused Codex or Claude source
+chat outside plan mode and a completed result with no open questions. It stays
+attached to its request across intervening owner turns. A one-off `resume`
+also requires the original successful source turn to be unchanged. A review has read-only sandbox
 permissions and no StillOn delegation or scheduling grant. An uncertain launch
 requires manual inspection. Replayed notifications cannot start a second review.
 
@@ -174,6 +257,27 @@ a wider rollout. Use a regular browser if an embedded browser limits downloads.
   Run the paired
   gateway tests when changing remote behavior.
 
+## Check for interface updates
+
+A desktop with a sealed [WebUI channel](web-ui-updates.md) accepts a direct,
+standalone `拉取代码热更新` or `/update-ui` in the composer. The About page offers
+the same action. Chat text, tool results, forwarded tasks and queued messages do
+not run this operation. It creates no agent turn and leaves the running task alone.
+
+| Entry | Permission |
+| --- | --- |
+| Loopback browser | Same-origin POST after any configured login, with no trusted proxy |
+| Connect | Authenticated owner of the selected host through the existing gateway lease |
+| Shared workspace, guest, external HTTP, Agent API, provider, tool or WebSocket command | No update operation |
+
+`POST /api/web-ui/check` takes exactly `{}` as JSON and no query. The host chooses
+its own pinned target and verifies a signed release. Success returns `enabled`,
+a target-specific UI `id` and `bundled`. An unconfigured host returns only
+`enabled: false`. The check shares an in-flight request and reuses success for
+15 seconds. On failure the current interface remains usable and a manual retry is safe.
+New navigations on this host use the prepared UI. The link opens a separate tab
+without reloading a running chat or transmitting drafts to the update service.
+
 ## Desktop updates (next installer)
 
 Open Settings → About StillOn → **Download installer** to visit
@@ -184,7 +288,15 @@ computer from the one running the browser.
 The browser checks GitHub release metadata when the workspace opens and daily
 while visible. A newer stable version adds a link to the official download page in the
 sidebar and About. Full notes load on request. The web app never downloads
-packages or schedules installations.
+desktop installers or schedules installations.
+
+A local installer can upgrade a historical four-part build to a newer Beta,
+advance between numbered Betas, or install the final release of the same
+version. For example, `0.9.7.2 < 0.9.8-beta.2 < 0.9.8-beta.10 < 0.9.8`.
+Beta packages keep their full version in the runtime and update journal.
+Discovery, downloads and managed update requests remain stable-only, even
+when a Beta tag is incorrectly marked as a stable release. Installing a Beta
+does not enroll the computer in a preview feed or change upgrade consent.
 
 After a verified switch, only the host worker holding the update lease can
 retire superseded packages. There is no cleanup endpoint or path parameter.
@@ -193,13 +305,13 @@ runtime, live references, edited bundles, recovery data and backups. It may
 remove verified obsolete controller copies and successful health probes.
 Uncertain state skips cleanup. Cleanup errors cannot roll back a good update.
 
-Cached browser clients cannot start an update or enable automatic downloads.
+Cached browser clients cannot start a desktop upgrade or enable automatic downloads.
 
-The installer also refreshes the pinned controller and launcher. For older
-installations including 0.8.4, use the newer installer once to get mirror
-support and retire the recurring updater. A runtime-only update can leave an older installation
-dependent on GitHub. Only use trusted
-downloads. The preview installers lack publisher signatures and notarization.
+For desktop versions earlier than 0.8.10.3, install and open
+[0.8.11 Preview 3](https://stillon.cc/setup/preview-3/) once before running the
+current installer. The launcher checks this prerequisite before the service
+switch. Use trusted downloads. Preview installers lack publisher signatures
+and notarization.
 
 Previously approved transactions continue under controller management.
 Confirmations for the same package and intent join the active request.
@@ -209,11 +321,22 @@ as complete only after the previous runtime passes verification.
 
 ### Native installer lifecycle
 
-Only the local launcher can confirm source adoption, upgrade or start an
-owned stopped service. No browser, Connect guest or agent endpoint can request
-these operations. Preserve the existing workspace and its service environment;
-refuse ambiguous profiles, unverified listeners and active transitions. See
-desktop-state.test.ts for the checks and desktop-distribution.md for recovery.
+Only the local launcher can confirm source adoption, upgrade, postpone a
+waiting installation or retry a verified service repair. A browser, Connect
+session or agent cannot request these operations. The controller checks its
+own instance and private credential on loopback. An anonymous request cannot
+stop or resume the service.
+
+A confirmed desktop upgrade waits up to ten minutes for spinning chats or
+maintenance. It can close terminals and interrupt background work. **Install
+later** applies to the displayed transaction before the pause. The installer
+acknowledges deferral after the worker has kept the previous version running.
+
+A verified compatible package opens existing data in place. The worker checks
+the new runtime with a disposable home first. The application accepts writes
+only after the switch commits. Connect can reconnect independently while the
+local workspace remains available. See [desktop recovery](desktop-distribution.md)
+and the desktop state, transition, verification and WebSocket router tests.
 
 ### Connect service selection
 
@@ -442,6 +565,44 @@ errors and missing completion signals. No database contents or paths are returne
 by this check. Verify partial output survives a network failure, stopped turns
 stay stopped, and recovery never replays commands or bypasses approval.
 
+## Composer predictions (experimental)
+
+Local and authenticated Connect owners can turn on **Settings → Agent Engines →
+Codex → Composer predictions** for this computer. It defaults to off. Each
+prediction uses a separate request with the conversation context and the
+current thread's model. The client requests low reasoning effort where
+supported. Generating a prediction may consume quota even if it is ignored.
+Accepting a suggestion makes no additional request. For example, after
+reviewing a document you might see a suggestion to turn its action items
+into a checklist.
+
+When a new Codex App Server reply finishes, the empty composer can show one
+line of gray text without a button or shortcut label. Click or tap the text
+to focus the empty editor. Press Tab on desktop or Space on a phone to accept.
+A typed space only accepts a visible prediction in an empty composer. Pasted
+spaces and IME composition do not accept suggestions.
+Long suggestions are shortened on screen until accepted. Acceptance fills
+the entire editable draft and leaves the caret at the end. Start typing
+your own message or press Escape to dismiss. Only an explicit send starts
+work. Attachments, existing drafts, pending messages and destination selection
+take precedence.
+
+The owner WebSocket must subscribe to the chat before calling
+`codex.predictPrompt` with its `chatId` and latest successful `resultId`.
+The host matches the result to a completed turn in a live App Server session.
+It supplies a fixed prompt to experimental `thread/sample`. It shares one
+attempt per turn across browsers and keeps the suggestion in memory only,
+outside chat history and Connect operation receipts. An unsupported CLI,
+invalid reply or a 25-second timeout leaves the composer empty. A new turn
+or disabling predictions cancels pending sampling on a best-effort basis and
+invalidates its result.
+
+Verify local and Connect settings in both directions, one sample for two
+readers, no automatic send, stale result rejection and local operation during a
+gateway outage. A shared workspace visitor cannot enable or request predictions.
+Exec, other providers, scheduled tasks, plan mode and automatic reviews do not
+start predictions.
+
 ## Codex App Server follow-ups
 
 In the local or Connect chat composer, **Steer** adds input to the active
@@ -449,7 +610,7 @@ Codex turn. **Queue** waits for a new turn. Set the default under Settings →
 Keybindings → Codex follow-up behavior. With Enter to send, use Cmd/Ctrl+Enter
 for the other action once. With Cmd/Ctrl+Enter to send, add Option/Alt.
 The alternate shortcut in an empty editor promotes the first queued message.
-Touch users can tap either action. Tab keeps its navigation behavior.
+Touch users can tap either action. Tab keeps its navigation behavior while a turn is running.
 
 The browser uses `message.enqueue` with an explicit steering request or
 `message.steer` on a queued ID. The host checks the active run and passes the

@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
-import { getRuntimeProfile } from "../shared/branding"
+import { getRuntimeProfile } from "../shared/runtime-profile"
 
 // Per-user, not per runtime. In particular, update probes have their own home.
 // The marker survives uninstallation alongside the profile. Never create an

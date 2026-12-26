@@ -1,25 +1,27 @@
-import { checkTransitionAccess, disableCompletedSetup, waitForLogs } from "./windows-transition"
+import { reusableController, verifyControllerFiles } from "./controller-reuse"
+import { checkRollbackLevel, checkTransitionAccess, disableCompletedSetup, suspendRegisteredTask, waitForLogs } from "./windows-transition"
 import { execFileSync } from "node:child_process"
 import { isDeepStrictEqual } from "node:util"
 import { preflight } from "./storage-preflight"
+import { reversibleProfile } from "./profile-contract"
 import { checkMove, stageProfile, restoreProfile, releaseOriginal } from "./profile-move"
 import { retireSupersededPackages } from "../updater/retention"
 import { profileHome } from "../windows-storage"
 import { agentExecutable, installAgentHelper } from "../service/macos-agent"
 import { randomUUID } from "node:crypto"
-import { chmod, copyFile, mkdir, open, readFile, realpath, unlink, writeFile } from "node:fs/promises"
+import { chmod, copyFile, link, mkdir, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { resolveServiceBackend, runServiceCommand } from "../service"
-import { generateLaunchAgentPlist } from "../service/macos"
+import { generateLaunchAgentPlist, waitForServiceToUnload } from "../service/macos"
 import { buildWindowsServicePowerShell, buildWindowsTaskXml, encodeWindowsPowerShell, encodeWindowsTaskXml } from "../service/windows"
 import { assertCommandSucceeded } from "../service/types"
-import { appCommand, appStatus, leaseAlive, pauseManagedServer, resumeManagedServer } from "../updater/control"
+import { appCommand, appStatus, leaseAlive, pauseManagedServer, resumeManagedServer, UpdateBusyError, waitUntil } from "../updater/control"
 import { UpdateEngine, probeRuntime, verifyRuntime } from "../updater/engine"
-import { withWorkerLease } from "../updater/lease"
-import { atomicJson, exists, json, manifest, sameManifest, type Manifest } from "../updater/files"
-import { FINISHED_PHASES, newerRelease, releaseTag, type UpdateControl, type UpdateDeployment, type UpdateRunnerStatus, type UpdateState } from "../updater/model"
+import { withWorkerLease, workerActive } from "../updater/lease"
+import { assertPlainDirectory, atomicJson, exists, inside, json, manifest, sameManifest, type Manifest } from "../updater/files"
+import { desktopTransitionPending, FINISHED_PHASES, newerRelease, desktopTag, type UpdateControl, type UpdateDeployment, type UpdateRunnerStatus, type UpdateState } from "../updater/model"
 import { DEFAULT_WORKER, SETUP_WORKER, retireInstaller, installUpdateWorker, macosUpdaterPlist, wakeUpdateWorker, windowsUpdaterXml, type WorkerIdentity } from "../updater/native"
-import { requireVisibleWatchdog, stopWindowsEncodedProcesses } from "../updater/processes"
+import { requireVisibleWatchdog } from "../updater/processes"
 import { captureServiceRegistration, verifyServiceRegistration, windowsServiceCommand, windowsServiceHash, type ServiceRegistration } from "../updater/registration"
 import { BUNDLE_FILE, installerSource, stagedWindowsRuntime, bunRelativePath, copyBundle, sha256, verifyBundle, validateBundle, type RuntimeBundle } from "./bundle"
 import { prepareRuntimeTransport } from "../connect/transport"
@@ -27,11 +29,13 @@ import { saveDesktopReceipt } from "./desktop"
 
 export const TRANSITION_FILE = "desktop-transition.json"
 export const TRANSITION_WORKER: WorkerIdentity = { agent: "com.bzbj.stillon.desktop-transition", task: "StillOn Desktop Transition", mode: "desktop-worker", file: "desktop-transition-task.xml" }
+const DESKTOP_IDLE_SECONDS = 10 * 60
 const TERMINAL = new Set(["succeeded", "rolled-back", "failed"])
 
 interface NativeSnapshot { file: string; bytes: string; registration?: ServiceRegistration; nativeXml?: string; command?: string }
 export interface DesktopTransition {
   interruptWork?: boolean
+  deferred?: boolean
   schema: 1
   id: string
   phase: "queued" | "switching" | "succeeded" | "rolled-back" | "failed" | "recovery-required"
@@ -44,6 +48,9 @@ export interface DesktopTransition {
   metadata: Record<string, unknown | null>
   moveRoot?: string
   reuseProfile?: boolean
+  isolatedActivation?: boolean
+  reuseController?: boolean
+  targetManifestHash?: string
   sourceManifest: Manifest
   environmentHash?: string
   connectOrigin?: string
@@ -52,7 +59,7 @@ export interface DesktopTransition {
 }
 
 export interface TransitionNativeEffects {
-  check: () => Promise<void>
+  check: (applicationOnly?: boolean) => Promise<void>
   stopUpdater: () => Promise<void>
   install: () => Promise<void>
   restore: () => Promise<void>
@@ -78,7 +85,12 @@ async function assertReady(deployment: UpdateDeployment, interruptWork = false) 
   const runner = await json<UpdateRunnerStatus>(path.join(deployment.root, "runner.json"))
   const health = await appStatus(deployment)
   if (!health?.ok || health.updateInstance !== runner.instance || health.updateProtocol !== 1) throw new Error("The recorded StillOn service must be healthy before migration.")
-  await appCommand(deployment, runner.secret, "check", interruptWork)
+  try { await appCommand(deployment, runner.secret, "check", interruptWork) }
+  catch (error) {
+    // Confirmed desktop upgrades may stage program files while the user works.
+    // The worker checks again and waits before it can pause the old service.
+    if (!interruptWork || !(error instanceof UpdateBusyError)) throw error
+  }
 }
 
 // Compare typed plist values, including every executable, argument and path.
@@ -103,7 +115,7 @@ export function macServiceProxy(bytes: Buffer, expected: string) {
   return proxy
 }
 
-async function captureKnownServices(deployment: UpdateDeployment) {
+export async function captureKnownServices(deployment: UpdateDeployment) {
   const launch = managedLaunch(deployment)
   const app = await captureServiceRegistration(deployment.platform, launch)
   const appBytes = Buffer.from(await readFile(app.serviceFile))
@@ -138,9 +150,9 @@ async function captureKnownServices(deployment: UpdateDeployment) {
     updater: updaterBytes && command ? { file, bytes: updaterBytes.toString("base64"), command, nativeXml: await nativeXml(DEFAULT_WORKER.task, command) } : undefined }
 }
 
-// Explicit compatibility list. Unknown builds, source migrations and changes
-// to application data writers retain the full, verified snapshot path.
+// Keep the historical exception for already recorded Preview 5 -> 6 jobs.
 export function compatibleProfile(old: RuntimeBundle | undefined, next: RuntimeBundle) {
+  if (reversibleProfile(old, next)) return true
   if (!old || old.revision !== "5e44ca046e5432e5c23ffc508af3e0bfd013f7f1" ||
       old.version !== "0.8.8.5" || next.version !== "0.8.8.6" ||
       old.platform !== next.platform || old.architecture !== next.architecture) return false
@@ -151,6 +163,38 @@ export function compatibleProfile(old: RuntimeBundle | undefined, next: RuntimeB
     .every(name => !unchanged(name) || old.files[name]?.sha256 === next.files[name]?.sha256)
 }
 
+/** Wake only the already authorized transaction. Never let a delayed check
+ * schedule a different package or silently approve a new recovery attempt. */
+export async function resumeInterruptedDesktopTransition(root: string, expected: DesktopTransition, report?: (message: string) => void) {
+  const file = path.join(root, TRANSITION_FILE)
+  const pending = await json<DesktopTransition>(file)
+  if (pending.id !== expected.id || TERMINAL.has(pending.phase) || await workerActive(root)) return
+  if (pending.phase === "recovery-required" &&
+      (expected.phase !== "recovery-required" || pending.updatedAt !== expected.updatedAt)) return
+  report?.("Checking the interrupted installation before resuming…")
+  const next = pending.newDeployment
+  if (pending.schema !== 1 || !/^[a-f0-9-]{36}$/.test(pending.id) ||
+      pending.oldDeployment.root !== root || next.root !== root || next.platform !== process.platform ||
+      next.launch.homeDirectory !== pending.oldDeployment.launch.homeDirectory ||
+      next.launch.workingDirectory !== pending.newRuntime ||
+      (expected.targetManifestHash && pending.targetManifestHash !== expected.targetManifestHash))
+    throw Error("The previous installation cannot be identified. Its recovery files were preserved.")
+  const releases = path.join(root, "releases")
+  await assertPlainDirectory(releases)
+  inside(releases, path.relative(releases, await realpath(pending.newRuntime)))
+  const bundle = await verifyBundle(pending.newRuntime, next)
+  checkTargetInventory(pending, bundle)
+  await verifyControllerFiles(next, bundle)
+  if (!isDeepStrictEqual(await json(file), pending) || await workerActive(root)) return
+  if (pending.phase === "recovery-required") {
+    await atomicJson(path.join(root, "desktop-retry.json"), { id: pending.id, updatedAt: pending.updatedAt })
+  }
+  if (!pending.reuseController && next.platform === "darwin" && next.launch.responsibleExecutable)
+    await installAgentHelper(pending.newRuntime, next.launch.homeDirectory)
+  await installUpdateWorker(next, runServiceCommand, TRANSITION_WORKER)
+  if (next.platform === "win32") await wakeUpdateWorker(next, runServiceCommand, TRANSITION_WORKER)
+}
+
 /** Stage immutable bytes; no Git, install, build, data access or service replacement. */
 export async function requestDesktopTransition(source: string, root: string, report?: (message: string) => void, verified?: RuntimeBundle, step?: (name: string) => void, active?: RuntimeBundle, interruptWork = false) {
   root = await realpath(root)
@@ -158,17 +202,14 @@ export async function requestDesktopTransition(source: string, root: string, rep
   if (await exists(file)) {
     const pending = await json<DesktopTransition>(file)
     if (!TERMINAL.has(pending.phase)) {
-      if (!await leaseAlive(root)) {
-        if (pending.newDeployment.platform === "darwin" && pending.newDeployment.launch.responsibleExecutable) await installAgentHelper(pending.newRuntime, pending.newDeployment.launch.homeDirectory)
-        await installUpdateWorker(pending.newDeployment, runServiceCommand, TRANSITION_WORKER)
-        await wakeUpdateWorker(pending.newDeployment, runServiceCommand, TRANSITION_WORKER)
-      }
+      await resumeInterruptedDesktopTransition(root, pending, report)
       return pending
     }
   }
   const oldDeployment = await json<UpdateDeployment>(path.join(root, "deployment.json"))
   if (oldDeployment.schema !== 1 || await realpath(oldDeployment.root) !== root || oldDeployment.dataRoot !== path.join(profileHome(oldDeployment.launch.homeDirectory), ".stillon")) throw new Error("Unsupported managed installation layout.")
-  if (await leaseAlive(root)) throw new Error("Wait for the current update to finish before migrating.")
+  const wait = { waitMs: 32_000, onWait: () => report?.("Waiting for StillOn to finish the previous update…") }
+  if (await leaseAlive(root)) await withWorkerLease(oldDeployment, async () => {}, wait)
   await assertReady(oldDeployment, interruptWork)
   const oldRuntime = (await json<UpdateControl>(path.join(root, "control.json"))).runtime
   const runner = await json<UpdateRunnerStatus>(path.join(root, "runner.json"))
@@ -191,7 +232,6 @@ export async function requestDesktopTransition(source: string, root: string, rep
   if (newerRelease(version, bundle.version)) throw new Error("This installer is older than the running StillOn. Download a newer installer.")
   report?.("Checking registered services before the upgrade...")
   const snapshots = await captureKnownServices(oldDeployment)
-  if (oldDeployment.platform === "win32") await checkTransitionAccess(runServiceCommand, snapshots.app.nativeXml!, snapshots.updater?.nativeXml)
   if (oldDeployment.platform === "win32" && await exists(path.join(root, "setup.json")) &&
       (await json<{ phase: string }>(path.join(root, "setup.json"))).phase === "enabled") {
     const user = await runServiceCommand("whoami.exe", [])
@@ -208,7 +248,14 @@ export async function requestDesktopTransition(source: string, root: string, rep
     if (profileHome(home) !== home) throw new Error("Only the original profile can be moved.")
     checkMove(home,moveRoot)
   }
-  const reuseProfile = compatibleProfile(active, bundle)
+  const reuseProfile = !moveRoot && !oldDeployment.launch.environmentFile && !!active &&
+    oldDeployment.launch.workingDirectory === oldRuntime && compatibleProfile(active,bundle)
+  const isolatedActivation = reuseProfile && reversibleProfile(active, bundle)
+  const reuseController = isolatedActivation && !snapshots.updater && await reusableController(oldDeployment, active!, bundle)
+  if (oldDeployment.platform === "win32") {
+    if (reuseController) checkRollbackLevel("StillOn", snapshots.app.nativeXml!)
+    else await checkTransitionAccess(runServiceCommand, snapshots.app.nativeXml!, snapshots.updater?.nativeXml)
+  }
   let connectOrigin: string | undefined
   const previousConnect = path.join(oldRuntime, "runtime/connect.json")
   if (!reuseProfile && await exists(previousConnect)) {
@@ -218,74 +265,93 @@ export async function requestDesktopTransition(source: string, root: string, rep
     connectOrigin = origin.origin
   }
   const installedBytes = direct ? 0 : Object.values(bundle.files).reduce((sum,file)=>sum+file.size,0)
-  await preflight(oldDeployment, installedBytes + bundle.files[bunRelativePath(oldDeployment.platform)].size + bundle.files["runtime/controller.js"].size,
-    moveRoot)
+  const controllerBytes = reuseController ? 0 : bundle.files[bunRelativePath(oldDeployment.platform)].size + bundle.files["runtime/controller.js"].size
+  await preflight(oldDeployment, installedBytes + controllerBytes, moveRoot, reuseProfile)
   await assertReady(oldDeployment, interruptWork)
-  if (direct) step?.("direct")
-  else {
-    step?.("copy")
-    await copyBundle(source, newRuntime, bundle, report, step)
-  }
-  if (reuseProfile) step?.("reuse")
-  step?.("prepare")
-  report?.("Checking the bundled Connect component...")
-  await prepareRuntimeTransport(newRuntime, { homeDirectory: oldDeployment.launch.homeDirectory,
-    localAppDataDirectory: oldDeployment.launch.localAppDataDirectory, installerSource: installerSource(source), legacyRuntime: oldRuntime, report })
   const directory = path.join(root, "controllers", "desktop-" + id)
-  await mkdir(directory, { recursive: true, mode: 0o700 })
-  const executable = path.join(directory, oldDeployment.platform === "win32" ? "bun.exe" : "bun")
-  await copyFile(path.join(newRuntime, bunRelativePath(oldDeployment.platform)), executable)
-  await chmod(executable, 0o755)
-  const controller = path.join(directory, "controller.js")
-  await copyFile(path.join(newRuntime, "runtime/controller.js"), controller)
-  if (sha256(await Bun.file(controller).bytes()) !== bundle.files["runtime/controller.js"].sha256 ||
-      sha256(await Bun.file(executable).bytes()) !== bundle.files[bunRelativePath(oldDeployment.platform)].sha256)
-    throw new Error("Controller copy failed verification.")
-  const previousEntry = path.join(oldDeployment.launch.workingDirectory, "bin", "stillon")
-  if (!oldDeployment.launch.args.includes(previousEntry)) throw new Error("Unrecognized source service CLI layout.")
-  const newDeployment: UpdateDeployment = { ...oldDeployment, controllerUpdates: true, root, controller, launch: { ...oldDeployment.launch, executable,
-    responsibleExecutable: oldDeployment.platform === "darwin" ? agentExecutable(oldDeployment.launch.homeDirectory) : undefined,
-    workingDirectory: newRuntime, args: oldDeployment.launch.args.map(arg => arg === previousEntry ? path.join(newRuntime, "bin", "stillon") : arg) } }
-  if (snapshots.daily) {
-    delete newDeployment.controllerUpdates
-    newDeployment.macosDailyUpdater = true
-  } else delete newDeployment.macosDailyUpdater
-  if (!newDeployment.launch.args.includes("--no-open")) newDeployment.launch.args.push("--no-open")
-  if (moveRoot) newDeployment.dataRoot = path.join(moveRoot, ".stillon")
-  const metadata: Record<string, unknown | null> = {}
-  for (const name of ["desktop.json", "desktop-receipt.json"]) metadata[name] = await exists(path.join(root, name)) ? await json(path.join(root, name)) : null
-  report?.("Recording the current installation for recovery...")
-  const transition: DesktopTransition = { schema: 1, id, interruptWork, phase: "queued", oldRuntime, newRuntime, oldDeployment, newDeployment,
-    ...snapshots, metadata, connectOrigin, moveRoot, reuseProfile, sourceManifest: await manifest(oldRuntime, true),
-    ...(oldDeployment.launch.environmentFile ? { environmentHash: sha256(await Bun.file(oldDeployment.launch.environmentFile).bytes()) } : {}), updatedAt: new Date().toISOString() }
-  // Publish a journal before registering recovery: closing the desktop launcher
-  // can never abandon a partially replaced service. The old installation still runs.
-  await atomicJson(path.join(root, "transactions", id, "desktop-transition.json"), transition)
   let published = false
-  await withWorkerLease(oldDeployment, async () => {
-    await assertReady(oldDeployment, interruptWork)
-    if ((await json<UpdateControl>(path.join(root, "control.json"))).runtime !== oldRuntime)
-      throw new Error("The active version changed. Reopen this installer.")
-    await atomicJson(file, transition)
-    published = true
-  })
-  if (!published) throw new Error("An update is in progress. Retry when it finishes.")
-  if (newDeployment.platform === "darwin") await installAgentHelper(newRuntime, newDeployment.launch.homeDirectory)
-  report?.("Starting the background update worker...")
-  await installUpdateWorker(newDeployment, runServiceCommand, TRANSITION_WORKER)
-  await wakeUpdateWorker(newDeployment, runServiceCommand, TRANSITION_WORKER)
-  return transition
+  if (await exists(directory) || (!direct && await exists(newRuntime))) throw Error("The new StillOn staging directory already exists.")
+  try {
+    if (direct) step?.("direct")
+    else {
+      step?.("copy")
+      await copyBundle(source, newRuntime, bundle, report, step)
+    }
+    if (reuseProfile) step?.("reuse")
+    step?.("prepare")
+    report?.("Checking the bundled Connect component...")
+    await prepareRuntimeTransport(newRuntime, { homeDirectory: oldDeployment.launch.homeDirectory,
+      localAppDataDirectory: oldDeployment.launch.localAppDataDirectory, installerSource: installerSource(source), legacyRuntime: oldRuntime, report })
+    let { controller } = oldDeployment
+    let { executable } = oldDeployment.launch
+    if (!reuseController) {
+      await mkdir(directory, { recursive: true, mode: 0o700 })
+      executable = path.join(directory, oldDeployment.platform === "win32" ? "bun.exe" : "bun")
+      controller = path.join(directory, "controller.js")
+      await copyFile(path.join(newRuntime, bunRelativePath(oldDeployment.platform)), executable)
+      await chmod(executable, 0o755)
+      await copyFile(path.join(newRuntime, "runtime/controller.js"), controller)
+    }
+    const previousEntry = path.join(oldDeployment.launch.workingDirectory, "bin", "stillon")
+    if (!oldDeployment.launch.args.includes(previousEntry)) throw new Error("Unrecognized source service CLI layout.")
+    const newDeployment: UpdateDeployment = { ...oldDeployment, controllerUpdates: true, root, controller, launch: { ...oldDeployment.launch, executable,
+      ...(!reuseController && oldDeployment.platform === "win32" ? { windowsWatchdogId: id } : {}),
+      responsibleExecutable: oldDeployment.platform === "darwin" ? agentExecutable(oldDeployment.launch.homeDirectory) : undefined,
+      workingDirectory: newRuntime, args: oldDeployment.launch.args.map(arg => arg === previousEntry ? path.join(newRuntime, "bin", "stillon") : arg) } }
+    if (snapshots.daily) {
+      delete newDeployment.controllerUpdates
+      newDeployment.macosDailyUpdater = true
+    } else delete newDeployment.macosDailyUpdater
+    if (!newDeployment.launch.args.includes("--no-open")) newDeployment.launch.args.push("--no-open")
+    if (moveRoot) newDeployment.dataRoot = path.join(moveRoot, ".stillon")
+    await verifyControllerFiles(newDeployment, bundle)
+    const metadata: Record<string, unknown | null> = {}
+    for (const name of ["desktop.json", "desktop-receipt.json"]) metadata[name] = await exists(path.join(root, name)) ? await json(path.join(root, name)) : null
+    report?.("Recording the current installation for recovery...")
+    const transition: DesktopTransition = { schema: 1, id, interruptWork, phase: "queued", oldRuntime, newRuntime, oldDeployment, newDeployment,
+      ...snapshots, metadata, connectOrigin, moveRoot, reuseProfile, isolatedActivation, reuseController,
+      // The checked package inventory already covers every program file. Pin
+      // it as a unit and have the worker independently verify the files once.
+      targetManifestHash: sha256(JSON.stringify(bundle)),
+      sourceManifest: isolatedActivation ? { [BUNDLE_FILE]: sha256(JSON.stringify(active)) } : await manifest(oldRuntime, true),
+      ...(oldDeployment.launch.environmentFile ? { environmentHash: sha256(await Bun.file(oldDeployment.launch.environmentFile).bytes()) } : {}), updatedAt: new Date().toISOString() }
+    // The root journal is the commit point. No per-transaction queued record
+    // can outlive a rejected publication and prevent future package cleanup.
+    await withWorkerLease(oldDeployment, async () => {
+      await assertReady(oldDeployment, interruptWork)
+      if (await desktopTransitionPending(root) ||
+          (await json<UpdateControl>(path.join(root, "control.json"))).runtime !== oldRuntime ||
+          !isDeepStrictEqual(await json(path.join(root, "deployment.json")), oldDeployment))
+        throw new Error("The active version changed. Reopen this installer.")
+      const transaction = path.join(root, "transactions", id)
+      await mkdir(transaction, {recursive:true,mode:0o700})
+      await atomicJson(file, transition)
+      published = true
+      await atomicJson(path.join(transaction, TRANSITION_FILE), transition)
+    }, wait)
+    if (!reuseController && newDeployment.platform === "darwin") await installAgentHelper(newRuntime, newDeployment.launch.homeDirectory)
+    report?.("Starting the background update worker...")
+    await installUpdateWorker(newDeployment, runServiceCommand, TRANSITION_WORKER)
+    // launchd starts the job on bootstrap. A second kickstart can race a
+    // fast exit and report failure after the transaction already completed.
+    if (newDeployment.platform === "win32") await wakeUpdateWorker(newDeployment, runServiceCommand, TRANSITION_WORKER)
+    return transition
+  } catch (error) {
+    // A directory fsync may fail after rename. Keep the bytes if the root
+    // record is unreadable or the task has already become visible to a worker.
+    const visible = await exists(file) ? await json<DesktopTransition>(file).catch(() => null) : undefined
+    if (!published && (visible === undefined || (visible?.id && visible.id !== id))) {
+      for (const staged of [...(reuseController ? [] : [directory]), ...(direct ? [] : [newRuntime])]) {
+        await rm(staged, {recursive:true,force:true}).catch(() => report?.("Unused program files could not be removed. The previous installation is unchanged."))
+      }
+    }
+    throw error
+  }
 }
 
-async function stopNative(deployment: UpdateDeployment, updater: boolean, command?: string) {
-  if (deployment.platform === "win32") {
-    const task = updater ? DEFAULT_WORKER.task : "StillOn"
-    const result = await runServiceCommand("schtasks.exe", ["/End", "/TN", task])
-    assertCommandSucceeded("Stop owned service", result)
-    if (updater) assertCommandSucceeded("Suspend updater timer", await runServiceCommand("schtasks.exe", ["/Change", "/TN", task, "/Disable"]))
-    if (command) await stopWindowsEncodedProcesses(command)
-    return
-  }
+async function stopNative(deployment: UpdateDeployment, updater: boolean, ...commands: (string | undefined)[]) {
+  if (deployment.platform === "win32")
+    return suspendRegisteredTask(runServiceCommand, updater ? "StillOn Updater" : "StillOn", commands)
   const label = updater ? DEFAULT_WORKER.agent : "com.bzbj.stillon"
   const domain = "gui/" + process.getuid!()
   const query = await runServiceCommand("/bin/launchctl", ["print", domain + "/" + label])
@@ -304,7 +370,12 @@ async function restoreSnapshot(deployment: UpdateDeployment, snapshot: NativeSna
   } else {
     const domain = "gui/" + process.getuid!()
     const query = await runServiceCommand("/bin/launchctl", ["print", domain + "/" + label])
-    if (query.code === 0) assertCommandSucceeded("Stop replacement service", await runServiceCommand("/bin/launchctl", ["bootout", domain + "/" + label]))
+    if (query.code === 0) {
+      assertCommandSucceeded("Stop replacement service", await runServiceCommand("/bin/launchctl", ["bootout", domain + "/" + label]))
+      await waitForServiceToUnload(runServiceCommand, domain + "/" + label, {
+        now: Date.now, sleep: ms => Bun.sleep(ms), pollIntervalMs: 100, timeoutMs: 5000,
+      })
+    } else if (query.signal !== null || ![3,113].includes(query.code ?? -1)) assertCommandSucceeded("Inspect replacement service",query)
     assertCommandSucceeded("Restore owned service", await runServiceCommand("/bin/launchctl", ["bootstrap", domain, snapshot.file]))
   }
 }
@@ -313,12 +384,14 @@ export function nativeTransitionEffects(t: DesktopTransition): TransitionNativeE
   const old = t.oldDeployment
   const next = t.newDeployment
   return {
-    async check() {
+    async check(applicationOnly) {
       await verifyServiceRegistration(t.app.registration!)
       if (old.platform === "win32") {
-        await checkTransitionAccess(runServiceCommand, t.app.nativeXml!, t.updater?.nativeXml)
+        if (t.reuseController) checkRollbackLevel("StillOn", t.app.nativeXml!)
+        else await checkTransitionAccess(runServiceCommand, t.app.nativeXml!, applicationOnly ? undefined : t.updater?.nativeXml)
         await requireVisibleWatchdog(t.app.registration!.windowsCommand!)
       }
+      if (applicationOnly) return
       if (!t.updater) {
         if (!old.controllerUpdates) throw new Error("Missing legacy updater snapshot")
         return
@@ -341,13 +414,21 @@ export function nativeTransitionEffects(t: DesktopTransition): TransitionNativeE
       if (!next.controllerUpdates) await installUpdateWorker(next)
     },
     async restore() {
-      if (old.platform === "win32") await stopNative(next, false, encodeWindowsPowerShell(buildWindowsServicePowerShell(managedLaunch(next))))
+      if (old.platform === "win32") {
+        await stopNative(next, false, encodeWindowsPowerShell(buildWindowsServicePowerShell(managedLaunch(next))), t.app.registration?.windowsCommand)
+        await waitForLogs(runServiceCommand, managedLaunch(old))
+      }
       await restoreSnapshot(old, t.app, "StillOn", "com.bzbj.stillon")
       if (t.updater) await restoreSnapshot(old, t.updater, DEFAULT_WORKER.task, DEFAULT_WORKER.agent)
     },
     async restoreUpdater() { if (t.updater) await restoreSnapshot(old, t.updater, DEFAULT_WORKER.task, DEFAULT_WORKER.agent) },
     receipt: () => saveDesktopReceipt(next),
   }
+}
+
+function checkTargetInventory(t: DesktopTransition, bundle: RuntimeBundle) {
+  if (t.targetManifestHash !== undefined && sha256(JSON.stringify(bundle)) !== t.targetManifestHash)
+    throw Error("The requested StillOn package changed. Reopen the original installer.")
 }
 
 /** Runs under the shared authenticated lease, with an independent recovery task. */
@@ -368,8 +449,9 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
   if (TERMINAL.has(t.phase)) return
   const stateFile = path.join(old.root, "state.json")
   const request = path.join(old.root, "request.json")
+  const reserved = { id: t.id, phase: "preparing", oldRuntime: t.oldRuntime, newRuntime: t.newRuntime }
   async function releaseReservation() {
-    if (await exists(request) && (await json<UpdateState>(request)).id === t.id) await unlink(request)
+    if (await exists(request) && isDeepStrictEqual(await json(request).catch(() => null), reserved)) await unlink(request)
   }
   // The engine has no journal yet. A failed timer restore must leave a
   // retryable transition, even when the original app never stopped.
@@ -384,21 +466,29 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
     await save("failed", reason)
   }
   let checked: RuntimeBundle | undefined
+  const waitForWork = t.interruptWork === true && !move
+  let recheckFiles = t.phase !== "queued"
   if (t.phase === "queued") {
     try {
+      // Interrupted between reserving the request slot and publishing the
+      // switching phase. Only the exact reservation for this task can be reused.
+      await releaseReservation()
       await assertReady(old, t.interruptWork)
       if ((await json<UpdateControl>(path.join(old.root, "control.json"))).runtime !== t.oldRuntime
         || JSON.stringify(await json(path.join(old.root, "deployment.json"))) !== JSON.stringify(old)) throw new Error("The installation changed after migration was prepared. Reopen the installer to prepare again.")
       await native.check()
       // Reserve the normal request slot while holding its shared worker lease.
       // Legacy workers reject this preparing-only reservation after interruption.
-      const reservation = await open(request, "wx", 0o600)
-      try { await reservation.writeFile(JSON.stringify({ id: t.id, phase: "preparing", oldRuntime: t.oldRuntime, newRuntime: t.newRuntime })) }
-      finally { await reservation.close() }
+      const reservation = path.join(old.root, "request-" + randomUUID() + ".tmp")
+      await atomicJson(reservation, reserved)
+      try { await link(reservation, request) }
+      finally { await unlink(reservation) }
       await save("switching")
-      await native.stopUpdater()
+      if (!t.reuseController) await native.stopUpdater()
       const bundle = checked = await verifyBundle(t.newRuntime, next)
-      await atomicJson(stateFile, { id: t.id, phase: "queued", targetTag: releaseTag(bundle.version), prepareOnly: false,
+      checkTargetInventory(t, bundle)
+      await atomicJson(stateFile, { id: t.id, phase: "queued", targetTag: desktopTag(bundle.version), prepareOnly: false,
+        ...(waitForWork ? { idleWaitSeconds: DESKTOP_IDLE_SECONDS } : {}),
         oldRuntime: t.oldRuntime, newRuntime: t.newRuntime, updatedAt: new Date().toISOString() } satisfies UpdateState)
       await releaseReservation()
     } catch (error) {
@@ -414,16 +504,55 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
     await releaseReservation()
     return restoreBeforeSwitch("Migration was interrupted before switching. The original installation was kept.")
   }
+  async function validateSelection(state: UpdateState) {
+    if (state.id !== t.id) throw new Error("Unexpected upgrade transaction.")
+    if (state.newRuntime !== t.newRuntime || state.oldRuntime !== t.oldRuntime) throw new Error("Unexpected transition runtime")
+    if (!checked) checked = await verifyBundle(state.newRuntime, next)
+    checkTargetInventory(t, checked)
+    if (t.reuseProfile) {
+      const active = await verifyBundle(t.oldRuntime, old)
+      if (!compatibleProfile(active, checked) || !!t.isolatedActivation !== reversibleProfile(active, checked) ||
+          move || old.launch.environmentFile || old.launch.workingDirectory !== t.oldRuntime || old.dataRoot !== next.dataRoot)
+        throw new Error("Upgrade compatibility changed. Reopen the installer.")
+      if (t.isolatedActivation) {
+        if (t.sourceManifest[BUNDLE_FILE] !== sha256(JSON.stringify(active))) throw new Error("Installed package changed before switching.")
+        if (t.reuseController) {
+          if (t.updater || !isDeepStrictEqual(managedLaunch(old), managedLaunch(next)) ||
+              !await reusableController(old, active, checked)) throw new Error("The shared controller no longer matches this update.")
+        } else await verifyControllerFiles(next, checked)
+      }
+    } else if (t.isolatedActivation) throw new Error("Missing upgrade compatibility record.")
+    if (t.reuseController && !t.isolatedActivation) throw new Error("Missing controller compatibility record.")
+    if (!t.isolatedActivation && !sameManifest(t.sourceManifest, await manifest(t.oldRuntime, true))) throw new Error("Source files changed while migration was being prepared.")
+    if (old.launch.environmentFile && sha256(await Bun.file(old.launch.environmentFile).bytes()) !== t.environmentHash) throw new Error("Service environment changed during migration preparation.")
+  }
   const engine = new UpdateEngine(old, {
     async prepare(state) {
-      if (state.newRuntime !== t.newRuntime || state.oldRuntime !== t.oldRuntime) throw new Error("Unexpected transition runtime")
-      if (!checked) checked = await verifyBundle(state.newRuntime, next)
-      if (t.reuseProfile && !compatibleProfile(validateBundle(await json(path.join(t.oldRuntime, BUNDLE_FILE)), old), checked))
-        throw new Error("Upgrade compatibility changed. Reopen the installer.")
-      if (!sameManifest(t.sourceManifest, await manifest(t.oldRuntime, true))) throw new Error("Source files changed while migration was being prepared.")
-      if (old.launch.environmentFile && sha256(await Bun.file(old.launch.environmentFile).bytes()) !== t.environmentHash) throw new Error("Service environment changed during migration preparation.")
+      await validateSelection(state)
       await probeRuntime(next, state.newRuntime, path.join(old.root, "transactions", t.id))
-      await appCommand(old, (await json<UpdateRunnerStatus>(path.join(old.root, "runner.json"))).secret, "check", t.interruptWork)
+      if (!waitForWork) await appCommand(old, (await json<UpdateRunnerStatus>(path.join(old.root, "runner.json"))).secret, "check", t.interruptWork)
+    },
+    idle: waitForWork ? async () => {
+      const runner = await json<UpdateRunnerStatus>(path.join(old.root, "runner.json"))
+      const health = await appStatus(old)
+      if (!health?.ok || health.updateInstance !== runner.instance || health.updateProtocol !== 1 ||
+          runner.stopped || runner.runtime !== t.oldRuntime) throw new Error("The previous service changed while waiting. Reopen the installer.")
+      try { await appCommand(old, runner.secret, "check", true) }
+      catch (error) { recheckFiles = true; throw error }
+      return true
+    } : undefined,
+    async beforePause() {
+      const control = await json<UpdateControl>(path.join(old.root, "control.json"))
+      if (control.paused || control.runtime !== t.oldRuntime || !isDeepStrictEqual(await json(path.join(old.root, "deployment.json")), old))
+        throw new Error("The active installation changed during preparation. Reopen the installer.")
+      if (recheckFiles) {
+        checked = undefined
+        await validateSelection(await json(stateFile))
+        await native.check(true)
+        if (!t.reuseProfile) await preflight(old, 0, move)
+      }
+      // A refusal between the idle check and pause also requires revalidation.
+      recheckFiles = true
     },
     async pause(options) {
       try { await pauseManagedServer(old, options?.restoreOnFailure ? { ...options, interruptWork: t.interruptWork } : undefined) } catch (error) {
@@ -435,7 +564,7 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
       if (runtime === t.oldRuntime) {
         if (move) await restoreProfile(home, move)
         await atomicJson(path.join(old.root, "deployment.json"), old)
-        await native.restore()
+        if (!t.reuseController) await native.restore()
         for (const [name, data] of Object.entries(t.metadata)) {
           if (data === null) await unlink(path.join(old.root, name)).catch(error => { if (error.code !== "ENOENT") throw error })
           else await atomicJson(path.join(old.root, name), data)
@@ -447,40 +576,75 @@ export async function executeDesktopTransition(t: DesktopTransition, native: Tra
         const service = path.join(next.dataRoot, "data/connect/service.json")
         if (t.connectOrigin && !await exists(service)) await atomicJson(service, { origin: t.connectOrigin })
         await atomicJson(path.join(old.root, "deployment.json"), next)
-        await native.install()
+        if (!t.reuseController) await native.install()
       }
-      await resumeManagedServer(old, runtime)
+      await resumeManagedServer(old, runtime, t.isolatedActivation && runtime === t.newRuntime ? t.id : undefined)
     },
     async verify(runtime) {
-      await verifyRuntime(runtime === t.oldRuntime ? old : next, runtime)
-      if (runtime === t.newRuntime) {
-        await native.receipt()
-        await atomicJson(path.join(old.root, "desktop.json"), { schema: 1, runtime, phase: "installed" })
-      }
+      if (runtime === t.oldRuntime) return verifyRuntime(old, runtime)
+      await verifyRuntime(next, runtime, 60_000, t.isolatedActivation ? t.id : undefined)
+      await native.receipt()
+      if (t.isolatedActivation) await pauseManagedServer(next, { interruptWork: true })
+      await atomicJson(path.join(old.root, "desktop.json"), { schema: 1, runtime, phase: "installed" })
     },
+    openVerifiedProfile: t.isolatedActivation ? async () => {
+      await resumeManagedServer(next, t.newRuntime)
+      await verifyRuntime(next, t.newRuntime)
+    } : undefined,
   // For a move the original stays untouched until successful verification.
-  }, { reuseProfile: !!move || t.reuseProfile === true })
+  }, { reuseProfile: !!move || t.reuseProfile === true, strictIdle: true,
+    idleSessionMs: DESKTOP_IDLE_SECONDS * 1000, idlePollMs: 1000,
+    deferRequested: waitForWork ? () => exists(path.join(old.root, "transactions", t.id, "install-later")) : undefined })
   try {
     await engine.execute()
     const state = await json<UpdateState>(stateFile)
+    if (state.phase === "waiting-for-idle") return
     if (state.phase === "failed") await native.restoreUpdater()
+    if (state.deferred) t = { ...t, deferred: true }
     await save(state.phase === "succeeded" ? "succeeded" : state.phase === "rolled-back" ? "rolled-back" : "failed", state.error)
     if (state.phase === "succeeded" && move) {
       try { await releaseOriginal(home, checkMove(home, move)) }
       catch { console.warn("StillOn moved successfully but could not reclaim all original storage.") }
     }
-    if (state.phase === "succeeded") await retireSupersededPackages(old.root, state)
   } catch (error) {
-    await save("recovery-required", error instanceof Error ? error.message : String(error))
+    const failure = error instanceof Error ? error.message : String(error)
+    const state = await json<UpdateState>(stateFile).catch(() => null)
+    const original = state?.id === t.id ? state.error : undefined
+    await save("recovery-required", original && original !== failure ? original + " Recovery also failed. " + failure : failure)
     throw error
   }
 }
 
 export async function runDesktopTransitionWorker(root: string) {
   const t = await json<DesktopTransition>(path.join(root, TRANSITION_FILE))
-  if (!TERMINAL.has(t.phase)) await withWorkerLease(t.oldDeployment, () => executeDesktopTransition(t, nativeTransitionEffects(t)))
+  if (t.oldDeployment.root !== root || t.newDeployment.root !== root) throw Error("Unexpected desktop installation directory.")
+  if (!TERMINAL.has(t.phase)) await withWorkerLease(t.oldDeployment, async () => {
+    // A periodic invocation may have read the previous attempt before the lease.
+    const current = await json<DesktopTransition>(path.join(root, TRANSITION_FILE))
+    if (current.id !== t.id || TERMINAL.has(current.phase)) return
+    if (current.phase === "recovery-required") {
+      const retryFile = path.join(root,"desktop-retry.json")
+      const retry = await json<{id:string;updatedAt:string}>(retryFile).catch(() => null)
+      if (retry?.id !== current.id || retry.updatedAt !== current.updatedAt) return
+      await unlink(retryFile)
+    }
+    await executeDesktopTransition(current,nativeTransitionEffects(current))
+  }, { waitMs: 32_000 })
   const result = await json<DesktopTransition>(path.join(root, TRANSITION_FILE))
-  if (!TERMINAL.has(result.phase)) return
-  // The main lease has been released. It is now safe to retire this helper.
-  await retireInstaller(t.newDeployment, TRANSITION_WORKER)
+  if (result.id !== t.id || !TERMINAL.has(result.phase) || await leaseAlive(root)) return
+  if (result.phase === "succeeded") {
+    // Give the foreground launcher the committed result immediately. Cleanup
+    // reclaims its own lease only after the launcher has left, and yields to
+    // the next installer. A cleanup failure cannot turn success into rollback.
+    try {
+      await waitUntil(async () => !await exists(root + ".desktop-lock"), 2_000, 100)
+      await withWorkerLease(result.newDeployment, async () => {
+        const state = await json<UpdateState>(path.join(root, "state.json"))
+        if (state.id === result.id) await retireSupersededPackages(root, state)
+      })
+    } catch { console.warn("Postponed program cleanup until the next successful upgrade.") }
+  }
+  const latest = await json<DesktopTransition>(path.join(root, TRANSITION_FILE))
+  if (latest.id === result.id && TERMINAL.has(latest.phase) && !await leaseAlive(root))
+    await retireInstaller(t.newDeployment, TRANSITION_WORKER)
 }

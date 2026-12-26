@@ -19,7 +19,60 @@ $registration = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\
 if ($registration.DisplayIcon -ne (Join-Path $directory 'StillOn.exe')) { throw 'Installed Apps does not reference the branded launcher icon' }
 $id = [Guid]::ParseExact((Get-Content (Join-Path $directory 'runtime.id') -Raw), 'N')
 $runtime = Join-Path $env:LOCALAPPDATA ("StillOn/ManagedUpdates/releases/desktop-stage-" + $id.ToString("N"))
+$installedVersion = (Get-Content (Join-Path $runtime 'package.json') -Raw | ConvertFrom-Json).version
+if ($registration.DisplayVersion -cne $installedVersion) { throw 'Installed Apps version does not match the desktop package' }
 if (Test-Path (Join-Path $directory 'payload')) { throw 'Expected same-volume directory handoff' }
+# Check the real handoff used by a second click on the exact installer build.
+$launcher = Join-Path $directory 'StillOn.exe'
+$pointer = Join-Path $directory 'runtime.id'
+$build = @('stillon-bundle.json','runtime/bun.exe','bin/desktop') | ForEach-Object {
+  (Get-FileHash -LiteralPath (Join-Path $runtime $_) -Algorithm SHA256).Hash
+}
+function Test-InstalledBuild([string[]]$Digests, [int]$Expected) {
+  $probe = Start-Process -FilePath $launcher -ArgumentList (@('--check-build') + $Digests) -Wait -PassThru
+  if ($probe.ExitCode -ne $Expected) { throw "Incorrect same-build decision $($probe.ExitCode), expected $Expected" }
+}
+Test-InstalledBuild $build 0
+foreach ($index in 0,1,2) {
+  $changed = $build.Clone()
+  $changed[$index] = 'f' * 64
+  Test-InstalledBuild $changed 2
+}
+try {
+  foreach ($value in @('..\untrusted', ($id.ToString('N') + ' '), [Guid]::NewGuid().ToString('N'))) {
+    [IO.File]::WriteAllText($pointer, $value, [Text.Encoding]::ASCII)
+    Test-InstalledBuild $build 2
+  }
+} finally { [IO.File]::WriteAllText($pointer, $id.ToString('N'), [Text.Encoding]::ASCII) }
+Test-InstalledBuild $build 0
+$probeRoot = Join-Path $env:LOCALAPPDATA 'StillOn/ManagedUpdates'
+$probeRuntime = Join-Path $probeRoot "releases/preview-probe-$([guid]::NewGuid())"
+$desktopMarker = Join-Path $probeRoot 'desktop.json'
+$control = Join-Path $probeRoot 'control.json'
+if ((Test-Path $desktopMarker) -or (Test-Path $control)) { throw 'Expected a disposable profile without service records' }
+function Test-UpgradeBridge([string]$Installed, [string]$Incoming, [int]$Expected) {
+  [IO.File]::WriteAllText((Join-Path $probeRuntime 'package.json'), (@{version=$Installed} | ConvertTo-Json))
+  $probe = Start-Process -FilePath $launcher -ArgumentList @('--check-upgrade', $Incoming) -Wait -PassThru
+  if ($probe.ExitCode -ne $Expected) { throw "Unexpected upgrade path $Installed to $Incoming" }
+}
+try {
+  New-Item -Type Directory -Path $probeRuntime | Out-Null
+  [IO.File]::WriteAllText($desktopMarker, (@{runtime=$probeRuntime; phase='staged'} | ConvertTo-Json))
+  Test-UpgradeBridge '0.7.9' '0.9.7' 3
+  Test-UpgradeBridge '0.9.6' '0.9.7' 0
+  Test-UpgradeBridge '0.8.10.2' '0.9.8-beta.1' 3
+  Test-UpgradeBridge '0.9.7.2' '0.9.8-beta.1' 0
+  [IO.File]::WriteAllText($desktopMarker, '{}')
+  [IO.File]::WriteAllText($control, (@{runtime=$probeRuntime} | ConvertTo-Json))
+  Test-UpgradeBridge '0.7.9' '0.9.7' 3
+  Test-UpgradeBridge '0.8.10.2' '0.8.10.3' 0
+  Test-UpgradeBridge '0.8.10.3' '0.9.7' 0
+  Test-UpgradeBridge '0.8.10.3' '0.9.8-beta.1' 0
+  Test-UpgradeBridge '0.9.8-beta.1' '0.9.8' 0
+} finally {
+  Remove-Item -LiteralPath $desktopMarker,$control -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $probeRuntime -Recurse -Force -ErrorAction SilentlyContinue
+}
 $env:STILLON_DESKTOP_SEED_PARENT = $directory
 & (Join-Path $runtime 'runtime/bun.exe') --no-env-file (Join-Path $runtime 'bin/desktop') --verify
 if ($LASTEXITCODE -ne 0) { throw 'Installed payload did not verify' }
@@ -33,7 +86,7 @@ if (Test-Path (Join-Path $directory 'StillOn.exe')) { throw 'Uninstaller left th
 if ((Get-Content $custom -Raw).Trim() -ne 'personal installed skin') { throw 'Native uninstaller changed personal skin data' }
 if (Test-Path (Join-Path $env:LOCALAPPDATA 'StillOn/ManagedUpdates/deployment.json')) { throw 'Native uninstaller left an active service deployment' }
 New-Item -ItemType Directory -Path 'dist/desktop/reports' -Force | Out-Null
-'{"status":"passed","checks":["launcher, installer and uninstaller embedded StillOn icons","Installed Apps icon registration","native EXE silent install","installed runtime integrity","installed payload native service start","native EXE uninstall stops owned services","personal skin preserved"]}' | Set-Content 'dist/desktop/reports/windows-installer.json'
+'{"status":"passed","checks":["launcher, installer and uninstaller embedded StillOn icons","Installed Apps icon registration","native EXE silent install","same-build runtime.id and bootstrap verification","installed runtime integrity","installed payload native service start","native EXE uninstall stops owned services","personal skin preserved"]}' | Set-Content 'dist/desktop/reports/windows-installer.json'
 
 # Second isolated account layout, preferring another volume on multi-drive runners.
 $env:HOME = Join-Path $env:RUNNER_TEMP 'stillon-drive-profile'

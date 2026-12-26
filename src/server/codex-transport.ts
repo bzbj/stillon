@@ -40,10 +40,19 @@ export class CodexTransportManager {
       : await this.exec.startSession(args)
   }
 
-  async startTurn(args: StartCodexExecTurnArgs & Pick<StartCodexTurnArgs, "onApprovalRequest">) {
+  async startTurn(args: StartCodexExecTurnArgs & Pick<StartCodexTurnArgs, "onApprovalRequest" | "allowPromptPrediction">) {
     return this.transportFor(args.chatId) === "app-server"
       ? await this.appServer.startTurn(args)
       : await this.exec.startTurn(args)
+  }
+
+  async predictPrompt(chatId: string, resultId: string) {
+    if (this.transportFor(chatId) !== "app-server") return null
+    return this.appServer.predictPrompt(chatId, resultId)
+  }
+
+  clearPromptPredictions() {
+    this.appServer.clearPromptPredictions()
   }
 
   async generateStructured(args: Parameters<CodexExecManager["generateStructured"]>[0]) {

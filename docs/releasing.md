@@ -6,6 +6,10 @@ Newer stable releases point users to the [desktop installer](https://stillon.cc/
 Publishing a release does not install it. Keep the runtime archives and manifests
 available for older clients and [managed deployments](managed-updates.md).
 
+For interface-only releases on a previously enabled desktop, follow the separate
+[signed WebUI procedure](web-ui-updates.md). Keep the desktop version unchanged.
+The standard release workflow leaves this channel disabled.
+
 ## Release checks
 
 Publishing a release runs CodeQL on the tagged revision before the release

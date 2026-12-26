@@ -1353,7 +1353,7 @@ describe("CodexAppServerManager", () => {
     })
   })
 
-  test("answers requestUserInput requests with the official JSON-RPC result payload", async () => {
+  test.each([false, true])("requestUserInput uses the official result and respects isSecret=%s", async (isSecret) => {
     const process = new FakeCodexProcess((message, child) => {
       if (message.method === "initialize") {
         child.writeServerMessage({ id: message.id, result: { userAgent: "codex-test" } })
@@ -1380,7 +1380,7 @@ describe("CodexAppServerManager", () => {
                 header: "Runtime",
                 question: "Which runtime?",
                 isOther: false,
-                isSecret: false,
+                isSecret,
                 options: null,
               },
             ],
@@ -1412,15 +1412,13 @@ describe("CodexAppServerManager", () => {
       model: "gpt-5.4",
       content: "ask me",
       planMode: false,
-      onToolRequest: async () => ({
-        questions: [{
-          id: "runtime",
-          question: "Which runtime?",
-        }],
-        answers: {
-          runtime: "bun",
-        },
-      }),
+      onToolRequest: async ({ clarification }) => {
+        expect(clarification).toBe(!isSecret)
+        return {
+          questions: [{ id: "runtime", question: "Which runtime?" }],
+          answers: { runtime: "bun" },
+        }
+      },
     })
 
     const events = await collectStream(turn.stream)
@@ -1719,7 +1717,8 @@ describe("CodexAppServerManager", () => {
     const requests: string[] = []
     const turn = await manager.startTurn({
       chatId: "chat-1", model: "gpt-6.2-sol", content: "run tests", planMode: false, permissionMode: "request",
-      onToolRequest: async ({ tool }) => {
+      onToolRequest: async ({ tool, clarification }) => {
+        expect(clarification).not.toBe(true)
         if (tool.toolKind !== "ask_user_question") throw new Error("expected approval question")
         requests.push(tool.input.questions[0]?.question ?? "")
         return { answers: { decision: ["Allow once"] } }
@@ -2064,4 +2063,116 @@ test("routes blocking requests, revokes stale approvals and keeps goal updates",
   expect(new Set(approvals).size).toBe(2)
   expect(events.some(e => e.entry?.status === "Goal (active): verify")).toBe(true)
   await manager.stopSession("demo")
+})
+
+describe("Composer predictions", () => {
+  async function setup() {
+    let turnNumber = 0
+    const samples: any[] = []
+    const cancels: any[] = []
+    const child = new FakeCodexProcess((m, proc) => {
+      const reply = (result: unknown) => proc.writeServerMessage({ id: m.id, result })
+      if (m.method === "initialize") reply({})
+      if (m.method === "thread/start") reply({ thread: { id: "thread" } })
+      if (m.method === "turn/start") reply({ turn: { id: String(++turnNumber), status: "inProgress" } })
+      if (m.method === "thread/sample") samples.push(m)
+      if (m.method === "thread/sample/cancel") cancels.push(m)
+    })
+    const manager = new CodexAppServerManager({ spawnProcess: () => child as never })
+    await manager.startSession({ chatId: "chat", cwd: "/tmp/example", model: "mock", sessionToken: null })
+    const start = (allowPromptPrediction = true) => manager.startTurn({
+      chatId: "chat", model: "mock", content: "Make a list", planMode: false,
+      allowPromptPrediction, onToolRequest: async () => ({}),
+    })
+    const finish = async (turn: Awaited<ReturnType<typeof start>>, status = "completed") => {
+      child.writeServerMessage({ method: "turn/completed", params: { threadId: "thread", turn: { id: String(turnNumber), status } } })
+      const events = await collectStream(turn.stream)
+      return events.find(e => e.entry?.kind === "result").entry._id as string
+    }
+    return { child, manager, start, finish, samples, cancels }
+  }
+
+  test("waits for a reader, verifies the result, and shares one sample across entries", async () => {
+    const { child, manager, start, finish, samples } = await setup()
+    try {
+      const id = await finish(await start())
+      expect(await manager.predictPrompt("chat", "old")).toBeNull()
+      expect(await manager.predictPrompt("other", id)).toBeNull()
+      expect(samples).toHaveLength(0)
+      const a = manager.predictPrompt("chat", id)
+      const b = manager.predictPrompt("chat", id)
+      await Bun.sleep(1)
+      expect(samples).toHaveLength(1)
+      expect(samples[0].params).toMatchObject({ threadId: "thread", expectedTurnId: "1", disableMcp: true })
+      child.writeServerMessage({ id: samples[0].id, result: { sourceTurnId: "1", text: '{"suggestion":"按优先级排序"}' } })
+      expect(await a).toBe("按优先级排序")
+      expect(await b).toBe("按优先级排序")
+      expect(await manager.predictPrompt("chat", id)).toBe("按优先级排序")
+      manager.clearPromptPredictions()
+      expect(await manager.predictPrompt("chat", id)).toBeNull()
+      expect(samples).toHaveLength(1)
+      expect(child.messages.filter((m: any) => m.method === "turn/start")).toHaveLength(1)
+    } finally { await manager.stopAll() }
+  })
+
+  test("a new turn and opt-out cancel pending samples and ignore late events", async () => {
+    const { child, manager, start, finish, samples, cancels } = await setup()
+    try {
+      let id = await finish(await start())
+      const first = manager.predictPrompt("chat", id)
+      const next = await start()
+      expect(await first).toBeNull()
+      expect(cancels[0].params).toEqual({ requestId: samples[0].id })
+      child.writeServerMessage({ id: samples[0].id, result: { sourceTurnId: "1", text: '{"suggestion":"Stale"}' } })
+      expect(await manager.predictPrompt("chat", id)).toBeNull()
+      id = await finish(next)
+      const second = manager.predictPrompt("chat", id)
+      manager.clearPromptPredictions()
+      expect(await second).toBeNull()
+      await Bun.sleep(1)
+      expect(cancels[1].params).toEqual({ requestId: samples[1].id })
+      expect(await manager.predictPrompt("chat", id)).toBeNull()
+      const last = await start()
+      manager.clearPromptPredictions()
+      expect(await manager.predictPrompt("chat", await finish(last))).toBeNull()
+      expect(samples).toHaveLength(2)
+    } finally { await manager.stopAll() }
+  })
+
+  test("skips failures, interruptions and unauthorized turns, and backs off on older CLIs", async () => {
+    const { child, manager, start, finish, samples } = await setup()
+    try {
+      for (const status of ["interrupted", "failed", "completed"]) {
+        const id = await finish(await start(status !== "completed"), status)
+        expect(await manager.predictPrompt("chat", id)).toBeNull()
+      }
+      expect(samples).toHaveLength(0)
+      const result = manager.predictPrompt("chat", await finish(await start()))
+      await Bun.sleep(1)
+      child.writeServerMessage({ id: samples[0].id, error: { code: -32601, message: "Method not found" } })
+      expect(await result).toBeNull()
+      expect(await manager.predictPrompt("chat", await finish(await start()))).toBeNull()
+      expect(samples).toHaveLength(1)
+    } finally { await manager.stopAll() }
+  })
+
+  test("invalid sample text, wrong turn and disconnected server never produce a draft", async () => {
+    const { child, manager, start, finish, samples } = await setup()
+    try {
+      for (const text of [null, "plain text", '{"suggestion":null}', '{"suggestion":"a\\nb"}',
+        '{"suggestion":"/update-ui"}', JSON.stringify({ suggestion: "a".repeat(121) }), '{"suggestion":"wrong turn"}']) {
+        const id = await finish(await start())
+        const result = manager.predictPrompt("chat", id)
+        await Bun.sleep(1)
+        const sourceTurnId = text?.includes("wrong turn") ? "wrong" : String(samples.length)
+        child.writeServerMessage({ id: samples.at(-1).id, result: { sourceTurnId, text } })
+        expect(await result).toBeNull()
+        expect(await manager.predictPrompt("chat", id)).toBeNull()
+      }
+      expect(samples).toHaveLength(7)
+      const result = manager.predictPrompt("chat", await finish(await start()))
+      child.closeWithCode(1)
+      expect(await result).toBeNull()
+    } finally { await manager.stopAll() }
+  })
 })

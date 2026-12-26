@@ -22,6 +22,7 @@ export async function worker(deployment: UpdateDeployment, effects: {
     const root = deployment.root
     if (await exists(path.join(root, "setup.json"))) {
       const setup = await json<SetupState>(path.join(root, "setup.json"))
+      if (setup.phase === "recovery-required" && await exists(path.join(root, "desktop.json"))) return
       if (!await runSetupTransaction(deployment, effects.setup?.(setup) ?? realSetupEffects(deployment, setup.registration))) return
     }
     await claimRequest(deployment)
@@ -52,7 +53,11 @@ export function controllerUpdates(deployment: UpdateDeployment, execute = worker
       return
     }
     inspectJournal = true
-    await execute(deployment)
+    // A program-only switch keeps this process alive. Use the new program
+    // selection for future work, and never act for a replacement controller.
+    const current = await json<UpdateDeployment>(path.join(root, "deployment.json"))
+    if (current.root !== root || current.controller !== deployment.controller || !current.controllerUpdates) return
+    await execute(current)
   }
   return () => {
     if (active || Date.now() < retryAt) return
@@ -69,6 +74,8 @@ async function finishInstallation(deployment: UpdateDeployment) {
   let finished = false
   await withWorkerLease(deployment, async () => {
     const setup = await json<SetupState>(file)
+    // A failed restore stays parked until a verified, explicit desktop retry.
+    if (setup.phase === "recovery-required" && await exists(path.join(deployment.root, "desktop.json"))) return
     await runSetupTransaction(deployment, realSetupEffects(deployment, setup.registration))
     finished = ["enabled", "restored", "failed"].includes((await json<SetupState>(file)).phase)
   })
@@ -99,13 +106,21 @@ export async function controllerMain(args = process.argv.slice(2)) {
   if (mode === "app") {
     const [, , runtime, instance, secret, verifying] = args
     if (!runtime || !instance || !secret) throw new Error("Missing application instance identity.")
+    // The disposable deployment has its own root. A real deployment can
+    // never open an unaccepted candidate after a crash or partial handover.
+    const stateFile = path.join(root, "state.json")
+    if (await exists(stateFile)) {
+      const state = await json<UpdateState>(stateFile)
+      if (state.isolatedActivation && state.newRuntime === runtime && !state.profileAccepted)
+        throw new Error("The isolated StillOn check has not finished.")
+    }
     process.env.HOME = deployment.launch.homeDirectory
     process.env.USERPROFILE = deployment.launch.homeDirectory
     process.env.STILLON_RUNTIME_PROFILE = "prod"
     process.env.STILLON_UPDATE_INSTANCE = instance
     process.env.STILLON_UPDATE_SECRET = secret
     process.env.STILLON_UPDATE_VERIFYING = verifying
-    if (process.env.STILLON_UPDATE_PROBE === "1") setTimeout(() => process.exit(1), 90_000)
+    if (process.env.STILLON_UPDATE_PROBE === "1") setTimeout(() => process.exit(1), 90_000).unref()
     const entrypoint = path.join(runtime, "bin", "stillon")
     const sourceEntry = path.join(deployment.launch.workingDirectory, "bin", "stillon")
     const index = deployment.launch.args.indexOf(sourceEntry)

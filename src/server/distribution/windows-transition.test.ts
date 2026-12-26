@@ -55,3 +55,34 @@ test.skipIf(process.platform !== "win32")("Windows log probe rejects a live writ
     expect(await readFile(file, "utf8")).toBe("original")
   } finally { await rm(homeDirectory, { recursive: true, force: true }) }
 }, 45000)
+
+test("task suspension precedes owned tree shutdown, including interrupted registration replacement", async () => {
+  const { suspendRegisteredTask } = await import("./windows-transition")
+  const old = "A".repeat(60), next = "B".repeat(60)
+  const action = (owner: string) => "<Command>conhost.exe</Command><Arguments>--headless powershell.exe -NoLogo -WindowStyle Hidden -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + owner + "</Arguments>"
+  const seen: string[] = []
+  let xml = low + action(old)
+  let denied = false
+  const run = async (_: string, args: string[]) => {
+    seen.push(args[0])
+    return reply(xml, denied && args[0] === "/Change" ? 1 : 0)
+  }
+  const stop = async (identity: string) => { seen.push(identity) }
+  await suspendRegisteredTask(run, "StillOn", [old, next], stop)
+  expect(seen).toEqual(["/Query", "/Change", old, next])
+  for (const unexpected of [action(next), high + action(old), action(old) + action(old), action(old).replace("conhost.exe", "unrecognized.exe")]) {
+    seen.length = 0
+    xml = unexpected
+    await expect(suspendRegisteredTask(run, "StillOn", [old], stop)).rejects.toThrow()
+    expect(seen).toEqual(["/Query"])
+  }
+  seen.length = 0
+  denied = true
+  xml = action(old)
+  await expect(suspendRegisteredTask(run, "StillOn", [old], stop)).rejects.toThrow("Suspend")
+  expect(seen).toEqual(["/Query", "/Change"])
+  seen.length = 0
+  xml = "<Settings><Enabled>false</Enabled></Settings>" + action(next)
+  await suspendRegisteredTask(run, "StillOn", [old, next], stop)
+  expect(seen).toEqual(["/Query", old, next])
+})

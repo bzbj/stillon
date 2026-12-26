@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import { asyncQuestionKey } from "../shared/types"
-import type { TaskBeat, TaskDelivery, TaskSnapshot, TaskCard, TaskNotice } from "../shared/task-followup"
+import type { TaskBeat, TaskDelivery, TaskSnapshot, TaskCard, TaskNotice, TaskQuestion } from "../shared/task-followup"
 import type { WorkspaceEvents } from "./workspace-events"
 import type { AgentCoordinator } from "./agent"
 import type { EventStore } from "./event-store"
@@ -12,6 +12,7 @@ type Intent = {
   parent: string
   request: string
   origin: string
+  grantId: string | null
   source: string
   mode: string
   task: string | null
@@ -44,9 +45,11 @@ const snapshot = z.object({
   text: z.string(),
   takenOver: z.boolean().optional(),
   uncertain: z.boolean().optional(),
+  shared: z.boolean().optional(),
   questions: z.array(
     z.object({
       messageId: z.string(),
+      clarification: z.literal(1).optional().catch(undefined),
       questions: z.array(z.object({ title: z.string(), options: z.array(z.string()).nullish() })),
     }),
   ),
@@ -65,6 +68,7 @@ export class TaskFollowups {
   private again = false
   private remote?: Promise<void>
   private retryTimer?: ReturnType<typeof setTimeout>
+  private clarifying = new Map<string,string>()
   private online = false
   private binding = ""
   constructor(
@@ -73,6 +77,7 @@ export class TaskFollowups {
     private agent: AgentCoordinator,
     private dispatch: Dispatch,
     private allowed: () => boolean,
+    private currentGrant?: (chat:string) => string | undefined,
   ) {
     this.db = events.db
     this.db.exec(`
@@ -90,6 +95,8 @@ export class TaskFollowups {
         dirty INTEGER DEFAULT 1, pending TEXT, expires INTEGER);
       CREATE INDEX IF NOT EXISTS follow_chat ON follow_send(chat);
       CREATE TABLE IF NOT EXISTS follow_ack(task TEXT PRIMARY KEY, device TEXT, revision INTEGER);
+      CREATE TABLE IF NOT EXISTS follow_clarification(
+        parent TEXT, request TEXT, message TEXT, answers TEXT, PRIMARY KEY(parent,request,message));
       CREATE TABLE IF NOT EXISTS follow_question(chat TEXT, key TEXT, message TEXT, PRIMARY KEY(chat,key));
       UPDATE delegation_turn AS d SET task=t.id,url='/chat/'||t.chat
         FROM local_task AS t WHERE d.task IS NULL AND t.caller='chat:'||d.parent AND t.request=d.request
@@ -98,22 +105,26 @@ export class TaskFollowups {
       UPDATE follow_intent SET dirty=1,retry=0 WHERE delivery IN ('waiting','offline','ready');
       UPDATE follow_intent SET delivery='check' WHERE delivery='starting';
       UPDATE follow_send SET dirty=1;`)
+    if (!this.db.query<{name:string},[]>("PRAGMA table_info(follow_intent)").all().some(c => c.name === "grantId"))
+      this.db.exec("ALTER TABLE follow_intent ADD COLUMN grantId TEXT")
+    if (!this.db.query<{name:string},[]>("PRAGMA table_info(workspace_reply)").all().some(c => c.name === "files"))
+      this.db.exec("ALTER TABLE workspace_reply ADD COLUMN files TEXT")
   }
 
-  track(parent:string,request:string,destination:string,label:string,text:string) {
-    this.db.query("INSERT OR IGNORE INTO workspace_reply(parent,request,destination,label,prompt,sentAt) VALUES(?,?,?,?,?,?)")
-      .run(parent,request,destination,label,text,Date.now())
-    if(!this.db.query("SELECT 1 FROM workspace_reply WHERE parent=? AND request=? AND destination=? AND prompt=?")
-      .get(parent,request,destination,text))throw Error("TASK_REQUEST_CONFLICT")
+  track(parent:string,request:string,destination:string,label:string,text:string,files?:string[]) {
+    this.db.query("INSERT OR IGNORE INTO workspace_reply(parent,request,destination,label,prompt,sentAt,files) VALUES(?,?,?,?,?,?,?)")
+      .run(parent,request,destination,label,text,Date.now(),files?.length ? JSON.stringify(files) : null)
+    if(!this.db.query("SELECT 1 FROM workspace_reply WHERE parent=? AND request=? AND destination=? AND prompt=? AND files IS ?")
+      .get(parent,request,destination,text,files?.length ? JSON.stringify(files) : null))throw Error("TASK_REQUEST_CONFLICT")
   }
 
   // Both the intent and delegation_turn exist before dispatch. Never replay a submission here.
-  plan(parent: string, request: string, mode: "notify" | "resume" | "interpret", origin: string) {
+  plan(parent: string, request: string, mode: "notify" | "resume" | "interpret", origin: string, grantId?: string) {
     const source = this.store.requireChat(parent)
     const effective = mode === "interpret" ? mode : mode === "resume" && source.provider === "codex" ? "resume" : "notify"
     this.db
       .query(
-        "INSERT OR IGNORE INTO follow_intent(parent,request,origin,source,mode,expires,prompt) SELECT ?,?,?,?,?,?,COALESCE(max(seq),0) FROM event WHERE chat=? AND type='message.received'",
+        "INSERT OR IGNORE INTO follow_intent(parent,request,origin,source,mode,grantId,expires,prompt) SELECT ?,?,?,?,?,?,?,COALESCE(max(seq),0) FROM event WHERE chat=? AND type='message.received'",
       )
       .run(
         parent,
@@ -121,6 +132,7 @@ export class TaskFollowups {
         origin,
         source.projectId,
         effective,
+        grantId ?? null,
         this.db
           .query("SELECT 1 FROM delegation_turn WHERE parent=? AND request=? AND destination LIKE ':%'")
           .get(parent, request)
@@ -163,6 +175,7 @@ export class TaskFollowups {
     this.db
       .query("UPDATE follow_intent SET delivery=?,dirty=? WHERE parent=? AND request=?")
       .run(delivery, dirty, row.parent, row.request)
+    if (delivery !== row.delivery) this.events.inboxChanged(row.parent)
   }
   changed(chat: string) {
     if (this.stopped) return
@@ -252,6 +265,7 @@ export class TaskFollowups {
       ) {
         result.questions.push({
           messageId: entry._id,
+          ...(this.agent.isTaskClarification(chat,entry.tool.toolId) ? {clarification:1 as const} : {}),
           questions: entry.tool.input.questions.map((q) => ({
             title: q.question,
             options: q.options?.map((o) => o.label),
@@ -285,6 +299,7 @@ export class TaskFollowups {
   }
   receive(device: string, sent: TaskBeat, data: TaskDelivery) {
     if (this.stopped) return
+    const origins = new Set<string>()
     this.db.transaction(() => {
       for (const ack of sent.received)
         this.db
@@ -301,7 +316,8 @@ export class TaskFollowups {
             .run(c.task, device, c.revision)
       }
       for (const w of data.watch) {
-        this.db.query("INSERT OR IGNORE INTO incoming_remote(chat,run) VALUES(?,?)").run(w.chat,w.run)
+        if (!w.shared && this.db.query("INSERT OR IGNORE INTO incoming_remote(chat,run) VALUES(?,?)").run(w.chat,w.run).changes)
+          origins.add(w.chat)
         this.db
           .query("INSERT OR IGNORE INTO follow_send(task,device,workspace,chat,run,expires) VALUES(?,?,?,?,?,?)")
           .run(w.task, device, w.workspace, w.chat, w.run, Date.now() + week)
@@ -323,6 +339,7 @@ export class TaskFollowups {
           .run(change.task, device, change.revision)
       }
     })()
+    for (const chat of origins) this.events.inboxChanged(chat)
     if (data.watch.length || data.notices.length) this.schedule()
   }
   connection(device: string, online: boolean) {
@@ -371,10 +388,12 @@ export class TaskFollowups {
       this.live(row),
     )
     if (!r.ok) {
-      if ([403, 404, 410].includes(r.status))
+      if ([403, 404, 410].includes(r.status)) {
         this.db
           .query("UPDATE follow_intent SET snapshot=NULL,dirty=0,delivery='check' WHERE parent=? AND request=?")
           .run(row.parent, row.request)
+        this.events.inboxChanged(row.parent)
+      }
       throw Error("Unavailable")
     }
     const value = snapshot.parse(await r.json())
@@ -392,11 +411,12 @@ export class TaskFollowups {
       if (this.stopped) return
       // Reconnection or a newer notice may already have queued an immediate
       // refresh while this request was in flight. Keep that retry deadline.
-      this.db
+      const result = this.db
         .query(
           "UPDATE follow_intent SET delivery='offline',dirty=1,failures=failures+1,retry=? WHERE parent=? AND request=? AND dirty=0 AND delivery IN ('waiting','offline','ready')",
         )
         .run(Date.now() + Math.min(300000, 5000 * 2 ** Math.min(6, row.failures)), row.parent, row.request)
+      if (result.changes && row.delivery !== "offline") this.events.inboxChanged(row.parent)
       return
     }
     if (!this.live(row)) return this.update(row, "check")
@@ -417,12 +437,52 @@ export class TaskFollowups {
         : s.state === "completed" && (fresh.mode === "interpret" || (fresh.mode === "resume" && s.text))
           ? "ready"
           : "received"
+    const snapshot = JSON.stringify(s)
     this.db
       .query("UPDATE follow_intent SET snapshot=?,delivery=?,failures=0,retry=0 WHERE parent=? AND request=?")
-      .run(JSON.stringify(s), delivery, row.parent, row.request)
+      .run(snapshot, delivery, row.parent, row.request)
     if (delivery==="received" || delivery==="ready") this.db.query("UPDATE workspace_reply SET receivedAt=COALESCE(receivedAt,?) WHERE parent=? AND request=?")
       .run(Date.now(),row.parent,row.request)
+    if (delivery === "waiting" && s.state === "running") this.maybeClarify(fresh, s)
+    if (delivery !== fresh.delivery || snapshot !== fresh.snapshot) this.events.inboxChanged(row.parent)
   }
+  // Only a live, blocking question on the original grant qualifies. Do not
+  // occupy either delivery lane while the source model chooses an answer.
+  private maybeClarify(row: Intent, s: TaskSnapshot) {
+    const { parent, request, task, grantId } = row
+    const item = s.questions.find(q => q.clarification === 1)
+    if (!item || !task || !grantId || row.mode !== "interpret" || this.clarifying.get(task) === item.messageId) return
+    const valid = () => {
+      if (this.stopped || !this.allowed() || !this.live(row) || this.currentGrant?.(parent) !== grantId) return false
+      const current = this.get(parent,request)
+      return current?.delivery === "waiting" && current.mode === "interpret" && current.task === task &&
+        current.grantId === grantId && !current.dirty
+    }
+    if (!valid()) return
+    const prompt = this.db.query<{prompt:string},[string,string]>(
+      "SELECT prompt FROM workspace_reply WHERE parent=? AND request=?").get(parent,request)?.prompt
+    if (!prompt) return
+    // Reserve before inference. A restart or replay never answers the same
+    // popup twice. An interrupted attempt leaves the ordinary owner controls.
+    if (!this.db.query("INSERT OR IGNORE INTO follow_clarification(parent,request,message) VALUES(?,?,?)")
+      .run(parent,request,item.messageId).changes) return
+    this.clarifying.set(task,item.messageId)
+    void (async () => {
+      const values = await this.agent.clarifyDelivery(parent,prompt,item)
+      if (!values || !valid()) return
+      await this.answer(row, item.messageId, values, Date.now()+"-"+randomUUID(), {item,chat:s.chat,valid})
+      if (this.stopped) return
+      const answers = item.questions.map(({title},i) => ({question:title,answer:values[i]}))
+      this.db.query("UPDATE follow_clarification SET answers=? WHERE parent=? AND request=? AND message=?")
+        .run(JSON.stringify(answers),parent,request,item.messageId)
+    })().catch(() => {
+      // No guesses or retries after a stale question or uncertain delivery.
+    }).finally(() => {
+      if (this.clarifying.get(task) === item.messageId) this.clarifying.delete(task)
+      if (!this.stopped) this.events.inboxChanged(parent)
+    })
+  }
+
   private async resume(row: Intent) {
     if (!this.live(row)) return this.update(row, "check")
     if (!this.agent.canContinueDelegation(row.parent)) return
@@ -566,16 +626,26 @@ export class TaskFollowups {
     return this.db
       .query<Intent, [string]>(select + "WHERE parent=? AND d.task IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspace_reply m WHERE m.parent=d.parent AND m.request=d.request AND dismissed=1) ORDER BY d.rowid DESC LIMIT 100")
       .all(parent)
-      .map((r) => ({
-        ...(r.snapshot ? JSON.parse(r.snapshot) : { state: "running", questions: [], text: "", chat: "" }),
-        taskId: r.task!,
-        label: r.label, url:r.url ?? undefined, destination:r.destination,
-        ...this.db.query<{label:string;prompt:string;sentAt:number;receivedAt:number},[string,string]>(
-          "SELECT label,prompt,sentAt,receivedAt FROM workspace_reply WHERE parent=? AND request=?").get(parent,r.request),
-        mode: r.mode,
-        delivery: r.delivery,
-        canCancel: (r.mode === "resume" || r.mode === "interpret") && ["waiting", "ready", "offline"].includes(r.delivery),
-      }))
+      .map((r) => {
+        const reply = this.db.query<{label:string;prompt:string;sentAt:number;receivedAt:number;files:string|null},[string,string]>(
+          "SELECT label,prompt,sentAt,receivedAt,files FROM workspace_reply WHERE parent=? AND request=?").get(parent,r.request)
+        const clarifications = r.grantId ? this.db.query<{answers:string},[string,string]>(
+          "SELECT answers FROM follow_clarification WHERE parent=? AND request=? AND answers IS NOT NULL ORDER BY rowid"
+        ).all(parent,r.request).flatMap(c=>JSON.parse(c.answers)) : []
+        const status:TaskSnapshot = r.snapshot ? JSON.parse(r.snapshot) : {state:"running",questions:[],text:"",chat:""}
+        const pending = this.clarifying.get(r.task!)
+        return {
+          ...(pending && status.questions.some(q => q.messageId === pending) ? {clarifying:true} : {}),
+          ...(clarifications.length ? {clarifications} : {}),
+          ...status,
+          taskId: r.task!,
+          label: r.label, url:r.url ?? undefined, destination:r.destination,
+          ...reply, files: reply?.files ? JSON.parse(reply.files) : undefined,
+          mode: r.mode,
+          delivery: r.delivery,
+          canCancel: (r.mode === "resume" || r.mode === "interpret") && ["waiting", "ready", "offline"].includes(r.delivery),
+        }
+      })
   }
   context(parent:string) {
     const results=this.cards(parent).filter(c=>c.prompt && c.delivery==="received" && c.state==="completed" && c.text)
@@ -634,22 +704,30 @@ export class TaskFollowups {
         throw Error("Already started")
       return
     }
+    await this.answer(row,action.messageId,action.values,action.operationId)
+  }
+  private async answer(row:Intent, messageId:string, values:string[], operationId:string,
+      auto?:{item:TaskQuestion; chat:string; valid:()=>boolean}) {
+    const {parent} = row
     const s = await this.fetch(row)
-    const q = s.questions.find((q) => q.messageId === action.messageId)
-    if (row.delivery !== "waiting" || !this.live(row) || !q || q.questions.length !== action.values.length)
+    const q = s.questions.find((q) => q.messageId === messageId)
+    const valid = auto?.valid ?? (() => this.live(row))
+    if (row.delivery !== "waiting" || !valid() || !q || q.questions.length !== values.length ||
+        (auto && (s.state !== "running" || s.uncertain || s.takenOver || s.chat !== auto.chat ||
+          q.clarification !== 1 || JSON.stringify(q.questions) !== JSON.stringify(auto.item.questions))))
       throw Error("Question unavailable")
     const [hostId, workspaceId] = row.destination.split(":")
-    const { messageId, values, operationId } = action
     if (hostId) {
       const response = await this.dispatch(
         {
           operation: "control",
+          ...(s.shared ? {taskId: row.task!.split(":")[2]} : {}),
           chat: parent,
           hostId,
           workspaceId,
           input: { workspaceId, conversationId: s.chat, messageId, values, operationId },
         },
-        () => this.live(row),
+        valid,
       )
       if (!response.ok) throw Error("Answer unavailable")
     } else {
@@ -658,8 +736,10 @@ export class TaskFollowups {
       await this.agent.answerConversationQuestion(
         { type: "chat.answerConversationQuestion", chatId: s.chat, messageId, values },
         operationId,
+        auto?.valid,
       )
     }
+    if (this.stopped) return
     this.db
       .query(
         "UPDATE follow_intent SET snapshot=NULL,dirty=1,retry=0 WHERE parent=? AND request=? AND delivery='waiting'",

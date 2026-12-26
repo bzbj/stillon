@@ -19,6 +19,7 @@ import type {
 import { windowsServiceBackend } from "./windows"
 
 export interface ManageServiceOptions {
+  windowsWatchdogId?: string
   responsibleExecutable?: string
   recordInstallation?: boolean
   platform?: NodeJS.Platform
@@ -141,6 +142,7 @@ export function createServiceLaunchSpec(options: ManageServiceOptions = {}): Ser
     homeDirectory,
     pathEnvironment: options.pathEnvironment ?? process.env.PATH ?? "",
     responsibleExecutable: options.responsibleExecutable,
+    ...(platform === "win32" && options.windowsWatchdogId ? { windowsWatchdogId: options.windowsWatchdogId } : {}),
     environmentFile: environmentFile ? pathImplementation.resolve(environmentFile) : undefined,
     localAppDataDirectory: options.localAppDataDirectory
       ?? (platform === "win32" ? process.env.LOCALAPPDATA : undefined),

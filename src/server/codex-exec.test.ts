@@ -379,6 +379,27 @@ describe("CodexExecManager", () => {
     expect(processes.every((process) => process.killed)).toBe(true)
   })
 
+  test("isolated clarification has no inherited tools or workspace session", async () => {
+    const child = new FakeCodexExecProcess()
+    let args: string[] = []
+    const manager = new CodexExecManager({
+      getEnvironment: () => ({ CODEX_HOME: "/nonexistent-example-home" }),
+      spawnProcess: (argv) => { args=argv; return child as never },
+    })
+    const result = manager.generateStructured({
+      cwd:"/tmp",prompt:"Choose a format",permissionMode:"read-only",ephemeral:true,isolated:true,
+    })
+    await Promise.resolve()
+    child.writeJson({ type:"thread.started",thread_id:"temporary" })
+    child.writeJson({ type:"turn.started" })
+    child.writeJson({ type:"item.completed", item:{id:"one",type:"agent_message",text:"CSV"} })
+    child.writeJson({ type:"turn.completed",usage:{input_tokens:2,output_tokens:1} })
+    expect(await result).toBe("CSV")
+    for(const value of ["--ephemeral","--ignore-user-config","features.shell_tool=false",'sandbox_mode="read-only"',"--no-read-memories","--web-search","--no-subagents"])
+      expect(args).toContain(value)
+    expect(args).not.toContain("resume")
+  })
+
   test("generateStructured returns only the final Codex message", async () => {
     const processes: FakeCodexExecProcess[] = []
     const manager = new CodexExecManager({

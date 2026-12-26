@@ -109,6 +109,7 @@ export interface InstalledSkillsSnapshot {
 }
 
 export interface ChatAttachment {
+  uploadDigest?: string
   id: string
   kind: AttachmentKind
   displayName: string
@@ -800,6 +801,7 @@ export interface AppSettingsSnapshot {
   browserSettingsMigrated: boolean
   machineName: string
   theme: AppThemePreference
+  codexPromptPredictions?: boolean
   codexFollowUp?: "steer" | "queue"
   chatSendShortcut?: ChatSendShortcut
   chatSoundPreference: ChatSoundPreference
@@ -836,6 +838,7 @@ export interface AppSettingsPatch {
   browserSettingsMigrated?: boolean
   machineName?: string
   theme?: AppThemePreference
+  codexPromptPredictions?: boolean
   codexFollowUp?: "steer" | "queue"
   chatSendShortcut?: ChatSendShortcut
   chatSoundPreference?: ChatSoundPreference
@@ -1092,6 +1095,7 @@ export interface ToolResultEntry extends TranscriptEntryBase {
 }
 
 export interface UserPromptEntry extends TranscriptEntryBase {
+  sharedAgentTask?: true
   scheduleSource?: import("./schedules").ScheduleSource
   kind: "user_prompt"
   content: string
@@ -1322,7 +1326,7 @@ export type HydratedToolCall =
   | HydratedUnknownToolCall
 
 export type HydratedTranscriptMessage =
-  | ({ kind: "user_prompt"; scheduleSource?: import("./schedules").ScheduleSource; content: string; attachments?: ChatAttachment[]; steered?: boolean; id: string; messageId?: string; timestamp: string; hidden?: boolean })
+  | ({ kind: "user_prompt"; sharedAgentTask?: true; scheduleSource?: import("./schedules").ScheduleSource; content: string; attachments?: ChatAttachment[]; steered?: boolean; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ kind: "system_init"; model: string; tools: string[]; agents: string[]; slashCommands: string[]; mcpServers: McpServerInfo[]; provider: AgentProvider; id: string; messageId?: string; timestamp: string; hidden?: boolean; debugRaw?: string })
   | ({ kind: "account_info"; accountInfo: AccountInfo; id: string; messageId?: string; timestamp: string; hidden?: boolean })
   | ({ kind: "assistant_text"; finalAnswer?: boolean; text: string; asyncQuestion?: AsyncQuestionContext; id: string; messageId?: string; timestamp: string; hidden?: boolean })

@@ -201,3 +201,28 @@ test("an inconsistent runner prevents manual and automatic cleanup", async () =>
   expect(await exists(f.oldest)).toBe(true)
   expect(await exists(f.probe)).toBe(true)
 })
+
+test("unpublished legacy drafts pin their programs but no longer block unrelated cleanup",async()=>{
+  const f=await fixture()
+  const id=randomUUID()
+  const staged=path.join(f.root,"releases","desktop-build-"+id)
+  await mkdir(staged)
+  const row={id,phase:"queued",oldRuntime:f.oldest,newRuntime:staged,oldDeployment:f.deployment,newDeployment:f.deployment}
+  await atomicJson(path.join(f.root,"transactions",id,"desktop-transition.json"),row)
+  await f.run()
+  expect(await exists(f.probe)).toBe(false)
+  expect(await exists(f.oldest)).toBe(true)
+  expect(await exists(staged)).toBe(true)
+})
+
+test("automatic cleanup yields its lease to a foreground installer and resumes on a later pass", async () => {
+  const f = await fixture()
+  const lock = f.root + ".desktop-lock"
+  await mkdir(lock)
+  try {
+    await f.run()
+    for (const file of [f.oldest, f.controller, f.probe]) expect(await exists(file)).toBe(true)
+  } finally { await rm(lock, { recursive: true }) }
+  await f.run()
+  for (const file of [f.oldest, f.controller, f.probe]) expect(await exists(file)).toBe(false)
+})

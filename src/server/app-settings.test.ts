@@ -27,6 +27,21 @@ async function createTempFilePath() {
   return path.join(dir, "settings.json")
 }
 
+test("Composer predictions require an explicit opt-in and survive restart", async () => {
+  const filePath = await createTempFilePath()
+  const manager = new AppSettingsManager(filePath)
+  try {
+    await manager.initialize()
+    expect(manager.getSnapshot().codexPromptPredictions).toBe(false)
+    await expect(manager.writePatch({ codexPromptPredictions: "true" } as never)).rejects.toThrow("boolean")
+    await manager.writePatch({ codexPromptPredictions: true })
+    await manager.writePatch({ codexFollowUp: "queue" })
+    expect((await readAppSettingsSnapshot(filePath)).codexPromptPredictions).toBe(true)
+    await manager.writePatch({ codexPromptPredictions: false })
+    expect((await readAppSettingsSnapshot(filePath)).codexPromptPredictions).toBe(false)
+  } finally { manager.dispose() }
+})
+
 test("Gemini default model survives unrelated patches and restart without changing approval policy", async () => {
   const filePath = await createTempFilePath()
   const manager = new AppSettingsManager(filePath)
@@ -91,6 +106,7 @@ function expectedSettingsSnapshot(filePath: string, overrides: Partial<AppSettin
     appearance: defaultAppearance(),
     machineName: "This Machine",
     theme: "system",
+    codexPromptPredictions: false,
     codexFollowUp: "steer",
     chatSendShortcut: "enter",
     chatSoundPreference: "always",

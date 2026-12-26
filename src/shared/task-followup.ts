@@ -3,12 +3,13 @@ export type TaskRevision = { task: string; revision: number }
 export type TaskNotice = TaskRevision & { state: "running" | "completed" | "failed" | "cancelled"; pending: boolean }
 export type TaskBeat = { changes: TaskNotice[]; received: TaskRevision[] }
 export type TaskDelivery = {
-  watch: { task: string; chat: string; run: string; workspace: string }[]
-  notices: TaskNotice[]
+  watch: { task: string; chat: string; run: string; workspace: string; shared?: boolean }[]
+  notices: (TaskNotice | TaskRevision)[]
   recorded: TaskRevision[]
 }
-export type TaskQuestion = { messageId: string; questions: { title: string; options?: string[] | null }[] }
+export type TaskQuestion = { clarification?: 1; messageId: string; questions: { title: string; options?: string[] | null }[] }
 export type TaskSnapshot = {
+  shared?: boolean
   chat: string
   state: TaskNotice["state"]
   text: string
@@ -16,7 +17,10 @@ export type TaskSnapshot = {
   takenOver?: boolean
   uncertain?: boolean
 }
+// A host-supplied summary works even when this client has no specialized view.
+export type WorkspaceActivity = { id: string; at: number; label: string; summary: string }
 export type TaskCard = TaskSnapshot & {
+  files?: string[]
   sentAt?: number
   receivedAt?: number
   prompt?: string
@@ -26,5 +30,7 @@ export type TaskCard = TaskSnapshot & {
   label: string
   delivery: string
   mode: string
+  clarifying?: boolean
+  clarifications?: { question: string; answer: string }[]
   canCancel: boolean
 }

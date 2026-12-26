@@ -19,6 +19,8 @@ export type ServiceCommandRunner = (
 ) => Promise<ServiceCommandResult>
 
 export interface ServiceLaunchSpec {
+  /** Identifies a bounded desktop watchdog. Omit for exact legacy task snapshots. */
+  windowsWatchdogId?: string
   /** Stable macOS parent that spawns the controller and retains responsibility. */
   responsibleExecutable?: string
   macosProxy?: Record<string, string>

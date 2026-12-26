@@ -8,6 +8,8 @@ export interface HarnessEvent {
 }
 
 export interface HarnessToolRequest {
+  // Set only by adapters for ordinary questions, never approvals or MCP forms.
+  clarification?: boolean
   signal?: AbortSignal
   tool: NormalizedToolCall & { toolKind: "ask_user_question" | "exit_plan_mode" }
 }

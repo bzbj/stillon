@@ -27,7 +27,7 @@ import {
 } from "./utils"
 
 interface ChatTranscriptViewportProps {
-  showWorkspaceReplies?:boolean
+  workspaceInbox?: Parameters<typeof useWorkspaceReplies>[0]
   projectId?: string | null
   activeChatId: string | null
   outputTarget?: string
@@ -109,7 +109,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   activeChatId,
   outputTarget, outputNavigationKey,
   listRef,
-  messages:originalMessages, showWorkspaceReplies,
+  messages:originalMessages, workspaceInbox,
   queuedMessages,
   transcriptPaddingBottom,
   localPath,
@@ -142,7 +142,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   platform = "darwin",
   headerOffsetPx = CHAT_NAVBAR_OFFSET_PX,
 }: ChatTranscriptViewportProps) {
-  const {items:messages,deliveries,origins}=useWorkspaceReplies(showWorkspaceReplies?activeChatId:null,originalMessages,isProcessing)
+  const {items:messages,deliveries,origins}=useWorkspaceReplies(workspaceInbox,originalMessages)
   const previousRowCountRef = useRef(0)
   const historyAutoLoadGateRef = useRef<HistoryAutoLoadGate>({
     previousScrollTop: null,
@@ -335,7 +335,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
 
   const renderItem = useCallback(({ item }: { item: ResolvedTranscriptRow }) => (
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px] pb-5" data-transcript-row-id={item.id}>
-      {item.kind === "single" && item.message.kind === "user_prompt" && <DelegationOrigin origin={origins.get(item.message.id)} />}
+      {item.kind === "single" && item.message.kind === "user_prompt" && <DelegationOrigin origin={origins.get(item.message.id)} sharedAgentTask={item.message.sharedAgentTask} />}
       {deliveries.has(item.id) ? <WorkspaceReply key={item.id} chat={activeChatId!} item={deliveries.get(item.id)!}/> : <StillOnTranscriptRow
         row={item}
         toolGroupExpanded={item.kind !== "single" ? (toolGroupExpanded[item.id] ?? false) : undefined}

@@ -4,7 +4,7 @@ import { chmod, copyFile, lstat, mkdir, readdir, writeFile } from "node:fs/promi
 import path from "node:path"
 import { gunzipSync } from "node:zlib"
 import { exists, inside, json } from "../updater/files"
-import { releaseTag, updateTarget, type UpdateArchitecture, type UpdatePlatform } from "../updater/model"
+import { desktopTag, updateTarget, type UpdateArchitecture, type UpdatePlatform } from "../updater/model"
 
 export const BUNDLE_FILE = "stillon-bundle.json"
 export const RELEASE_FILE = "stillon-release.json"
@@ -37,7 +37,7 @@ export interface DesktopRelease { schema: 1; tag: string; artifacts: ReleaseArti
 export const sha256 = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex")
 export const bunRelativePath = (platform: string) => `runtime/${platform === "win32" ? "bun.exe" : "bun"}`
 export const artifactName = (version: string, platform: string, architecture: string) =>
-  `stillon-${releaseTag(version)}-${platform}-${architecture}.tar.gz`
+  `stillon-${desktopTag(version)}-${platform}-${architecture}.tar.gz`
 
 /** Apply the same conservative names on all four targets, including NTFS ADS. */
 export function validateBundlePath(name: string) {
@@ -55,10 +55,10 @@ export function validateBundle(value: unknown, expected?: { platform: UpdatePlat
     || bundle.minimumUpdaterProtocol > PACKAGE_PROTOCOL || !bundle.files || typeof bundle.files !== "object" || Array.isArray(bundle.files)) {
     throw new Error("Unsupported runtime bundle or updater protocol")
   }
-  releaseTag(bundle.version)
+  desktopTag(bundle.version)
   updateTarget(bundle.platform, bundle.architecture)
   if (expected && (bundle.platform !== expected.platform || bundle.architecture !== expected.architecture
-    || (expected.tag && releaseTag(bundle.version) !== releaseTag(expected.tag)))) throw new Error("Runtime bundle platform, architecture or version mismatch")
+    || (expected.tag && desktopTag(bundle.version) !== desktopTag(expected.tag)))) throw new Error("Runtime bundle platform, architecture or version mismatch")
   const names = Object.keys(bundle.files)
   if (!names.length || names.length > 30_000) throw new Error("Invalid runtime file count")
   const canonical = new Set<string>()
@@ -128,7 +128,7 @@ export async function verifyBundle(root: string, expected?: Parameters<typeof va
       || actual[name]?.size !== file.size || (process.platform !== "win32" && actual[name]?.executable !== file.executable))) {
     throw new Error("Installed runtime files changed. Keep themes and skins in the user data directory; use a source checkout for code edits.")
   }
-  if (releaseTag((await json<{ version: string }>(path.join(root, "package.json"))).version) !== releaseTag(bundle.version)) throw new Error("Bundle version mismatch")
+  if (desktopTag((await json<{ version: string }>(path.join(root, "package.json"))).version) !== desktopTag(bundle.version)) throw new Error("Bundle version mismatch")
   return bundle
 }
 
@@ -227,7 +227,7 @@ export async function unpackBundle(bytes: Uint8Array, destination: string, expec
 
 export function selectArtifact(value: unknown, tag: string, target: { platform: UpdatePlatform; architecture: UpdateArchitecture }) {
   const release = value as DesktopRelease
-  if (!release || release.schema !== 1 || releaseTag(release.tag) !== releaseTag(tag) || !Array.isArray(release.artifacts)) throw new Error("Invalid desktop release metadata")
+  if (!release || release.schema !== 1 || desktopTag(release.tag) !== desktopTag(tag) || !Array.isArray(release.artifacts)) throw new Error("Invalid desktop release metadata")
   const matches = release.artifacts.filter((item) => item.platform === target.platform && item.architecture === target.architecture)
   if (matches.length !== 1) throw new Error("This release has no unique package for this operating system and architecture")
   const artifact = matches[0]

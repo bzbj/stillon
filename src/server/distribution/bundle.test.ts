@@ -166,3 +166,32 @@ test("macOS helper bundle round-trips spaces, signatures and executable permissi
   await copyBundle(source, destination, bundle)
   expect(await verifyBundle(destination)).toEqual(bundle)
 })
+
+test("Beta packages preserve identity and can prepare the same-number stable release", async () => {
+  const root = await temp()
+  const oldRuntime = path.join(root, "installed")
+  const beta = await fixture(path.join(root, "beta"), "0.9.8-beta.2")
+  expect(artifactName(beta.bundle.version, "darwin", "arm64")).toBe("stillon-v0.9.8-beta.2-darwin-arm64.tar.gz")
+  await unpackBundle(beta.bytes, oldRuntime, { ...target, tag: "v0.9.8-beta.2" })
+  await expect(verifyBundle(oldRuntime, { ...target, tag: "v0.9.8" })).rejects.toThrow("mismatch")
+  const final = await fixture(path.join(root, "final"), "0.9.8")
+  const artifact = { ...target, name: artifactName("0.9.8", target.platform, target.architecture),
+    sha256: sha256(final.bytes), size: final.bytes.byteLength, buildId: final.bundle.buildId }
+  const deployment: UpdateDeployment = { schema: 1, ...target, root, port: 3210, dataRoot: path.join(root, ".stillon"), controller: "controller",
+    launch: { executable: "bun", args: [], workingDirectory: oldRuntime, homeDirectory: root, pathEnvironment: "" } }
+  const state: UpdateState = { id: "upgrade", phase: "preparing", prepareOnly: true, targetTag: "v0.9.8", oldRuntime,
+    newRuntime: path.join(root, "releases", "upgrade", "v0.9.8"), updatedAt: new Date().toISOString() }
+  const urls: string[] = []
+  const effects = {
+    download: async (url: string) => {
+      urls.push(url)
+      return url.endsWith(".json") ? new TextEncoder().encode(JSON.stringify({ schema: 1, tag: state.targetTag, artifacts: [artifact] })) : final.bytes
+    },
+    probe: async () => {},
+  }
+  await expect(preparePackage(deployment, { ...state, targetTag: "v0.9.8-beta.3" }, effects)).rejects.toThrow("stable")
+  expect(urls).toHaveLength(0)
+  await preparePackage(deployment, state, effects)
+  expect(urls).toHaveLength(2)
+  expect((await verifyBundle(state.newRuntime)).version).toBe("0.9.8")
+})

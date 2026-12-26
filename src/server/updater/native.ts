@@ -17,6 +17,9 @@ const ps = (value: string) => `'${value.replaceAll("'", "''")}'`
 
 export function windowsUpdaterXml(deployment: UpdateDeployment, user: string, now = new Date(), identity = DEFAULT_WORKER) {
   if (!user.trim()) throw new Error("Missing Windows user identity.")
+  // An old updater can still hold worker.log. The desktop recovery worker
+  // must be able to start independently to inspect and retire that updater.
+  const workerLog = identity.mode === "desktop-worker" ? "desktop-worker.log" : "worker.log"
   const command = [
     "$ErrorActionPreference = 'Stop'",
     `$env:HOME = ${ps(deployment.launch.homeDirectory)}`,
@@ -25,7 +28,7 @@ export function windowsUpdaterXml(deployment: UpdateDeployment, user: string, no
     `Set-Location -LiteralPath ${ps(deployment.root)}`,
     // No console, no caller job/terminal, no recursive self-invocation.
     `$ErrorActionPreference = 'Continue'`,
-    `& ${ps(deployment.launch.executable)} ${deployment.launch.environmentFile ? `--env-file ${ps(deployment.launch.environmentFile)}` : "--no-env-file"} ${ps(deployment.controller)} ${ps(identity.mode)} ${ps(deployment.root)} 1>> ${ps(path.win32.join(deployment.root, "worker.log"))} 2>&1`,
+    `& ${ps(deployment.launch.executable)} ${deployment.launch.environmentFile ? `--env-file ${ps(deployment.launch.environmentFile)}` : "--no-env-file"} ${ps(deployment.controller)} ${ps(identity.mode)} ${ps(deployment.root)} 1>> ${ps(path.win32.join(deployment.root, workerLog))} 2>&1`,
     "exit $LASTEXITCODE",
   ].join("\r\n")
   return `<?xml version="1.0" encoding="UTF-16"?>
@@ -49,7 +52,7 @@ export function macosUpdaterPlist(deployment: UpdateDeployment, identity = DEFAU
 <key>WorkingDirectory</key><string>${xml(deployment.root)}</string>
 <key>EnvironmentVariables</key><dict><key>HOME</key><string>${xml(deployment.launch.homeDirectory)}</string><key>STILLON_FALLBACK_PATH</key><string>${xml(deployment.launch.pathEnvironment)}</string><key>STILLON_REFRESH_PATH</key><string>1</string></dict>
 <key>RunAtLoad</key><${daily ? "false" : "true"}/><key>StartInterval</key><integer>${daily ? 86400 : 60}</integer>
-${deployment.launch.responsibleExecutable ? "<key>ExitTimeOut</key><integer>30</integer>\n" : ""}<key>ProcessType</key><string>Background</string>
+${deployment.launch.responsibleExecutable ? "<key>ExitTimeOut</key><integer>30</integer>\n" : ""}<key>ProcessType</key><string>${identity.mode === "desktop-worker" ? "Standard" : "Background"}</string>
 <key>StandardOutPath</key><string>${xml(path.posix.join(deployment.root, "worker.log"))}</string>
 <key>StandardErrorPath</key><string>${xml(path.posix.join(deployment.root, "worker.log"))}</string>
 </dict></plist>`

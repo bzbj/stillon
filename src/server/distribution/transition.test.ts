@@ -1,8 +1,11 @@
+import { PROFILE_CONTRACT, PROFILE_CONTRACT_FILE } from "./profile-contract"
+import { reusableController } from "./controller-reuse"
 import { generateLaunchAgentPlist, getMacosServicePaths } from "../service/macos"
 import { macosUpdaterPlist } from "../updater/native"
 import { agentExecutable, installAgentHelper, runtimeAgentBundle } from "../service/macos-agent"
 import { afterEach, expect, test } from "bun:test"
-import { chmod, copyFile, link, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises"
+import { writeFileSync } from "node:fs"
+import { chmod, copyFile, link, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -40,6 +43,7 @@ const server=Bun.serve({hostname:'127.0.0.1',port,async fetch(req){
  if(url.pathname==='/health')return Response.json({ok:true,version,port,updateProtocol:1,updateInstance:process.env.STILLON_UPDATE_INSTANCE});
  if(url.pathname.startsWith('/_stillon/update/')){
   if(req.headers.get('authorization')!=='Bearer '+process.env.STILLON_UPDATE_SECRET)return new Response(null,{status:403});
+  if((url.pathname.endsWith('/check')||url.pathname.endsWith('/pause'))&&await Bun.file(busy+'.chat').exists())return Response.json({reasons:['active-conversation']},{status:409});
   if((url.pathname.endsWith('/check')||url.pathname.endsWith('/pause'))&&req.headers.get('x-stillon-interrupt-work')!=='1'&&await Bun.file(busy).exists())return new Response(null,{status:409});
   if(url.pathname.endsWith('/pause'))setTimeout(()=>server.stop(true),10);
   return new Response('ok');
@@ -56,11 +60,11 @@ const server=Bun.serve({hostname:'127.0.0.1',port,async fetch(req){
   }
 }
 
-async function fixture() {
+async function fixture(programOnly = false) {
   const root = await mkdtemp(path.join(os.tmpdir(), "stillon-migration-test-"))
   const oldRuntime = path.join(root, "source")
   const newRuntime = path.join(root, "releases/installer")
-  await writeRuntime(oldRuntime, "1.0.0", false)
+  await writeRuntime(oldRuntime, "1.0.0", programOnly)
   await writeRuntime(newRuntime, "1.0.1", true)
   const reserve = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null) })
   const port = reserve.port!; await reserve.stop(true)
@@ -80,6 +84,42 @@ async function fixture() {
   const t: DesktopTransition = { schema: 1, id: "fixture-migration", phase: "queued", oldRuntime, newRuntime, oldDeployment, newDeployment,
     app: { file: "fixture", bytes: "" }, updater: { file: "fixture", bytes: "" }, metadata: { "desktop.json": null, "desktop-receipt.json": null },
     sourceManifest: await manifest(oldRuntime, true), environmentHash: sha256(await Bun.file(environmentFile).bytes()), updatedAt: new Date().toISOString() }
+  if (programOnly) {
+    for (const dir of [oldRuntime, newRuntime]) {
+      for (const file of ["src/server/event-store.ts", "src/server/app-settings.ts", "src/server/schedule-store.ts",
+        "src/server/workspace-events.ts", "bun.lock"]) await writeFile(path.join(dir, file), "shared")
+      await writeFile(path.join(dir, PROFILE_CONTRACT_FILE), PROFILE_CONTRACT)
+      const cli = path.join(dir, "bin/stillon")
+      await writeFile(cli, await readFile(cli, "utf8") +
+        "if(version==='1.0.1')await Bun.write(path.join(process.env.HOME,'.stillon','candidate'),process.env.STILLON_UPDATE_PROBE||'real');")
+      if (process.platform === "darwin") {
+        const contents = path.join(runtimeAgentBundle(dir), "Contents")
+        await mkdir(path.join(contents, "MacOS"), { recursive: true })
+        await writeFile(path.join(contents, "Info.plist"), "plist")
+        await writeFile(path.join(contents, "MacOS/StillOn Agent"), "helper", { mode: 0o755 })
+      }
+      const manifestFile = path.join(dir, BUNDLE_FILE)
+      await atomicJson(manifestFile, { ...await json<RuntimeBundle>(manifestFile), files: await bundleFiles(dir) })
+    }
+    const shared = path.join(root, "controllers", crypto.randomUUID())
+    await mkdir(shared, { recursive: true })
+    const executable = path.join(shared, path.basename(bunRelativePath(process.platform)))
+    await link(process.execPath, executable).catch(() => copyFile(process.execPath, executable))
+    await copyFile(path.join(oldRuntime, "runtime/controller.js"), path.join(shared, "controller.js"))
+    for (const d of [oldDeployment, newDeployment]) {
+      d.controllerUpdates = true
+      d.controller = path.join(shared, "controller.js")
+      d.launch.executable = executable
+      delete d.launch.environmentFile
+      if (process.platform === "darwin") d.launch.responsibleExecutable = await installAgentHelper(oldRuntime, home)
+      else d.launch.windowsWatchdogId = path.basename(shared)
+    }
+    delete t.updater
+    delete t.environmentHash
+    t.id = crypto.randomUUID()
+    t.isolatedActivation = t.reuseProfile = t.reuseController = true
+    t.sourceManifest = { [BUNDLE_FILE]: sha256(JSON.stringify(await verifyBundle(oldRuntime))) }
+  }
   await atomicJson(path.join(root, "deployment.json"), oldDeployment)
   await atomicJson(path.join(root, "control.json"), { runtime: oldRuntime, paused: false })
   await atomicJson(path.join(root, TRANSITION_FILE), t)
@@ -274,6 +314,15 @@ test.skipIf(process.platform !== "darwin")("rejected request preflights and fail
   expect(await readFile(agentExecutable(home), "utf8")).toBe("original")
   expect(await exists(path.join(f.root, TRANSITION_FILE))).toBe(false)
   await rm(config)
+  const busy = path.join(f.dataRoot,"busy-fixture")
+  await expect(requestDesktopTransition(f.t.newRuntime,f.root,msg=>{
+    if (msg.startsWith("Recording the current")) writeFileSync(busy,"new conversation")
+  })).rejects.toThrow("Finish active")
+  expect(await exists(path.join(f.root, TRANSITION_FILE))).toBe(false)
+  expect(await exists(path.join(f.root, "transactions"))).toBe(false)
+  expect(await readdir(path.join(f.root,"controllers"))).toEqual([])
+  expect(await readdir(path.join(f.root,"releases"))).toEqual(["installer"])
+  await rm(busy)
   await writeFile(path.join(f.root, "transactions"), "block journal directory")
   await expect(requestDesktopTransition(f.t.newRuntime, f.root)).rejects.toThrow()
   expect(await readFile(agentExecutable(home), "utf8")).toBe("original")
@@ -328,4 +377,97 @@ desktopTest("failed updater restoration before switching records recovery and re
   expect(f.counts.restore).toBe(0)
   expect((await appStatus(f.t.oldDeployment))?.version).toBe("1.0.0")
   expect(await readFile(path.join(f.dataRoot, "history.json"), "utf8")).toBe("original chat history")
+}, 30_000)
+
+for (const fail of [false, true]) desktopTest("program-only upgrade reuses the registered controller without a snapshot, receipt failure=" + fail, async () => {
+  const f = await fixture(true)
+  const candidate = path.join(f.dataRoot, "candidate")
+  const { t, native } = f
+  const active = await verifyBundle(t.oldRuntime)
+  const next = await verifyBundle(t.newRuntime)
+  expect(await reusableController(t.oldDeployment, active, next)).toBe(true)
+  const changed = structuredClone(next)
+  changed.files["runtime/controller.js"].sha256 = "d".repeat(64)
+  expect(await reusableController(t.oldDeployment, active, changed)).toBe(false)
+  let receipts = 0
+  const receipt = native.receipt
+  native.receipt = async () => {
+    receipts++
+    expect(await exists(candidate)).toBe(false)
+    expect((await json<{ validationId?: string }>(path.join(f.root, "runner.json"))).validationId).toBe(t.id)
+    if (fail) throw new Error("Rejected service receipt")
+    await receipt()
+  }
+  await withWorkerLease(t.oldDeployment, () => executeDesktopTransition(t, native))
+  const state = await json<UpdateState>(path.join(f.root, "state.json"))
+  expect(state.phase).toBe(fail ? "rolled-back" : "succeeded")
+  expect(receipts).toBe(1)
+  expect(f.counts).toEqual({ stop: 0, install: 0, restore: 0, updaterRestore: 0 })
+  expect(state.reuseProfile).toBe(true)
+  expect(state.profileAccepted).toBe(fail ? undefined : true)
+  for (const name of ["data", "data-manifest.json"]) expect(await exists(path.join(f.root, "transactions", t.id, name))).toBe(false)
+  if (fail) expect(await exists(candidate)).toBe(false)
+  else expect(await readFile(candidate, "utf8")).toBe("real")
+  expect(await readFile(path.join(f.dataRoot, "history.json"), "utf8")).toBe("original chat history")
+  expect((await appStatus(t.oldDeployment))?.version).toBe(fail ? "1.0.0" : "1.0.1")
+}, 45_000)
+
+for (const action of ["continue", "later", "modified"]) desktopTest("confirmed desktop upgrade waits for a spinning chat and can " + action, async () => {
+  const { root, t, dataRoot, native, counts } = await fixture(true)
+  t.interruptWork = true
+  await atomicJson(path.join(root, TRANSITION_FILE), t)
+  const busy = path.join(dataRoot, "busy-fixture.chat")
+  await writeFile(busy, "busy")
+  const state = () => json<UpdateState>(path.join(root, "state.json")).catch(() => null)
+  const run = withWorkerLease(t.oldDeployment, () => executeDesktopTransition(t, native))
+  try {
+    await waitUntil(async () => (await state())?.idleWaitError?.includes("spinner") ?? false, 15_000)
+    expect((await state())?.phase).toBe("waiting-for-idle")
+    expect((await appStatus(t.oldDeployment))?.version).toBe("1.0.0")
+    expect(await exists(path.join(dataRoot, "candidate"))).toBe(false)
+    expect(counts.install).toBe(0)
+    if (action === "modified") await writeFile(path.join(t.newRuntime, "src/server/event-store.ts"), "changed")
+    if (action === "later") await writeFile(path.join(root, "transactions", t.id, "install-later"), "")
+  } finally {
+    if (action !== "later") await rm(busy, { force: true })
+    await run
+  }
+  const result = await json<DesktopTransition>(path.join(root, TRANSITION_FILE))
+  expect(result.phase).toBe(action === "continue" ? "succeeded" : "failed")
+  expect(result.deferred).toBe(action === "later" ? true : undefined)
+  expect((await appStatus(t.oldDeployment))?.version).toBe(action === "continue" ? "1.0.1" : "1.0.0")
+  expect(await exists(path.join(root, "transactions", t.id, "data"))).toBe(false)
+  await rm(busy, { force: true })
+}, 45_000)
+
+desktopTest("changing the target inventory after staging cannot activate another build", async () => {
+  const f = await fixture()
+  const bundle = await verifyBundle(f.t.newRuntime)
+  f.t.targetManifestHash = sha256(JSON.stringify(bundle))
+  // This worker crashed just after publishing its own request reservation.
+  await atomicJson(path.join(f.root, "request.json"), {
+    id: f.t.id, phase: "preparing", oldRuntime: f.t.oldRuntime, newRuntime: f.t.newRuntime,
+  })
+  const name = "dist/client/assets/fixture.js"
+  await writeFile(path.join(f.t.newRuntime, name), "altered")
+  await atomicJson(path.join(f.t.newRuntime, BUNDLE_FILE), { ...bundle, files: await bundleFiles(f.t.newRuntime) })
+  await withWorkerLease(f.t.oldDeployment, () => executeDesktopTransition(f.t, f.native))
+  const outcome = await json<DesktopTransition>(path.join(f.root, TRANSITION_FILE))
+  expect(outcome.phase).toBe("failed")
+  expect(outcome.error).toContain("package changed")
+  expect(await exists(path.join(f.root, "request.json"))).toBe(false)
+  expect(f.counts.install).toBe(0)
+  expect((await appStatus(f.t.oldDeployment))?.version).toBe("1.0.0")
+}, 30_000)
+
+desktopTest("an interrupted installer cannot clear a different reservation even with the same ID", async () => {
+  const f = await fixture()
+  const file = path.join(f.root, "request.json")
+  const other = { id: f.t.id, phase: "preparing", oldRuntime: f.t.oldRuntime, newRuntime: f.t.newRuntime + "-other" }
+  await atomicJson(file, other)
+  await withWorkerLease(f.t.oldDeployment, () => executeDesktopTransition(f.t, f.native))
+  expect((await json<DesktopTransition>(path.join(f.root, TRANSITION_FILE))).phase).toBe("failed")
+  expect(await json<typeof other>(file)).toEqual(other)
+  expect(f.counts.stop).toBe(0)
+  expect(f.counts.install).toBe(0)
 }, 30_000)

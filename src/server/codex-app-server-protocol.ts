@@ -47,6 +47,20 @@ export interface ThreadResumeParams {
   persistExtendedHistory: boolean
 }
 
+export interface ThreadSampleParams {
+  threadId: string
+  expectedTurnId: string
+  prompt: string
+  effort?: CodexReasoningEffort
+  disableMcp?: boolean
+  interruptOnCancel?: boolean
+}
+
+export interface ThreadSampleResponse {
+  sourceTurnId: string
+  text: string | null
+}
+
 export interface ThreadForkParams {
   threadId: string
   model?: string | null

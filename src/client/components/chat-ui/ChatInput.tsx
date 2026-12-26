@@ -1,14 +1,16 @@
 import { GEMINI_MEDIA_LIMIT, isGeminiMedia } from "../../../shared/gemini-models"
+import type { WorkspaceDispatch } from "../../app/useWorkspaceDispatch"
 import { WorkspaceMention } from "./WorkspaceMention"
+import { useWebUIUpdate, webUICommand } from "./WebUIUpdate"
 import { WorkspacePicker } from "./WorkspacePicker"
-import type { WorkspaceTarget } from "../../../shared/workspace-target"
+import { WORKSPACE_FILE_LIMIT, type WorkspaceConnection, type WorkspaceTarget } from "../../../shared/workspace-target"
 import { useAppSettingsStore } from "../../stores/appSettingsStore"
 import type { SendOptions } from "../../app/useStillOnState"
 import { isChatSendKey } from "../../lib/chatSendShortcut"
 import { isAddonProvider } from "../../../shared/types"
 import { downloadUrl } from "../../lib/download"
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
-import { ArrowUp, AtSign, CircleAlert, CircleDashed, ListPlus, Paperclip } from "lucide-react"
+import { ArrowUp, CircleAlert, CircleDashed, ListPlus, Paperclip, RefreshCw } from "lucide-react"
 import {
   type AgentProvider,
   type ChatAttachment,
@@ -20,7 +22,6 @@ import {
   type CodexTransport,
   DEFAULT_CLAUDE_PERMISSION_MODE,
   DEFAULT_CODEX_PERMISSION_MODE,
-  type AgentPermissionMode,
   type ModelOptions,
   type ProviderCatalogEntry,
   normalizeClaudeContextWindow,
@@ -33,6 +34,7 @@ import { useIsStandalone } from "../../hooks/useIsStandalone"
 import { useChatInputStore } from "../../stores/chatInputStore"
 import { composerFromProviderDefaults, NEW_CHAT_COMPOSER_ID, type ComposerState, useChatPreferencesStore } from "../../stores/chatPreferencesStore"
 import { CHAT_INPUT_ATTRIBUTE, focusNextChatInput } from "../../app/chatFocusPolicy"
+import { usePromptPrediction, type PromptPredictionSource } from "./usePromptPrediction"
 import { ChatPreferenceControls } from "./ChatPreferenceControls"
 import { AttachmentFileCard, AttachmentImageCard } from "../messages/AttachmentCard"
 import { AttachmentPreviewModal } from "../messages/DeferredAttachmentPreviewModal"
@@ -245,6 +247,23 @@ export function isDesktopLikeInputDevice(capabilities?: {
   return !hasTouchStart && maxTouchPoints === 0
 }
 
+// Soft keyboards may insert text without a usable keydown. Only the first
+// typed space qualifies, never a paste, replacement or IME composition.
+export function isPredictionSpace(value: string, event: Pick<InputEvent, "inputType" | "isComposing">) {
+  return value === " " && event.inputType === "insertText" && !event.isComposing
+}
+
+export function PromptPredictionOverlay({ text }: { text: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-y-0 left-0 flex max-w-[calc(100%-0.5rem)] select-none items-center text-left text-base text-foreground/25 md:left-6 md:max-w-[calc(100%-2rem)] dark:text-foreground/40"
+    >
+      <span className="truncate">{text}</span>
+    </div>
+  )
+}
+
 function replaceTextSelection(args: {
   value: string
   insertedText: string
@@ -341,7 +360,12 @@ export function getComposerUploadActivityNotice(args: {
 interface Props {
   homeAccent?: string
   placeholder?: string
-  onDispatch?: (target:WorkspaceTarget,text:string,requestId:string,options:{provider:string;model:string;permissionMode:AgentPermissionMode;modelOptions:ModelOptions})=>Promise<void>
+  workspaceConnection?: WorkspaceConnection & { disconnect: () => Promise<void> }
+  workspaceName?: string
+  workspaceBusy?: boolean
+  workspaceTasks?: boolean
+  planMode?: boolean
+  onDispatch?: WorkspaceDispatch
   onSubmit: (value: string, options: SendOptions) => Promise<void>
   onLayoutChange?: () => void
   onCancel?: () => void
@@ -358,6 +382,7 @@ interface Props {
   preferencesReady?: boolean
   availableProviders: ProviderCatalogEntry[]
   previousPrompt?: string | null
+  promptPrediction?: PromptPredictionSource
 }
 
 export interface ChatInputHandle {
@@ -415,6 +440,11 @@ function getEffectiveComposerState(
 const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   homeAccent,
   placeholder = "Build something...",
+  workspaceConnection,
+  workspaceName,
+  workspaceBusy,
+  workspaceTasks,
+  planMode,
   onDispatch,
   onSubmit,
   onLayoutChange,
@@ -431,6 +461,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   preferencesReady = true,
   availableProviders,
   previousPrompt = null,
+  promptPrediction,
 }, forwardedRef) {
   const {
     getDraft,
@@ -492,7 +523,6 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const addonModelAvailable = !isAddonProvider(selectedProvider) || availableProviders.find(p => p.id === selectedProvider)?.models.some(m => m.id === providerPrefs.model)
   const mediaOverLimit = (selectedProvider === "gemini" || selectedProvider === "agy") &&
     uploadedAttachments.filter(isGeminiMedia).reduce((bytes, file) => bytes + file.size, 0) > GEMINI_MEDIA_LIMIT
-  const canSubmit = !mediaOverLimit && providerAvailable && addonModelAvailable && (value.trim().length > 0 || uploadedAttachments.length > 0)
   const orderedAttachments = [...attachments].sort((left, right) => {
     if (left.kind === right.kind) return 0
     return left.kind === "image" ? -1 : 1
@@ -807,15 +837,91 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }), [enqueueFiles, value, draftId, setDraft])
 
   const [picker,setPicker]=useState(false)
-  const [destination,setDestination]=useState<WorkspaceTarget>()
+  const mention = workspaceConnection
+  const chatBusy = !!workspaceBusy || !!canCancel
+  const canChoose = !!onDispatch && !!projectId && !mention && !planMode && !chatBusy && !hasPendingUploads
+  const [fileChoice,setFileChoice]=useState("")
+  const fileKey=JSON.stringify([projectId,chatId,mention?.requestId,attachments.map(a=>a.id)])
+  const totalBytes=uploadedAttachments.reduce((n,a)=>n+a.size,0)
+  const fileLimit=totalBytes>WORKSPACE_FILE_LIMIT
+  const canShare=!!mention?.authorizedUntil && !isAddonProvider(selectedProvider)
+  const shareFiles=!!onDispatch && !!mention && attachments.length>0 && fileChoice===fileKey
+  useEffect(()=>setFileChoice(""),[fileKey])
   const [dispatching,setDispatching]=useState(false)
   const [dispatchError,setDispatchError]=useState("")
   const dispatchId=useRef<{key:string; id:string}|undefined>(undefined)
-  useEffect(()=>{dispatchId.current=undefined;setDispatching(false);setPicker(false);setDestination(undefined);setDispatchError("")},[projectId,chatId,onDispatch===undefined])
+  useEffect(()=>{dispatchId.current=undefined;setDispatching(false);setPicker(false);setDispatchError("")},[projectId,chatId,onDispatch===undefined])
+  useEffect(() => { if (!canChoose) setPicker(false) }, [canChoose])
   function closePicker(){setPicker(false);requestAnimationFrame(()=>textareaRef.current?.focus())}
+  async function chooseWorkspace(target: WorkspaceTarget) {
+    if (!canChoose || dispatching || !onDispatch) return
+    const key = JSON.stringify([projectId,chatId,target])
+    if (dispatchId.current?.key !== key) dispatchId.current = { key, id: crypto.randomUUID() }
+    const request = dispatchId.current
+    setPicker(false)
+    setDispatching(true)
+    setDispatchError("")
+    try {
+      await onDispatch({ target, requestId: request.id })
+    } catch (error) {
+      if (dispatchId.current === request)
+        setDispatchError(error instanceof Error ? error.message : "Could not select this workspace.")
+    } finally {
+      if (dispatchId.current === request) {
+        setDispatching(false)
+        requestAnimationFrame(() => textareaRef.current?.focus())
+      }
+    }
+  }
+  async function removeMention() {
+    setDispatchError("")
+    dispatchId.current = undefined
+    if (workspaceConnection) {
+      setDispatching(true)
+      try {
+        await workspaceConnection.disconnect()
+      } catch (error) {
+        setDispatchError(error instanceof Error ? error.message : "Could not disconnect this workspace.")
+      } finally {
+        setDispatching(false)
+      }
+    }
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }
   const newChatSubmittingRef = useRef(false)
 
-  const nativeFollowUp = canCancel && activeProvider === "codex" && codexTransport === "app-server" && !destination && !picker
+  const updateCommand = webUICommand(value, attachments.length > 0 || hasPendingUploads, picker)
+  const uiUpdate = useWebUIUpdate(updateCommand)
+  // The check button turns into Stop as soon as its text clears. A second
+  // tap must not interrupt the turn. Typing a follow-up remains available.
+  const [updateTap, setUpdateTap] = useState<number>()
+  useEffect(() => {
+    if (updateTap === undefined) return
+    const timer = setTimeout(() => setUpdateTap(undefined), 750)
+    return () => clearTimeout(timer)
+  }, [updateTap])
+  const canSubmit = !!updateCommand || (!mediaOverLimit && providerAvailable && addonModelAvailable && (hasTextToSend || uploadedAttachments.length > 0))
+  const nativeFollowUp = !updateCommand && canCancel && activeProvider === "codex" && codexTransport === "app-server" && !picker
+
+  const { prediction, dismissPrediction } = usePromptPrediction(
+    promptPrediction,
+    disabled || reconnecting || !providerAvailable || !!canCancel || picker || !!mention || dispatching,
+    value.length > 0 || attachments.length > 0 || hasBlockingUploads,
+  )
+  const touchPrediction = !!prediction && !isDesktopLikeInputDevice()
+  function acceptPrediction(expectedValue: "" | " " = "") {
+    const field = textareaRef.current
+    if (!prediction || !field || field.value !== expectedValue || !draftId || hasBlockingUploadsInFlight()) return false
+    dismissPrediction()
+    setValue(prediction)
+    setDraft(draftId, prediction)
+    field.focus({ preventScroll: true })
+    requestAnimationFrame(() => {
+      if (field.value === prediction) field.setSelectionRange(prediction.length, prediction.length)
+    })
+    return true
+  }
+
   const defaultSteer = useAppSettingsStore(store => store.settings?.codexFollowUp !== "queue")
   const [alternateHeld, setAlternateHeld] = useState(false)
   const previewSteer = alternateHeld ? !defaultSteer : defaultSteer
@@ -840,28 +946,44 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   async function handleSubmit(steer = defaultSteer) {
     if (reconnecting || disabled || (!chatId && newChatSubmittingRef.current) || !canSubmit || hasBlockingUploads || hasBlockingUploadsInFlight()) return
     if (dispatching || picker) return
-    if (destination) {
-      if (!onDispatch || !value.trim() || attachments.length) {
-        setDispatchError("Send text only. Remove attachments before sending.")
+    if (updateCommand) {
+      setValue("")
+      if (draftId) clearDraft(draftId)
+      if (textareaRef.current) textareaRef.current.style.height = "auto"
+      await uiUpdate.submit(updateCommand)
+      return
+    }
+    if (shareFiles) {
+      if (!onDispatch || !mention || !value.trim()) {
+        setDispatchError("Describe what you want your agent to do with these files.")
         return
       }
-      if (selectedProvider !== "claude" && selectedProvider !== "codex") {
-        setDispatchError("Workspace delegation requires Codex or Claude.")
+      if (planMode || chatBusy) {
+        setDispatchError(chatBusy ? "Wait for this chat and its queue to finish." : "Leave plan mode to share files.")
+        return
+      }
+      if (shareFiles && (fileLimit || !canShare)) {
+        setDispatchError("Check the file limit and wait until the conversation is idle.")
         return
       }
       const options = {
+        text: value.trim(), attachments: uploadedAttachments,
         provider:selectedProvider, model:providerPrefs.model, permissionMode:providerPrefs.permissionMode,
         modelOptions:{[selectedProvider]:providerPrefs.modelOptions},
       }
-      const key=JSON.stringify([projectId,chatId,destination,value,options])
+      const key=JSON.stringify([projectId,chatId,fileKey,value,options])
       if(dispatchId.current?.key!==key)dispatchId.current={key,id:crypto.randomUUID()}
       const request = dispatchId.current
       setDispatching(true)
       setDispatchError("")
       try{
-        await onDispatch(destination,value.trim(),request.id,options)
+        await onDispatch({resume: mention.requestId, requestId: request.id, message: options})
         if(dispatchId.current!==request)return
-        setDestination(undefined)
+        dispatchId.current=undefined
+        setDispatching(false)
+        setFileChoice("")
+        clearAttachments()
+        if (draftId) clearAttachmentDrafts(draftId)
         setValue("")
         if (draftId) clearDraft(draftId)
       }catch(e){if(dispatchId.current===request)setDispatchError(e instanceof Error?e.message:"Unable to send.")}
@@ -924,6 +1046,20 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }
 
   function handleKeyDown(event: React.KeyboardEvent) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+    if (prediction) {
+      const modified = event.shiftKey || event.metaKey || event.ctrlKey || event.altKey
+      const acceptKey = touchPrediction ? " " : "Tab"
+      if (!modified && (event.key === "Escape" || event.key === acceptKey)) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.key === "Escape") dismissPrediction()
+        else acceptPrediction()
+        return
+      }
+      // A modified Space may also produce a plain insertText event.
+      if (touchPrediction && event.key === " " && modified) dismissPrediction()
+    }
     if (event.key === "Tab" && !event.shiftKey) {
       event.preventDefault()
       focusNextChatInput(textareaRef.current, document)
@@ -940,8 +1076,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
     const isModifiedEnter = event.ctrlKey || event.metaKey
     const isDesktopLikeDevice = isDesktopLikeInputDevice()
     const alternate = nativeFollowUp && isModifiedEnter && event.key === "Enter" &&
-      event.altKey === (chatSendShortcut === "ctrl-enter") && !event.shiftKey &&
-      !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229
+      event.altKey === (chatSendShortcut === "ctrl-enter") && !event.shiftKey
     if (alternate && !value && !attachments.length && onSteerFirst && !disabled && !reconnecting && !hasBlockingUploadsInFlight()) {
       event.preventDefault()
       onSteerFirst()
@@ -1039,6 +1174,8 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
 
   const actionClass = "shrink-0 h-10 md:h-11 mb-1 md:mb-1.5"
   const sendButtonClass = cn(actionClass, "w-10 md:w-11 rounded-full")
+  const stopReply = workspaceTasks && canCancel && !canSubmit && !hasBlockingUploads
+  const messageLabel = workspaceName ? "Message " + workspaceName : "Message this chat"
   const preferences = (
     <div data-stillon-part="composer-column" className={homeAccent ? cn(actionClass, "min-w-0 flex-1 flex flex-col justify-center max-sm:h-auto max-sm:mb-0 max-sm:order-last max-sm:basis-full max-sm:border-t max-sm:pt-1") : cn("relative py-3 max-w-[840px] mx-auto", isStandalone && "p-5 pt-3")}>
       <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-row">
@@ -1187,19 +1324,27 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
             </ScrollArea>
           ) : null}
 
-          {picker && onDispatch && projectId && <WorkspacePicker projectId={projectId} close={closePicker} choose={t=>{setDestination(t);closePicker()}}/>}
-          {destination && (
-            <WorkspaceMention
-              target={destination}
-              disabled={dispatching}
-              onRemove={() => {
-                setDestination(undefined)
-                setDispatchError("")
-                textareaRef.current?.focus()
-              }}
-            />
-          )}
+          {picker && canChoose && projectId && <WorkspacePicker projectId={projectId} close={closePicker}
+            choose={target => void chooseWorkspace(target)} />}
+          {onDispatch && mention && <WorkspaceMention target={mention} disabled={dispatching}
+            onRemove={() => void removeMention()} />}
+          {onDispatch && mention && attachments.length>0 && <div className="px-4 py-1 text-sm">
+            {canShare && !fileLimit && uploadedAttachments.every(a=>!!a.uploadDigest) ?
+              <label className="flex cursor-pointer items-start gap-2 break-words">
+                <input type="checkbox" checked={shareFiles} disabled={dispatching||hasBlockingUploads||chatBusy||planMode}
+                  className="mt-1 shrink-0" onChange={e=>{setFileChoice(e.target.checked?fileKey:"");setDispatchError("")}}/>
+                <span className="min-w-0 [overflow-wrap:anywhere]">Include {attachments.length===1?"this file":"these "+attachments.length+" files"} with the first task to {mention.name} this turn
+                  <span className="block text-xs text-muted-foreground">
+                    {chatBusy ? "Wait for this chat to finish to share files." : shareFiles ?
+                      "The workspace keeps a copy. Members may see it." : "Files stay here. Your agent can still share relevant text."}
+                  </span>
+                </span>
+              </label>
+              : <span className="text-muted-foreground">{!canShare?"Text only. File sharing needs a compatible workspace and 30-day access.":
+                fileLimit?"Files stay here. Workspace transfers allow up to 10 MiB total.":"Files stay here. Reattach the files to share them."}</span>}
+          </div>}
           {dispatchError && <p role="alert" className="px-4 text-sm text-destructive">{dispatchError}</p>}
+          {uiUpdate.feedback}
           <div data-stillon-part="composer" className={cn("flex items-end max-w-[840px] mx-auto border bg-background border-border rounded-[29px] pr-1.5",
             homeAccent && "flex-wrap rounded-3xl p-1 shadow-sm focus-within:shadow-md sm:p-2")}>
             <label
@@ -1207,7 +1352,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               className={cn(
                 buttonVariants({ variant: "ghost", size: "icon" }),
                 actionClass,
-                "relative ml-1 w-10 md:w-11 rounded-full text-muted-foreground hover:text-foreground",
+                "relative ml-1 w-10 overflow-hidden md:w-11 rounded-full text-muted-foreground hover:text-foreground",
                 disabled && "pointer-events-none opacity-50",
               )}
             >
@@ -1215,9 +1360,9 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
               <input
                 type="file"
                 multiple
-                disabled={disabled}
+                disabled={disabled||dispatching}
                 aria-label="Add attachment"
-                className="absolute inset-0 cursor-pointer opacity-0"
+                className="absolute inset-0 h-full w-full min-w-0 cursor-pointer opacity-0"
                 onChange={(event) => {
                   const files = [...(event.target.files ?? [])]
                   if (files.length > 0) {
@@ -1227,32 +1372,43 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 }}
               />
             </label>
-            {onDispatch && <button className={cn(actionClass, "inline-flex items-center justify-center rounded-full px-2 text-muted-foreground hover:bg-muted")} type="button" aria-label="Choose destination workspace" disabled={disabled||dispatching} onClick={()=>setPicker(true)}>
-              <AtSign className="size-[18px]" />
+            {onDispatch && !planMode && !mention && <button className={cn(actionClass, "inline-flex w-10 items-center justify-center rounded-full font-sans text-[22px] md:w-11 font-medium text-muted-foreground hover:bg-muted disabled:opacity-50")}
+              type="button" aria-label="Collaborate with..." aria-haspopup="dialog" aria-expanded={picker}
+              disabled={disabled || dispatching || !canChoose} onClick={()=>setPicker(true)}>
+              @
             </button>}
             {homeAccent && preferences}
-            <Textarea
-              ref={setTextareaRefs}
-              placeholder={placeholder}
-              value={value}
-              autoFocus
-              {...{ [CHAT_INPUT_ATTRIBUTE]: "" }}
-              rows={homeAccent ? 2 : 1}
-              onChange={(event) => {
-                if(onDispatch && event.nativeEvent.isTrusted && event.target.value==="@" && !value && (event.nativeEvent as InputEvent).inputType==="insertText"){
-                  setPicker(true)
-                  return
-                }
-                setValue(event.target.value)
-                if (draftId) setDraft(draftId, event.target.value)
-                autoResize()
-              }}
-              onPaste={handlePaste}
-              onKeyDown={handleKeyDown}
-              disabled={disabled||dispatching}
-              className={cn("text-base resize-none max-h-[200px] outline-none bg-transparent border-0 shadow-none",
-                homeAccent ? "order-first basis-full min-h-16 p-3" : "flex-1 p-3 md:p-4 !pr-2 pl-0 md:pl-6")}
-            />
+            <div className={prediction ? "relative min-w-0 flex-1" : "contents"}>
+              <Textarea
+                ref={setTextareaRefs}
+                placeholder={prediction ? "" : mention || workspaceTasks ? messageLabel + "…" : placeholder}
+                aria-label={mention || workspaceTasks ? messageLabel : undefined}
+                onCompositionStart={dismissPrediction}
+                aria-description={prediction ? prediction + (touchPrediction ? "，按空格键接受" : " — Tab to accept, Escape to dismiss.") : undefined}
+                value={value}
+                autoFocus
+                {...{ [CHAT_INPUT_ATTRIBUTE]: "" }}
+                rows={homeAccent ? 2 : 1}
+                onChange={(event) => {
+                  if (touchPrediction && isPredictionSpace(event.target.value, event.nativeEvent as InputEvent)
+                    && acceptPrediction(" ")) return
+                  dismissPrediction()
+                  if(canChoose && event.nativeEvent.isTrusted && event.target.value==="@" && !value && (event.nativeEvent as InputEvent).inputType==="insertText" && !(event.nativeEvent as InputEvent).isComposing){
+                    setPicker(true)
+                    return
+                  }
+                  setValue(event.target.value)
+                  if (draftId) setDraft(draftId, event.target.value)
+                  autoResize()
+                }}
+                onPaste={handlePaste}
+                onKeyDown={handleKeyDown}
+                disabled={disabled||dispatching}
+                className={cn("text-base resize-none max-h-[200px] outline-none bg-transparent border-0 shadow-none",
+                  homeAccent ? "order-first basis-full min-h-16 p-3" : "flex-1 p-3 md:p-4 !pr-2 pl-0 md:pl-6")}
+              />
+              {prediction && <PromptPredictionOverlay text={prediction} />}
+            </div>
             {nativeFollowUp && canSubmit && (
               <Button
                 type="button"
@@ -1274,8 +1430,9 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 // Keep the composer focused without suppressing native click activation.
                 event.preventDefault()
               }}
-              onClick={() => {
+              onClick={event => {
                 if (!disabled && (nativeFollowUp ? canSubmit : hasTextToSend) && !hasBlockingUploadsInFlight()) {
+                  if (updateCommand && event.detail > 0) setUpdateTap(event.timeStamp)
                   void handleSubmit(previewSteer)
                 } else if (canCancel) {
                   onCancel?.()
@@ -1283,31 +1440,36 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   void handleSubmit()
                 }
               }}
-              disabled={disabled || reconnecting || (!canCancel && !canSubmit) || hasBlockingUploads}
-              title={nativeFollowUp && canSubmit && !hasBlockingUploads ? followUpAction : undefined}
+              disabled={disabled || reconnecting || (!canSubmit && (!canCancel || updateTap !== undefined)) || hasBlockingUploads}
+              title={updateCommand ? uiUpdate.action : nativeFollowUp && canSubmit && !hasBlockingUploads ? followUpAction : stopReply ? "Stop this reply. Workspace tasks continue." : undefined}
               aria-label={
                 hasPendingUploads
                   ? "Uploading attachments"
                   : hasFailedUploads
                     ? "An attachment upload failed. Retry or remove it before sending."
+                    : updateCommand ? uiUpdate.action
                     : nativeFollowUp && canSubmit ? followUpAction
                     : hasTextToSend || !canCancel
                       ? "Send message"
-                      : "Stop generating"
+                      : stopReply ? "Stop this reply" : "Stop generating"
               }
               size="icon"
               style={homeAccent ? { backgroundColor: `color-mix(in srgb, ${homeAccent} 83%, black)`, color: "white" } : undefined}
               className={cn(sendButtonClass, "bg-slate-600 text-white dark:bg-white dark:text-slate-900 cursor-pointer -mr-0.5 md:mr-0 touch-manipulation disabled:bg-white/60 disabled:text-slate-700",
-                homeAccent && "max-sm:ml-auto max-sm:mr-1")}
+                stopReply && "w-auto gap-1.5 px-3 text-xs md:w-auto", homeAccent && "max-sm:ml-auto max-sm:mr-1")}
             >
               {hasPendingUploads ? (
                 <CircleDashed aria-hidden="true" className="h-5 w-5 animate-spin motion-reduce:animate-none md:h-6 md:w-6" />
               ) : hasFailedUploads ? (
                 <CircleAlert aria-hidden="true" className="h-5 w-5 md:h-6 md:w-6" />
+              ) : updateCommand ? (
+                <RefreshCw className="size-5" aria-hidden="true" />
               ) : nativeFollowUp && canSubmit ? (
                 <FollowUpIcon action={followUpAction} />
               ) : hasTextToSend ? (
                 <ArrowUp className="h-5 w-5 md:h-6 md:w-6" />
+              ) : stopReply ? (
+                <><span className="size-2.5 rounded-xs bg-current" />Stop reply</>
               ) : canCancel ? (
                 <div className="w-3 h-3 md:w-4 md:h-4 rounded-xs bg-current" />
               ) : (

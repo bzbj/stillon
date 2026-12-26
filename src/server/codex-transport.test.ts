@@ -64,6 +64,7 @@ describe("CodexTransportManager", () => {
     setDefault("app-server")
     await manager.startSession({ chatId: first.id, cwd: project.localPath, model: "gpt-6.1-sol", sessionToken: "exec-thread" })
     expect(manager.supportsNativeSteerForChat(first.id)).toBe(false)
+    expect(await manager.predictPrompt(first.id, "result")).toBeNull()
 
     const second = await store.createChat(project.id)
     await manager.startSession({ chatId: second.id, cwd: project.localPath, model: "gpt-6.1-sol", sessionToken: null })

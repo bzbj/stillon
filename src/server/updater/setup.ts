@@ -7,7 +7,8 @@ import { verifyRuntime } from "./engine"
 import { atomicJson, json } from "./files"
 import { SETUP_SWITCH_PHASES, type UpdateDeployment } from "./model"
 import { verifyServiceRegistration, type ServiceRegistration } from "./registration"
-import { stopWindowsEncodedProcesses, stopWindowsServiceProcesses } from "./processes"
+import { suspendRegisteredTask, waitForLogs } from "../distribution/windows-transition"
+import { buildWindowsServicePowerShell, encodeWindowsPowerShell } from "../service/windows"
 
 export interface SetupState {
   phase: "prepared" | "queued" | "installing" | "verifying" | "restoring" | "recovery-required" | "enabled" | "restored" | "failed"
@@ -82,9 +83,8 @@ export function realSetupEffects(deployment: UpdateDeployment, registration: Ser
   async function stopWindowsServices() {
     if (deployment.platform !== "win32") return
     if (!registration.windowsCommand) throw new Error("Original watchdog identity is missing; retained setup journal for inspection.")
-    await run("schtasks.exe", ["/End", "/TN", "StillOn"])
-    await stopWindowsEncodedProcesses(registration.windowsCommand)
-    await stopWindowsServiceProcesses(managed)
+    await suspendRegisteredTask(run, "StillOn", [registration.windowsCommand, encodeWindowsPowerShell(buildWindowsServicePowerShell(managed))])
+    await waitForLogs(run, managed)
   }
   return {
     async check() {

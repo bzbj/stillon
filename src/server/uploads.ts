@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto"
+import { WORKSPACE_FILE_LIMIT } from "../shared/workspace-target"
+import { createHash, randomUUID } from "node:crypto"
 import { mkdir, open, rm } from "node:fs/promises"
 import path from "node:path"
 import { fileTypeFromBuffer } from "file-type"
@@ -70,9 +71,11 @@ export async function persistProjectUpload(args: {
     try {
       const handle = await open(absolutePath, "wx")
       try {
-        await handle.writeFile(args.bytes)
-      } finally {
-        await handle.close()
+        try { await handle.writeFile(args.bytes) }
+        finally { await handle.close() }
+      } catch (error) {
+        await rm(absolutePath,{force:true}).catch(()=>{})
+        throw error
       }
       break
     } catch (error) {
@@ -89,6 +92,7 @@ export async function persistProjectUpload(args: {
 
   return {
     id: randomUUID(),
+    ...(args.bytes.byteLength<=WORKSPACE_FILE_LIMIT ? {uploadDigest:createHash("sha256").update(args.bytes).digest("hex")} : {}),
     kind: mimeType.startsWith(IMAGE_MIME_PREFIX) ? "image" : "file",
     displayName: args.fileName,
     absolutePath,

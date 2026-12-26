@@ -36,9 +36,10 @@ export async function shortage(dir:string, required:number) {
   return Math.max(0, required - Math.max(0, available))
 }
 
-export async function preflight(deployment:UpdateDeployment, packageBytes:number, move:string|undefined) {
+export async function preflight(deployment:UpdateDeployment, packageBytes:number, move:string|undefined, reuseProfile = false) {
   const {root,dataRoot} = deployment
-  const data = await exists(dataRoot) ? await bytes(dataRoot) : 0
+  // The program-only switch requires neither a data copy nor a directory walk.
+  const data = (!reuseProfile || move) && await exists(dataRoot) ? await bytes(dataRoot) : 0
   const reserve = 64 * MiB
   const required = packageBytes + reserve + (move ? 0 : data)
   if (move && await shortage(move, data*2 + reserve)) throw Error("Not enough space for both copies on the destination. Keep your original location.")

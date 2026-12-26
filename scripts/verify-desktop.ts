@@ -9,6 +9,8 @@ import { updateRoot, updateTarget, type UpdateDeployment } from "../src/server/u
 import pkg from "../package.json"
 import { rehearseNativeSourceMigration } from "./rehearse-native-source-migration"
 import { rehearseDesktopUpdate } from "./rehearse-desktop-update"
+import { reversibleProfile } from "../src/server/distribution/profile-contract"
+import { readWebUIChannel, webUIChannel } from "../src/server/distribution/web-ui-package"
 import { desktopConnectConfig, parseConnectRuntimeConfig } from "../src/server/connect/config"
 import { prepareTransport, readRuntimeTransport, transportRoot } from "../src/server/connect/transport"
 
@@ -41,8 +43,23 @@ try {
   let started = performance.now()
   const bundle = await unpackBundle(await Bun.file(archive).bytes(), runtime, target)
   await verifyBundle(runtime, target)
+  const webUI = await readWebUIChannel(runtime, bundle)
+  const expectedWebUI = webUIChannel(process.env.STILLON_WEB_UI_FEED, process.env.STILLON_WEB_UI_PUBLIC_KEY, bundle)
+  if (JSON.stringify(webUI) !== JSON.stringify(expectedWebUI)) throw new Error("Unexpected WebUI feed or public key")
+  checks.push(webUI ? "sealed WebUI feed, key and desktop target" : "WebUI feed disabled")
   timings.unpackAndVerify = Math.round(performance.now() - started)
   checks.push("archive integrity; clean extraction outside repository; no source dependencies")
+  // Run against the final artifacts. An unrelated change in an integrated
+  // release can otherwise silently turn a program-only upgrade into migration.
+  const previous = process.env.STILLON_EXPECT_PROFILE_REUSE_FROM
+  if (previous !== undefined) {
+    if (!previous.trim()) throw new Error("Provide the previous desktop payload directory.")
+    const old = await verifyBundle(path.resolve(previous), target)
+    const reusable = reversibleProfile(old, bundle)
+    report.profileReuse = { from: old.buildId, to: bundle.buildId, reusable }
+    if (!reusable) throw new Error(`StillOn ${old.version} to ${bundle.version} does not qualify for profile reuse. Review the versions, profile contract and package changes.`)
+    checks.push(`verified package pair eligible for profile reuse from ${old.version}`)
+  }
   const configFile = Bun.file(path.join(runtime, "runtime/connect.json"))
   const actualConnect = await configFile.exists() ? parseConnectRuntimeConfig(await configFile.json()) : null
   if (JSON.stringify(actualConnect) !== JSON.stringify(expectedConnect)) throw new Error("Packaged Connect configuration differs from the requested deployment")

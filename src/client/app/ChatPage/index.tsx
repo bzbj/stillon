@@ -1,6 +1,6 @@
 import { FilePreviewPanes } from "../../components/chat-ui/FilePreviewPanes"
 import { useWorkspaceDispatch } from "../useWorkspaceDispatch"
-import {updateWorkspaceReplies} from "../../components/chat-ui/DelegatedConversations"
+import { useWorkspaceInbox } from "../../components/chat-ui/DelegatedConversations"
 import { isSharedWorkspaceBrowser, useWorkspaceSharingStore } from "../../stores/workspaceSharingStore"
 import { FileDropOverlay } from "../../components/chat-ui/FileDropOverlay"
 import { usePageFileDrop } from "../../lib/usePageFileDrop"
@@ -727,9 +727,13 @@ export function ChatPage() {
     await transcriptListRef.current?.scrollToEnd?.({ animated })
   }, [clearShowScrollTimeout])
 
+  const workspaceInbox = useWorkspaceInbox(
+    showSchedules && state.runtime?.chatId === state.activeChatId ? state.activeChatId : null,
+    state.isProcessing, state.connectionStatus === "connected",
+  )
+  const sourceProject = state.sidebarData.projectGroups.find(group => group.groupKey === projectId)
   const dispatchWorkspace = useWorkspaceDispatch(state.socket, showSchedules ? projectId : null, state.activeChatId, async () => {
-    updateWorkspaceReplies()
-    await scrollToTranscriptEnd(false)
+    await Promise.all([workspaceInbox.refresh(), scrollToTranscriptEnd(false)])
   })
   const handleChatSubmit = useCallback(async (
     content: string,
@@ -911,7 +915,7 @@ export function ChatPage() {
               outputTarget={location.state?.outputSource?.chatId === state.activeChatId ? location.state.outputSource.messageId : undefined}
               outputNavigationKey={location.key}
               listRef={transcriptListRef}
-              showWorkspaceReplies={showSchedules}
+              workspaceInbox={workspaceInbox.inbox}
               messages={state.messages}
               queuedMessages={state.queuedMessages}
               transcriptPaddingBottom={transcriptPaddingBottom}
@@ -959,6 +963,7 @@ export function ChatPage() {
           chatInputElementRef={chatInputElementRef}
           activeChatId={state.activeChatId}
           previousPrompt={state.previousPrompt}
+          promptPrediction={sharingView?.mode === "guest" || isSharedWorkspaceBrowser() ? undefined : state.promptPrediction}
           hasSelectedProject={state.hasSelectedProject}
           runtimeStatus={state.runtimeStatus}
           onSteerFirst={state.queuedMessages[0] && !state.queuedMessages[0].deliveryUnconfirmed && !state.queuedMessages[0].sendingNow
@@ -971,6 +976,11 @@ export function ChatPage() {
           preferencesReady={state.composerPreferencesReady}
           availableProviders={state.availableProviders}
           onDispatch={dispatchWorkspace}
+          workspaceConnection={workspaceInbox.connection}
+          workspaceName={sourceProject?.sidebarTitle || sourceProject?.title}
+          workspaceBusy={state.isProcessing || state.queuedMessages.length > 0}
+          workspaceTasks={!!workspaceInbox.inbox?.cards.some(c => c.delivery === "waiting" || c.delivery === "offline")}
+          planMode={state.runtime?.planMode}
           onSubmit={handleChatSubmit}
           onCancel={handleCancel}
         />

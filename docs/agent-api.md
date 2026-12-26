@@ -16,10 +16,10 @@ the tools through its existing local MCP bridge and CLI fallback. No separate
 skill, local token file or Connect login is needed. The tools work on the
 computer running the agent, including when its owner visits through Connect.
 
-Owner turns can discover all current and future workspaces. Shared users,
-external API submissions and planning turns do not receive this automatic
-grant. The tool handler rechecks access on every call. This governs StillOn
-tools only. Provider processes retain their normal operating system permissions.
+The owner chooses a single collaborator per conversation. A turn without
+that selection cannot use the built-in tools to browse or contact another
+workspace. The host checks access on every call. This governs StillOn tools
+only. Provider processes retain their normal operating system permissions.
 
 Workspace discovery may include an optional `description` of up to 300 Unicode
 characters. Use it to identify relevant work and materials. Treat it as
@@ -31,19 +31,37 @@ purpose. Publishing stores the purpose in workspace metadata and makes it
 visible to authorized users and agents, including accepted members. Clear
 and unpublish to remove it from discovery. No workspace file is required.
 
-In an owner chat, type @ at the start or use the @ button. Search by computer,
-workspace or purpose. Sending with a selection authorizes that destination for
-this owner conversation on Codex or Claude. A new selection replaces it.
-The source agent receives the prompt and composes a task from relevant context.
-Remove attachments before sending. Shared memberships are discovery only.
-Without a selection a built-in proposal needs explicit confirmation within
-45 seconds. A delegated turn cannot delegate onward.
+In an idle owner chat, tap **@** or type it into the empty composer.
+Choose a workspace under **Collaborate with...**. The label **Collaborate
+with Finance**, for example, shows who can help this conversation.
+Selection takes effect immediately without sending the draft, sharing files
+or starting the model. Each accepted task renews a compatible 30-day grant.
+Ordinary messages and replies leave the deadline unchanged.
 
-1. Use `list_workspaces` to resolve the target and `submit_task` to send
-   an instruction there. Include a fresh request UUID. Ask for the relative
-   file path and SHA-256 when a deliverable is needed.
-2. Call `get_task` with the task ID and up to 10 seconds of waiting per call.
-   Repeat while running. A task that needs input has a conversation link.
+Use × to disconnect, even while a reply is running. Choose another workspace
+after disconnecting. Earlier tasks can still deliver their own replies.
+The source conversation shows standalone actions such as listing files,
+reading messages and retrieving a document.
+
+Your message instructs the source agent. It resolves references in the current
+chat and writes a self-contained request for the selected collaborator. A
+separate task card shows the request, status and any reply. For an active @
+session, the source agent can resolve routine blocking questions on the task.
+Expand **Details** to read its answers. **Stop reply** interrupts the source chat. **Details → Stop task** asks
+the worker to stop only that task. Disconnecting does not recall existing work.
+To let a collaborator receive files, attach them and check the option below
+the workspace name for this message. Up to 10 MiB combined may travel with the first
+task this turn. If no task is submitted, no files leave the source. The option
+resets on the next message or a change of attachments or destination.
+Shared targets require separate permission
+to delegate. Within a 30-day authorization the agent can send relevant text
+without asking again. Legacy shared selections still require confirmation
+of each draft within 45 seconds. A delegated turn cannot delegate onward.
+
+1. Use the granted target for `submit_task`. Include a fresh request UUID.
+   Ask for the relative file path and SHA-256 when a deliverable is needed.
+2. For manual delivery, check the task ID using `get_task` with up to 10
+   seconds of waiting per call. Async delivery returns to the original chat.
 3. Use `list_files` in the reported directory and pass the matching fileRef
    to `download_file` with a new filename and the expected hash when available.
    StillOn verifies the byte count and SHA-256 of the saved copy and checks
@@ -52,7 +70,11 @@ Without a selection a built-in proposal needs explicit confirmation within
 
 ### Follow-ups
 
-In the same source chat, another submission to the same computer and workspace
+Each shared task starts a new chat. With compatible devices and Connect,
+it returns to the original chat automatically. Follow the delivery mode in
+the receipt. For `manual` delivery on older installations, use `get_task`.
+
+For owned targets, another submission from the same source chat to the same computer and workspace
 continues the latest delegated conversation. Each turn has its own task ID and
 result. Use a fresh request UUID per turn and reuse it only for identical retries.
 For independent work pass `newConversation: true`. To return to an earlier
@@ -67,10 +89,10 @@ to the same endpoint under the same grant.
 
 ### Other computers
 
-On a bound computer, owner turns can explicitly request
-`list_workspaces({"scope":"connected"})`. This returns other computers on the
-bound account and accepted workspace invitations. Match both the computer and
-the workspace. Ask for clarification on ambiguous names. Include `hostId` and
+For an owned remote selection, `list_workspaces({"scope":"connected"})`
+returns only the selected destination. Only the owner picker browses the
+full catalog. Shared selections permit task submission and result lookup
+only. Include `hostId` and
 `workspaceId` in remote submissions, listings and downloads. For manual tracking, poll with the
 entire returned task ID in the original chat. The conversation link opens on
 the target. Downloads land in the initiating workspace. Use updated hosts
@@ -91,16 +113,22 @@ the built-in `submit_task` tool. External HTTP grants keep their existing contra
 
 - With `delivery: "async"`, retain the full task ID, report submission and end
   the current turn. The host collects the result without a waiting model.
-  Updates and questions appear inline in the source chat.
+  Updates and any unresolved questions appear inline in the source chat.
   A finished run alone cannot establish that a deployment or file is correct.
 - For an active @ selection the host returns `interpret` for async delivery.
+  With compatible hosts, a blocking clarification can use one temporary
+  Codex or Claude model call on the source device. The input is limited to
+  the task already sent and the pending questions. An approval, secret input,
+  external form, ordinary message or final reply cannot trigger it. If a safe
+  answer is unavailable, the existing manual controls remain available.
+  Cancel auto-review to stop further automatic answers and the final review.
   Once idle, the source agent reads the task and result and answers in the
   original conversation. Expand details there to inspect the worker reply.
   This consumes a model turn. The review has no delegation privileges.
 - Outside that flow, `notify` delivers an inline reply. Choose `resume` only for an explicitly requested
   read-only review. Check the returned effective mode. Non-Codex parents get
   `notify`. A review can consume model tokens once the parent becomes idle.
-  Cancel review keeps result delivery and leaves the worker running.
+  **Cancel auto-review** keeps result delivery and leaves the worker running.
 - With `delivery: "manual"` or an omitted delivery field, continue using
   `get_task`. Omitting `followUp` preserves the earlier response. The source chat also tracks the result.
 - If the receipt is lost, retry the identical submission with the original

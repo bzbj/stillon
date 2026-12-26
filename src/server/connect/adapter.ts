@@ -11,6 +11,9 @@ export const REMOTE_HEADER = "x-stillon-local-remote"
 export const REMOTE_OWNER_HEADER = "x-stillon-local-owner"
 export const REMOTE_ACTOR_HEADER = "x-stillon-local-actor"
 export const REMOTE_WORKSPACE_HEADER = "x-stillon-local-workspace"
+export const REMOTE_TASK_UPLOAD_HEADER = "x-stillon-local-task-upload"
+export const REMOTE_TASK_REPLY_MEMBER_HEADER = "x-stillon-local-task-reply-member"
+export const REMOTE_TASK_HEADER = "x-stillon-local-shared-task"
 export const REMOTE_FILE_SOURCE_HEADER = "x-stillon-local-file-source"
 export const REMOTE_SESSION_HEADER = "x-stillon-local-session"
 export const REMOTE_EXPIRY_HEADER = "x-stillon-local-expiry"
@@ -68,6 +71,10 @@ export function startRemoteAdapter(options: {
       }
       headers.set(REMOTE_HEADER, options.localSecret)
       headers.set(REMOTE_OWNER_HEADER, lease.ownerId)
+      headers.delete(REMOTE_TASK_UPLOAD_HEADER)
+      if (lease.taskUpload) headers.set(REMOTE_TASK_UPLOAD_HEADER, lease.taskUpload)
+      if (lease.taskReplyMember) headers.set(REMOTE_TASK_REPLY_MEMBER_HEADER, lease.taskReplyMember)
+      if (lease.sharedTaskOperationId) headers.set(REMOTE_TASK_HEADER, lease.sharedTaskOperationId)
       if (lease.fileSource) headers.set(REMOTE_FILE_SOURCE_HEADER, lease.fileSource)
       if (lease.actorId) headers.set(REMOTE_ACTOR_HEADER, lease.actorId)
       if (lease.workspaceId) headers.set(REMOTE_WORKSPACE_HEADER, lease.workspaceId)
@@ -113,6 +120,9 @@ export function startRemoteAdapter(options: {
         const update = values.find(v => v.id === id)!
         const next = verifyLease(update.token, options.publicKey)
         if (!next || next.id !== id || next.hostId !== entry.lease.hostId || next.parentId !== entry.lease.parentId
+          || next.taskUpload !== entry.lease.taskUpload
+          || next.taskReplyMember !== entry.lease.taskReplyMember
+          || next.sharedTaskOperationId !== entry.lease.sharedTaskOperationId
           || next.fileSource !== entry.lease.fileSource || next.actorId !== entry.lease.actorId || next.workspaceId !== entry.lease.workspaceId
           || next.sessionId !== entry.lease.sessionId || next.ownerId !== entry.lease.ownerId || next.epoch !== entry.lease.epoch
           || next.generation !== entry.lease.generation || next.path !== entry.lease.path || next.method !== entry.lease.method || !valid(entry)) {

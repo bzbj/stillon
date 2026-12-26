@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, ChevronRight, Monitor, Search } from "lucide-react"
-import { matchesTarget, targetKey, type WorkspaceTarget } from "../../../shared/workspace-target"
+import { targetKey, type WorkspaceTarget } from "../../../shared/workspace-target"
 
 type Batch = { targets: WorkspaceTarget[]; recent: string[]; partial: boolean }
 export function WorkspacePicker({
@@ -12,13 +11,11 @@ export function WorkspacePicker({
   choose: (t: WorkspaceTarget) => void
   close: () => void
 }) {
-  const [query, setQuery] = useState("")
-  const [group, setGroup] = useState("")
   const [local, setLocal] = useState<Batch>()
   const [remote, setRemote] = useState<Batch>()
-  const [index, setIndex] = useState(0)
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    panel.current?.focus({ preventScroll: true })
     const c = new AbortController()
     async function read(connected: boolean) {
       const set = connected ? setRemote : setLocal
@@ -45,162 +42,51 @@ export function WorkspacePicker({
       document.removeEventListener("pointerdown", outside)
     }
   }, [])
-  const targets = [...(local?.targets ?? []), ...(remote?.targets ?? [])].filter(
-    (t) => t.hostId || t.workspaceId !== projectId,
-  )
-  const category = (t: WorkspaceTarget) => (t.shared ? "shared" : (t.hostId ?? "local"))
-  const actions: {
-    id: string
-    heading?: string
-    name: string
-    detail?: string
-    target?: WorkspaceTarget
-    open: () => void
-  }[] = []
-  function entry(t: WorkspaceTarget, heading?: string) {
-    const duplicate = targets.some((v) => v !== t && v.name === t.name && v.machine === t.machine)
-    actions.push({
-      id: targetKey(t),
-      heading,
-      name: t.name,
-      target: t,
-      detail: [
-        t.machine,
-        duplicate ? targetKey(t) : "",
-        t.description,
-        t.shared ? (t.unavailable ? "Shared · view only" : "Shared · new text task") : t.unavailable ? "Unavailable" : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      open: () => choose(t),
-    })
-  }
-  if (query || group) {
-    for (const shared of [false, true]) {
-      const found = targets.filter(
-        (t) => Boolean(t.shared) === shared && (!group || category(t) === group) && matchesTarget(t, query),
-      )
-      found.forEach((t, i) => entry(t, i ? undefined : shared ? "Shared with me" : "My workspaces"))
+  function ordered(batch?: Batch) {
+    if (!batch) return []
+    const rank = (t: WorkspaceTarget) => {
+      const i = batch.recent.indexOf(targetKey(t))
+      return i < 0 ? batch.recent.length : i
     }
-  } else {
-    const recent = [...(local?.recent ?? []), ...(remote?.recent ?? [])]
-      .map((k) => targets.find((t) => targetKey(t) === k && !t.unavailable))
-      .filter((t): t is WorkspaceTarget => !!t)
-      .slice(0, 3)
-    recent?.forEach((t, i) => entry(t, i ? undefined : "Recent"))
-    const groups = new Map(targets.map((t) => [category(t), t.shared ? "Shared with me" : t.machine]))
-    let first = true
-    for (const [key, name] of groups) {
-      actions.push({
-        id: key,
-        name,
-        heading: first ? "Browse" : undefined,
-        detail: String(targets.filter((t) => category(t) === key).length),
-        open: () => {
-          setGroup(key)
-          setIndex(0)
-          panel.current?.querySelector("input")?.focus()
-        },
-      })
-      first = false
-    }
+    return batch.targets.filter(t => t.hostId || t.workspaceId !== projectId).sort((a, b) => rank(a) - rank(b))
   }
-  const active = Math.min(index, actions.length - 1)
-  useEffect(() => {
-    panel.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" })
-  }, [active, query, group])
+  // A slow Connect response must not move a local choice under the pointer.
+  const targets = [...ordered(local), ...ordered(remote)]
   return (
-    <div
-      ref={panel}
-      className="absolute bottom-full left-0 z-50 mb-1 w-full max-w-[360px] rounded-2xl border bg-popover p-2 text-sm text-popover-foreground shadow-xl"
-      onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return
-        if (e.key === "Escape") {
-          e.preventDefault()
-          e.stopPropagation()
-          if (group) {
-            setGroup("")
-            setIndex(0)
-          } else close()
+    <div ref={panel} role="dialog" aria-labelledby="workspace-title" tabIndex={-1}
+      className="absolute bottom-full left-0 z-50 mb-1 max-h-[55dvh] w-full max-w-[360px] overflow-auto rounded-2xl border bg-popover p-2 text-popover-foreground shadow-xl outline-none md:left-10"
+      onKeyDown={event => {
+        if (event.key === "Escape") {
+          event.preventDefault()
+          close()
+          return
         }
-        if (e.target instanceof HTMLInputElement) {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault()
-            setIndex(Math.max(0, Math.min(actions.length - 1, active + (e.key === "ArrowDown" ? 1 : -1))))
-          }
-          if (e.key === "Enter") {
-            e.preventDefault()
-            const row = actions[active]
-            if (row && !row.target?.unavailable) row.open()
-          }
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"))
+        const current = rows.indexOf(document.activeElement as HTMLButtonElement)
+        if (event.key === "Enter" && current < 0) {
+          event.preventDefault()
+          rows[0]?.click()
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault()
+          rows[Math.max(0, Math.min(rows.length - 1, current + (event.key === "ArrowDown" ? 1 : -1)))]?.focus()
         }
       }}
     >
-      <div className="flex items-center gap-2 border-b px-2 pb-1">
-        {group ? (
-          <button
-            type="button"
-            aria-label="Back"
-            onClick={() => {
-              setGroup("")
-              setIndex(0)
-            }}
-          >
-            <ArrowLeft size={16} />
-          </button>
-        ) : (
-          <Search size={16} />
-        )}
-        <input
-          autoFocus
-          aria-label="Find workspace"
-          placeholder="Search computers or workspaces"
-          className="min-w-0 flex-1 bg-transparent py-2 outline-none"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value)
-            setIndex(0)
-          }}
-        />
-        <button type="button" aria-label="Close" onClick={close}>
-          ×
+      <h2 id="workspace-title" className="mx-2.5 mb-[3px] mt-[5px] text-[17px] font-bold leading-6"
+        style={{fontFamily:"system-ui, sans-serif"}}>Collaborate with...</h2>
+      {targets.map(t => (
+        <button key={targetKey(t)} type="button" disabled={t.unavailable}
+          onClick={() => choose(t)}
+          className="flex min-h-12 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[15px] font-normal hover:bg-muted focus-visible:bg-muted disabled:opacity-50">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{t.name}</span>
+          <span className="max-w-[48%] text-right text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+            {[t.machine, t.disambiguator, t.shared && "Visible to members", t.unavailable && "Unavailable"].filter(Boolean).join(" · ")}
+          </span>
         </button>
-      </div>
-      <div className="max-h-[min(42dvh,370px)] overflow-auto">
-        {actions.map((r, i) => (
-          <div key={r.id}>
-            {r.heading && <div className="px-2 pt-2 text-xs text-muted-foreground">{r.heading}</div>}
-            <button
-              type="button"
-              aria-current={i === active}
-              disabled={r.target?.unavailable}
-              className="flex w-full items-center gap-2 rounded-lg p-2 text-left hover:bg-muted aria-current:bg-muted disabled:opacity-60"
-              onClick={r.open}
-            >
-              {!r.target && <Monitor size={15} />}
-              <span className="min-w-0 flex-1 break-words">
-                {r.name}
-                {r.target && <small className="block break-all text-muted-foreground">{r.detail}</small>}
-              </span>
-              {!r.target && (
-                <>
-                  {r.detail}
-                  <ChevronRight size={14} />
-                </>
-              )}
-            </button>
-          </div>
-        ))}
-        <div className="px-2 text-xs text-muted-foreground">
-          {!local || !remote
-            ? "Loading…"
-            : local.partial || remote.partial
-              ? "Some destinations are unavailable"
-              : !actions.length
-                ? "No matching workspaces"
-                : ""}
-        </div>
-      </div>
+      ))}
+      {(!targets.length || local?.partial || remote?.partial) && <p role="status" className="px-2.5 py-1 text-xs text-muted-foreground">
+        {!local || !remote ? "Loading…" : local.partial || remote.partial ? "Some workspaces are unavailable" : "No other workspaces"}
+      </p>}
     </div>
   )
 }

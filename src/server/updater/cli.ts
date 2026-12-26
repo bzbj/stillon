@@ -63,7 +63,7 @@ export function parseUpdateArgs(args: string[]): ParsedUpdateArgs {
   throw new Error("Usage: stillon update setup | status | recover | settings-snapshot | request <release-tag> [--prepare-only] [--wait-idle <duration>]")
 }
 
-async function startSetup(deployment: UpdateDeployment) {
+export async function startSetup(deployment: UpdateDeployment) {
   const identity = deployment.controllerUpdates ? SETUP_WORKER : undefined
   await installUpdateWorker(deployment, runServiceCommand, identity)
   // launchd starts RunAtLoad jobs at bootstrap. A fast job can already
@@ -132,18 +132,19 @@ export async function setupManagedUpdates(root = updateRoot()) {
   }
   const deployment: UpdateDeployment = { schema: 1, controllerUpdates: true, ...serviceTarget, root, controller: path.join(bundleDirectory, "controller.js"),
     port, dataRoot: path.join(profileHome(launch.homeDirectory), ".stillon"),
-    launch: { ...launch, responsibleExecutable: packaged && target.platform === "darwin" ? await installAgentHelper(runtime, launch.homeDirectory) : undefined, executable: controllerExecutable, workingDirectory: runtime,
+    launch: { ...launch, ...(packaged && target.platform === "win32" ? { windowsWatchdogId: randomUUID() } : {}),
+      responsibleExecutable: packaged && target.platform === "darwin" ? await installAgentHelper(runtime, launch.homeDirectory) : undefined, executable: controllerExecutable, workingDirectory: runtime,
       args: launch.args.map((arg) => arg === previousEntry ? entrypoint : arg) } }
   const baseline = await manifest(path.join(runtime, "dist"))
   await atomicJson(path.join(root, "build-manifests.json"), { [runtime]: baseline })
   const id = randomUUID()
-  const rehearsal: UpdateState = { id, phase: "queued", targetTag: releaseTag((await json<{ version: string }>(path.join(runtime, "package.json"))).version),
-    prepareOnly: true, oldRuntime: runtime, newRuntime: path.join(root, "rehearsals", id), updatedAt: new Date().toISOString() }
   // This one-time rebuild detects existing edits to generated dist, before adopting
   // the service. No service or data changes occur during this rehearsal.
   if (packaged) {
     await probeRuntime(deployment, runtime, path.join(root, "rehearsals", id))
   } else {
+    const rehearsal: UpdateState = { id, phase: "queued", targetTag: releaseTag((await json<{ version: string }>(path.join(runtime, "package.json"))).version),
+      prepareOnly: true, oldRuntime: runtime, newRuntime: path.join(root, "rehearsals", id), updatedAt: new Date().toISOString() }
     await prepareSource(deployment, rehearsal)
     if (!sameManifest(baseline, await manifest(path.join(rehearsal.newRuntime, "dist")))) {
       throw new Error("The rebuilt source differs from the existing dist. Preserve those customizations in source before enabling managed updates.")

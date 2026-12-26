@@ -17,3 +17,11 @@ test("publish only complete installer tables and keep the original notes once", 
   expect(desktopNotes({ ...release, body })).toBe(body)
   expect(() => desktopNotes({ ...release, assets: assets.slice(1) })).toThrow("Missing installer")
 })
+
+test("a Beta lists its four installers without nonexistent mirror links", () => {
+  const assets = ["macos-arm64-unsigned.dmg", "macos-x64-unsigned.dmg", "windows-x64-unsigned-setup.exe",
+    "windows-arm64-unsigned-setup.exe"].map(name => ({ name: "StillOn-0.9.8-beta.1-" + name }))
+  const body = desktopNotes({ tagName: "v0.9.8-beta.1", assets, body: "" })
+  for (const { name } of assets) expect(body).toContain("/download/v0.9.8-beta.1/" + name)
+  expect(body).not.toContain("stillon.cc/downloads")
+})

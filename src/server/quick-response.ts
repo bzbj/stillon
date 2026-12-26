@@ -107,17 +107,19 @@ function structuredOutputFromSdkMessage(message: unknown): unknown | null {
 export async function runClaudeStructured(
   args: Omit<StructuredQuickResponseArgs<unknown>, "parse">,
   environment: NodeJS.ProcessEnv = inheritAgentEnvironment(),
+  isolatedModel?: string,
 ): Promise<unknown | null> {
   const pathToClaudeCodeExecutable = await resolveSdkClaudeExecutable({ environment, download: false })
   const q = query({
     prompt: args.prompt,
     options: {
       cwd: args.cwd,
-      model: "claude-haiku-4-5-20251001",
+      model: isolatedModel ?? "claude-haiku-4-5-20251001",
       tools: [],
       systemPrompt: "",
       effort: "low",
-      permissionMode: "bypassPermissions",
+      permissionMode: isolatedModel ? "dontAsk" : "bypassPermissions",
+      ...(isolatedModel ? { strictMcpConfig:true, mcpServers:{}, settingSources:[], persistSession:false } : {}),
       outputFormat: {
         type: "json_schema",
         schema: args.schema,
@@ -127,6 +129,8 @@ export async function runClaudeStructured(
     },
   })
 
+  const timeoutMs = isolatedModel ? 30_000 : CLAUDE_STRUCTURED_TIMEOUT_MS
+  let timeout: ReturnType<typeof setTimeout> | undefined
   try {
     const result = await Promise.race<unknown | null>([
       (async () => {
@@ -139,9 +143,9 @@ export async function runClaudeStructured(
         return null
       })(),
       new Promise<null>((_, reject) => {
-        setTimeout(() => {
-          reject(new Error(`Claude structured response timed out after ${CLAUDE_STRUCTURED_TIMEOUT_MS}ms`))
-        }, CLAUDE_STRUCTURED_TIMEOUT_MS)
+        timeout = setTimeout(() => {
+          reject(new Error(`Claude structured response timed out after ${timeoutMs}ms`))
+        }, timeoutMs)
       }),
     ])
 
@@ -149,6 +153,7 @@ export async function runClaudeStructured(
   } catch (error) {
     return null
   } finally {
+    clearTimeout(timeout)
     try {
       q.close()
     } catch {

@@ -76,3 +76,50 @@ test("local and connected pickers follow the target sidebar on every catalog rea
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test("a future capability disables only that operation and never relaxes target identity", async () => {
+  const root = await mkdtemp(join(tmpdir(), "picker-version-"))
+  const events = new WorkspaceEvents(root)
+  try {
+    const machine = {
+      hostId: "a".repeat(32), hostName: "Office", status: "available", online: true,
+      workspaces: [
+        { workspaceId: "B", workspaceName: "Finance", taskUploads: 2, futureAction: 1 },
+        { workspaceId: "C", workspaceName: "Legal", taskUploads: 1 },
+      ],
+    }
+    const catalog = { computers: [machine], textDelivery: 1, sharedWorkspaces: [] }
+    const picker = new WorkspaceSelection(null!, events, async () => Response.json(catalog))
+    const read = async () => (await picker.targets(true, () => true)).targets
+    expect((await read()).map(t => [t.name,t.taskUploads,t.unavailable])).toEqual([
+      ["Finance", false, false], ["Legal", true, false],
+    ])
+    catalog.textDelivery = 2
+    expect((await read()).every(t => t.unavailable)).toBe(true)
+    machine.hostId = "invalid"
+    await expect(read()).rejects.toThrow()
+  } finally {
+    events.close()
+    await rm(root, {recursive:true,force:true})
+  }
+})
+
+test("activity is local, scoped, bounded and merged into an accepted task", async () => {
+  const root = await mkdtemp(join(tmpdir(), "activity-"))
+  let events = new WorkspaceEvents(root)
+  try {
+    for (let n=0; n<105; n++) events.recordActivity("a","Legal","Viewed items " + n)
+    events.recordActivity("a","Finance","Task delivery unconfirmed","request")
+    events.recordActivity("b","Other","Compared quotes")
+    events.close()
+    events = new WorkspaceEvents(root)
+    expect(events.activity("a")).toHaveLength(100)
+    expect(events.activity("b").map(a=>a.summary)).toEqual(["Compared quotes"])
+    events.planDelegation("a",":finance","request","new","Finance")
+    events.recordDelegation("a","request","task",null)
+    expect(events.activity("a").some(a=>a.id==="request")).toBe(false)
+  } finally {
+    events.close()
+    await rm(root, {recursive:true,force:true})
+  }
+})

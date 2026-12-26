@@ -1,3 +1,4 @@
+import { PREDICTION_INSTRUCTION, readPromptPrediction } from "./codex-prompt-prediction"
 import { answerMcpForm } from "./codex-elicitation"
 import { scheduleMcpArgs } from "./schedule-tools"
 import { ProviderStatistics, providerUsage } from "./provider-statistics"
@@ -46,6 +47,8 @@ import {
   type ThreadResumeResponse,
   type ThreadForkParams,
   type ThreadForkResponse,
+  type ThreadSampleParams,
+  type ThreadSampleResponse,
   type ThreadStartParams,
   type ThreadStartResponse,
   type ThreadTokenUsageUpdatedNotification,
@@ -97,6 +100,7 @@ function revokePrompts(turn: PendingTurn | null) {
 }
 
 interface PendingTurn {
+  allowPromptPrediction: boolean
   prompts: Map<CodexRequestId, AbortController>
   statistics: ProviderStatistics | null
   collectStatistics: () => boolean
@@ -133,7 +137,16 @@ interface PendingTurn {
   ) => Promise<CommandExecutionApprovalDecision | FileChangeApprovalDecision>
 }
 
+interface PromptPrediction {
+  resultId: string
+  turnId: string
+  response?: Promise<string | null>
+  requestId?: string
+}
+
 interface SessionContext {
+  prediction?: PromptPrediction
+  samplingUnsupported?: boolean
   apiTransport: CodexApiTransport
   chatId: string
   cwd: string
@@ -172,6 +185,7 @@ export interface StartCodexSessionArgs {
 }
 
 export interface StartCodexTurnArgs {
+  allowPromptPrediction?: boolean
   collectStatistics?: () => boolean
   chatId: string
   model: string
@@ -942,6 +956,7 @@ export class CodexAppServerManager {
     if (context.pendingTurn) {
       throw new Error("Codex turn is already running")
     }
+    this.clearPrediction(context)
     context.lastActiveAt = Date.now()
 
     const queue = new AsyncQueue<HarnessEvent>()
@@ -951,6 +966,7 @@ export class CodexAppServerManager {
     queue.push({ type: "transcript", entry: codexSystemInitEntry(args.model) })
 
     const pendingTurn: PendingTurn = {
+      allowPromptPrediction: args.allowPromptPrediction === true,
       prompts: new Map(),
       statistics: args.collectStatistics?.() ? new ProviderStatistics(event => queue.push(event)) : null,
       collectStatistics: args.collectStatistics ?? (() => false),
@@ -1037,6 +1053,66 @@ export class CodexAppServerManager {
         } satisfies TurnInterruptParams)
       },
       close: () => {},
+    }
+  }
+
+  async predictPrompt(chatId: string, resultId: string): Promise<string | null> {
+    const context = this.sessions.get(chatId)
+    const source = context?.prediction
+    if (!context?.sessionToken || !source || source.resultId !== resultId || context.pendingTurn
+      || context.closed || context.samplingUnsupported) return null
+
+    // Share both in-flight and settled results across tabs and Connect.
+    // A miss, timeout or rejection consumes the one attempt for this turn.
+    source.response ??= this.samplePrompt(context, source)
+    const text = await source.response
+    return context.prediction === source && !context.closed ? text : null
+  }
+
+  private async samplePrompt(context: SessionContext, source: PromptPrediction) {
+    const requestId = randomUUID()
+    source.requestId = requestId
+    const timeout = setTimeout(() => {
+      if (context.prediction === source) this.clearPrediction(context)
+    }, 25_000)
+    try {
+      const result = await this.sendRequest<ThreadSampleResponse>(context, "thread/sample", {
+        threadId: context.sessionToken!,
+        expectedTurnId: source.turnId,
+        prompt: PREDICTION_INSTRUCTION,
+        effort: "low",
+        disableMcp: true,
+        interruptOnCancel: true,
+      } satisfies ThreadSampleParams, requestId)
+      return result?.sourceTurnId === source.turnId ? readPromptPrediction(result.text) : null
+    } catch {
+      return null
+    } finally {
+      clearTimeout(timeout)
+      source.requestId = undefined
+    }
+  }
+
+  clearPromptPredictions() {
+    for (const context of this.sessions.values()) {
+      if (context.pendingTurn) context.pendingTurn.allowPromptPrediction = false
+      this.clearPrediction(context)
+    }
+  }
+
+  private clearPrediction(context: SessionContext) {
+    const requestId = context.prediction?.requestId
+    context.prediction = undefined
+    if (!requestId) return
+    const pending = context.pendingRequests.get(requestId)
+    if (!pending) return
+    context.pendingRequests.delete(requestId)
+    pending.reject(new Error("Composer prediction cancelled"))
+    // Never wait for the cancel acknowledgement or let it block idle reclaim.
+    if (!context.closed && !context.child.stdin.destroyed && context.child.stdin.writable) {
+      try {
+        this.writeMessage(context, { id: randomUUID(), method: "thread/sample/cancel", params: { requestId } })
+      } catch { /* The server is already closing. */ }
     }
   }
 
@@ -1131,6 +1207,7 @@ export class CodexAppServerManager {
   async stopSession(chatId: string) {
     const context = this.sessions.get(chatId)
     if (!context) return
+    this.clearPrediction(context)
     context.closed = true
     context.pendingTurn?.queue.finish()
     this.sessions.delete(chatId)
@@ -1236,6 +1313,7 @@ export class CodexAppServerManager {
     this.sessions.clear()
     this.cancelReclaim()
     for (const context of contexts) {
+      this.clearPrediction(context)
       context.closed = true
       context.pendingTurn?.queue.finish()
     }
@@ -1322,6 +1400,7 @@ export class CodexAppServerManager {
     if (!pending) return
     context.pendingRequests.delete(response.id)
     if (response.error) {
+      if (pending.method === "thread/sample" && response.error.code === -32601) context.samplingUnsupported = true
       pending.reject(new Error(`${pending.method} failed: ${response.error.message ?? "Unknown error"}`))
       return
     }
@@ -1359,6 +1438,7 @@ export class CodexAppServerManager {
       const questions = toAskUserQuestionItems(request.params)
       const toolId = request.params.itemId + "-" + crypto.randomUUID()
       const toolRequest: HarnessToolRequest = {
+        clarification: request.params.questions.every(q => q.isSecret === false),
         tool: {
           kind: "tool",
           toolKind: "ask_user_question",
@@ -1840,16 +1920,17 @@ export class CodexAppServerManager {
     }
 
     pendingTurn.resolved = true
-    pendingTurn.queue.push({
-      type: "transcript",
-      entry: timestamped({
-        kind: "result",
-        subtype: isCancelled ? "cancelled" : isError ? "error" : "success",
-        isError,
-        durationMs: 0,
-        result: notification.turn.error?.message ?? "",
-      }),
+    const entry = timestamped({
+      kind: "result",
+      subtype: isCancelled ? "cancelled" : isError ? "error" : "success",
+      isError,
+      durationMs: 0,
+      result: notification.turn.error?.message ?? "",
     })
+    if (status === "completed" && pendingTurn.allowPromptPrediction && !pendingTurn.planMode && !context.samplingUnsupported) {
+      context.prediction = { resultId: entry._id, turnId: notification.turn.id }
+    }
+    pendingTurn.queue.push({ type: "transcript", entry })
     pendingTurn.queue.finish()
     context.pendingTurn = null
   }
@@ -1879,8 +1960,7 @@ export class CodexAppServerManager {
     context.closed = true
   }
 
-  private async sendRequest<TResult>(context: SessionContext, method: string, params: unknown): Promise<TResult> {
-    const id = randomUUID()
+  private async sendRequest<TResult>(context: SessionContext, method: string, params: unknown, id: CodexRequestId = randomUUID()): Promise<TResult> {
     const promise = new Promise<TResult>((resolve, reject) => {
       context.pendingRequests.set(id, {
         method,
