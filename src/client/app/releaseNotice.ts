@@ -96,6 +96,7 @@ export function getNewerStableRelease(releases: GithubRelease[], currentVersion:
 }
 
 export const DOWNLOAD_PAGE = "https://stillon.cc/setup/"
+export const UPGRADE_PROMPT = "Follow https://github.com/bzbj/stillon/blob/main/UPGRADE.md to upgrade StillOn to the latest stable release on this computer, leave my files in place, and verify the app opens."
 
 const day = 86_400_000
 let cachedTag: string | undefined

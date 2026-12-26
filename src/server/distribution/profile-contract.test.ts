@@ -56,3 +56,30 @@ test("a legacy revision alone cannot approve unrelated bootstrap changes", () =>
     expect(reversibleProfile(old, changed)).toBe(false)
   }
 })
+
+test("changes to prompts, agent transport and UI do not require copying the profile", () => {
+  const old = build("0.9.8")
+  const next = build("0.9.9")
+  old.files["src/server/agent.ts"] = old.files["bin/stillon"]
+  next.files["src/server/agent.ts"] = next.files["bun.lock"]
+  old.files["src/server/old-prompt.ts"] = old.files["bun.lock"]
+  next.files["src/server/new-prompt.ts"] = next.files["bun.lock"]
+  next.files["src/shared/protocol.ts"] = next.files["bun.lock"]
+  expect(reversibleProfile(old, next)).toBe(true)
+})
+
+test("unreviewed storage changes still require recovery protection in either direction", () => {
+  const old = build("0.9.8")
+  const next = build("0.9.9")
+  for (const name of ["src/server/new-store.ts", "src/server/brand-migration.ts", "src/server/connect/operations.ts",
+    "src/server/workspace-selection.ts", "src/server/task-followup.ts", "src/server/team-at.ts",
+    "src/server/workspace-retirement.ts", "src/server/transcript-retention.ts", "src/server/windows-storage.ts"]) {
+    const withWriter = (bundle: RuntimeBundle) => ({ ...bundle, files: { ...bundle.files, [name]: bundle.files["bun.lock"] } })
+    expect(reversibleProfile(old, withWriter(next))).toBe(false)
+    expect(reversibleProfile(withWriter(old), next)).toBe(false)
+  }
+  expect(reversibleProfile({ ...old, platform: "win32" }, next)).toBe(false)
+  const unrecognized = structuredClone(old)
+  unrecognized.files[PROFILE_CONTRACT_FILE].sha256 = "0".repeat(64)
+  expect(reversibleProfile(unrecognized, next)).toBe(false)
+})

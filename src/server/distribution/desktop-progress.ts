@@ -39,7 +39,7 @@ export async function openDesktopBrowser(port: number, options: {
 const steps: Record<string, string> = {
   "waiting-for-idle": "Waiting for active tasks to finish...",
   pausing: "Pausing the previous service...",
-  "backing-up": "Backing up local data. Larger workspaces take longer.",
+  "backing-up": "Backing up StillOn data for recovery...",
   starting: "Starting the updated StillOn service...",
   verifying: "Checking that the updated service responds...",
   "rolling-back": "Restoring the previous version...",

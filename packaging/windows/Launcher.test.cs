@@ -7,6 +7,9 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 
 static partial class Launcher {
+  sealed partial class Checklist {
+    public bool HasBackup { get { return Array.IndexOf(rows, "backing-up") >= 0; } }
+  }
   static void Capture(Form form, string name) {
     int dpi;
     if (Int32.TryParse(Environment.GetEnvironmentVariable("STILLON_TEST_DPI"), out dpi)) {
@@ -45,15 +48,17 @@ static partial class Launcher {
       await ReadOutput(input,progress,list);
     }
     if (list.AccessibleName != "Copy StillOn files") throw new Exception("Missing copy milestone");
+    if (list.HasBackup) throw new Exception("An ordinary upgrade should not announce a backup");
     Capture(form,"copy");
     foreach (var phase in new [] { "files","prepare","pausing","backing-up" }) list.Advance(phase);
-    progress.Text = "Backing up local data. Larger workspaces take longer.";
+    progress.Text = "Backing up StillOn data for recovery...";
     await Task.Delay(200);
     if (list.AccessibleName != "Back up local data") throw new Exception("Missing backup milestone");
     Capture(form,"backup");
     list.Advance("plan upgrade");
     list.Advance("direct");
     list.Advance("reuse");
+    if (list.HasBackup) throw new Exception("A retry should not retain the previous backup stage");
     Guid tx = Guid.NewGuid();
     list.Advance("waiting-for-idle " + tx.ToString("D"));
     if (list.Waiting != tx) throw new Exception("Waiting action has the wrong transaction");

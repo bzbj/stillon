@@ -83,15 +83,16 @@ background service. Windows Settings -> Apps -> StillOn -> Uninstall stops the
 owned services before removing the desktop files. Active agent/terminal work must
 finish first. User data is preserved on both platforms.
 
-Open Settings → About StillOn → **Download installer** to visit
-[the official download page](https://stillon.cc/setup/). Run the installer on
-the computer hosting the workspace. When using Connect, that may be a different
-computer from the one running the browser.
-
 The browser checks GitHub release metadata when the workspace opens and daily
-while visible. A newer stable version adds a link to the official download page in the
-sidebar and About. Full notes load on request. The web app never downloads
-packages or schedules installations.
+while visible. If a newer stable release is available, the sidebar notice opens
+**Settings → About StillOn**. Choose **Copy upgrade prompt** and paste it into
+a separate Codex session outside StillOn on the computer hosting the workspace.
+With Connect, that computer may be different from the one running the browser.
+If copying fails, select the displayed [upgrade prompt](../UPGRADE.md) manually.
+
+**Download installer** always opens [the official download page](https://stillon.cc/setup/)
+for manual installation on the host. Full notes load on request. The web app
+never downloads desktop installers or schedules installations.
 
 For a Beta, use its installer directly. The sequence for one release is
 `0.9.8-beta.1`, `0.9.8-beta.2`, then `0.9.8`. The final release upgrades
@@ -147,14 +148,23 @@ available after migration. Future updates use the package channel.
 
 ### Profile compatibility and recovery
 
-The package inventory seals `runtime/profile-contract.json`. A program-only
-upgrade requires compatible data formats, a newer build, the same platform,
-architecture and Bun version, and matching data writer, dependency and Connect
-configuration hashes. The reviewed legacy bridge covers specific 0.9.6 and
-0.9.7 revisions. It verifies the startup changes as well. Check both LF and
-CRLF inputs when revisiting that bridge. A format change requires a new
-contract and migration review. Test each supported pair by writing and
-reading conversations in both directions, including after rollback.
+The installer decides whether to reuse the profile from the two verified
+program inventories before inspecting user data. A program-only upgrade
+requires a newer build, matching platform, architecture, Bun version, lockfile,
+entry points and Connect configuration, and a compatible
+`runtime/profile-contract.json`. Changes to prompts, model transports and the
+web interface alone do not trigger a backup. Both programs still undergo
+full file verification.
+
+Track new profile writers in [profile-contract.ts](../src/server/distribution/profile-contract.ts).
+Changes to startup or storage code require explicit review. The 0.9.8 review
+covers the 0.9.6 and 0.9.7 desktop writers and macOS 0.9.8 Beta 1. Their
+successors add optional fields, tables and nullable columns. Older clients can
+still read and append using the original columns. The check compares the
+ordered list of paths and both sets of file hashes as a unit. Check LF and
+CRLF inputs separately. If the old program cannot safely read and append,
+change the format contract and keep snapshot recovery. Test upgrades and
+rollback with conversations, settings, SQLite records and attachments.
 
 For a release expected to keep data in place, run `bun scripts/verify-desktop.ts`
 with `STILLON_EXPECT_PROFILE_REUSE_FROM` set to the previous release's extracted

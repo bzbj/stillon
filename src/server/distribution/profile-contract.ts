@@ -36,8 +36,34 @@ function reviewedStartup(old: RuntimeBundle, next: RuntimeBundle) {
   return reviewedStartupPairs.has(sha256(JSON.stringify(pairs)))
 }
 
-// Also reject changed, added or removed data implementations. Source services,
-// location moves and packages with no usable contract retain their migration path.
+// The 0.9.8 writers add optional settings, transcript fields and SQLite tables
+// or nullable columns. Older writers can still append to their original rows.
+// Review the entire transition as one unit, never individual files in isolation.
+const profileFiles = [
+  ...startupFiles,
+  "src/server/app-settings.ts", "src/server/event-store.ts", "src/server/workspace-events.ts", "src/server/transcript-pager.ts",
+  "src/server/workspace-selection.ts", "src/server/workspace-retirement.ts", "src/server/team-at.ts", "src/server/task-followup.ts",
+  "src/server/delegation-tools.ts", "src/server/connect/connector.ts", "src/server/uploads.ts",
+]
+const reviewedProfilePairs = new Set([
+  // Desktop 0.9.6 / 0.9.7 to 0.9.8, LF and CRLF respectively.
+  "75f3ac9bd3a80baa0fadd80e58bbed265244cca53103d1d5de42084e85ba5965",
+  "8f4832a7d7bb482267c3b091248ebc1afa36c6295d959320a2c17cf270bd742e",
+  // 0.9.8 Beta 1 to 0.9.8 (macOS).
+  "b77acfc9f270962dfa102a3256f5be2c09c954dfbd2f3be22f625c70838cdc7e",
+])
+
+// Keep unrelated agent, transport and presentation changes out of the decision.
+// New profile writers must join this inventory before shipping.
+const storageFiles = new Set([
+  "bun.lock", "runtime/connect.json",
+  "src/server/paths.ts", "src/server/brand-migration.ts", "src/server/quick-command-migrations.ts",
+  "src/server/storage.ts", "src/server/storage-history.ts", "src/server/history-maintenance.ts",
+  "src/server/transcript-retention.ts", "src/server/connect/operations.ts",
+  "src/server/keybindings.ts", "src/server/appearance-assets.ts", "src/server/provider-cli-settings.ts",
+  "src/server/codex-model-policy-manager.ts", "src/server/claude-model-policy-manager.ts",
+])
+
 export function reversibleProfile(old: RuntimeBundle | undefined, next: RuntimeBundle) {
   if (!old || !declaresContract(next) || old.platform !== next.platform || old.architecture !== next.architecture ||
       !newerRelease(next.version,old.version) || old.bunVersion !== next.bunVersion) return false
@@ -45,13 +71,14 @@ export function reversibleProfile(old: RuntimeBundle | undefined, next: RuntimeB
   if (legacy && (old.files[PROFILE_CONTRACT_FILE] || !reviewedLegacy(old))) return false
   if (!["src/server/event-store.ts", "src/server/app-settings.ts", "src/server/schedule-store.ts",
     "src/server/workspace-events.ts", "bun.lock"].every(name => old.files[name] && next.files[name])) return false
-  const startupApproved = legacy && reviewedStartup(old, next)
   for (const name of new Set([...Object.keys(old.files), ...Object.keys(next.files)])) {
-    if (startupApproved && startupFiles.includes(name)) continue
-    if (name.startsWith("src/server/updater/") || name.startsWith("src/server/distribution/") || name.startsWith("src/server/service/")) continue
-    if (name === "runtime/connect.json" || name === "bun.lock" || name.startsWith("src/") || name.startsWith("bin/")) {
-      if (old.files[name]?.sha256 !== next.files[name]?.sha256) return false
-    }
+    if (old.files[name]?.sha256 === next.files[name]?.sha256) continue
+    if (profileFiles.includes(name)) continue
+    if (storageFiles.has(name) || name.startsWith("bin/") || /-store\.ts$/.test(name)) return false
   }
-  return true
+  const startupApproved = legacy && reviewedStartup(old, next)
+  if (profileFiles.every(name => (startupApproved && startupFiles.includes(name)) ||
+      old.files[name]?.sha256 === next.files[name]?.sha256)) return true
+  const pairs = profileFiles.map(name => [name, old.files[name]?.sha256, next.files[name]?.sha256])
+  return reviewedProfilePairs.has(sha256(JSON.stringify(pairs)))
 }
