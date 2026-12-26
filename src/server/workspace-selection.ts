@@ -2,10 +2,10 @@ import { z } from "zod"
 import { randomUUID } from "node:crypto"
 import { workspaceDescription } from "../shared/workspace-description"
 import { retiredAccess } from "./workspace-retirement"
-import { COLLABORATION_MS, type WorkspaceGrant, targetKey, type WorkspaceTarget, type WorkspaceProposal, type WorkspaceConnection } from "../shared/workspace-target"
+import { COLLABORATION_MS, RECENT_WORKSPACE_LIMIT, type WorkspaceGrant, targetKey, type WorkspaceTarget, type WorkspaceProposal, type WorkspaceConnection } from "../shared/workspace-target"
 import type { EventStore } from "./event-store"
 import type { WorkspaceEvents } from "./workspace-events"
-import { workspaceCatalog } from "./workspace-description"
+import { catalogEntry, workspaceCatalog } from "./workspace-description"
 import { workspace } from "./conversation-api"
 
 export const scopeKey = z.string().regex(/^[a-f0-9]{64}$/)
@@ -51,6 +51,14 @@ type Row = {
 }
 export type TargetInfo = {shared: boolean; taskUploads?:boolean; teamDelivery?: boolean; description?: string; collaboration?: string}
 type Proposal = { view: WorkspaceProposal; valid: () => boolean; settle: (allow: boolean) => void }
+
+// Display only. A selection always resolves the identity and scope again.
+function displayLabel(row: Pick<Row, "target" | "label">) {
+  const [machine, ...parts] = row.label.split(" · ")
+  const key = row.target.replace(/^team:/, "")
+  const disambiguator = parts.length > 1 && parts.at(-1) === key ? parts.pop() : undefined
+  return { machine: machine!, name: parts.join(" · "), disambiguator }
+}
 
 export class WorkspaceSelection {
   readonly retired: ReturnType<typeof retiredAccess>
@@ -104,13 +112,9 @@ export class WorkspaceSelection {
   connection(chat: string): WorkspaceConnection | undefined {
     const row = this.current(chat)
     if (!row) return
-    // The stored label is for display only. Opening a chat must never wait for the catalog.
-    const [machine, ...parts] = row.label.split(" · ")
-    const key = row.target.replace(/^team:/, "")
-    const disambiguator = parts.length > 1 && parts.at(-1) === key ? parts.pop() : undefined
     return { requestId: row.request, ...(row.expires ? {authorizedUntil:row.expires} : {}),
       ...(row.target.startsWith("team:") ? {shared:true} : {}),
-      ...(row.description ? {description:row.description} : {}), machine: machine!, name: parts.join(" · "), disambiguator }
+      ...(row.description ? {description:row.description} : {}), ...displayLabel(row) }
   }
 
   disconnect(chat: string, requestId: string) {
@@ -160,6 +164,39 @@ export class WorkspaceSelection {
     const [hostId,workspaceId] = (shared ? row.target.slice(5) : row.target).split(":")
     return {...(shared ? {shared:true} : {}),workspaceId:workspaceId!, ...(hostId ? {hostId} : {}), label:row.label,
       ...(row.description ? {description:row.description} : {}), ...(row.expires ? {authorizedUntil:row.expires} : {})}
+  }
+
+  recent(projectId: string) {
+    const targets: WorkspaceTarget[] = []
+    const seen = new Set<string>()
+    const device = this.device()
+    const now = Date.now()
+    // Disconnect retires the session but keeps the selection history. Never
+    // send a past request ID, description, file or grant to the picker.
+    // A partial iteration must release the cursor before the next menu opens.
+    using query = this.events.db.prepare<Pick<Row, "target" | "label" | "scope" | "expires" | "device">, [string]>(
+      "SELECT target,label,scope,expires,device FROM workspace_grant WHERE target<>? ORDER BY rowid DESC"
+    )
+    for (const row of query.iterate(":" + projectId)) {
+      const shared = row.target.startsWith("team:")
+      const key = row.target.replace(/^team:/, "")
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (!row.scope || !row.expires || row.expires <= now) continue
+      const [hostId, workspaceId] = key.split(":")
+      if (!workspaceId) continue
+      if (hostId) {
+        if (!device || row.device !== device) continue
+        targets.push({ hostId, workspaceId, shared, collaboration: row.scope, ...displayLabel(row) })
+      } else {
+        const project = this.store.getProject(workspaceId)
+        if (!project) continue
+        targets.push({ ...displayLabel(row), machine: "This computer", workspaceId,
+          name: catalogEntry(project).title, collaboration: "local" })
+      }
+      if (targets.length === RECENT_WORKSPACE_LIMIT) break
+    }
+    return { targets }
   }
 
   async computers(valid: () => boolean) {
@@ -229,14 +266,7 @@ export class WorkspaceSelection {
       if (targets.some((v) => v !== t && t.machine === v.machine && t.name === v.name))
         t.disambiguator = targetKey(t)
     }
-    const recent = this.events.db
-      .query<{ destination: string }, []>(
-        "SELECT destination FROM delegation_turn WHERE task IS NOT NULL GROUP BY destination ORDER BY MAX(rowid) DESC LIMIT 20",
-      )
-      .all()
-      .map((row) => row.destination)
-      .filter((key) => targets.some((t) => targetKey(t) === key && !t.unavailable))
-    return { targets, partial, recent }
+    return { targets, partial }
   }
 
   async resolve(parent: string, input: { hostId?: string; workspaceId: string }, valid: () => boolean, selected?: TargetInfo) {

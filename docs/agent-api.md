@@ -91,7 +91,10 @@ to the same endpoint under the same grant.
 ### Other computers
 
 For an owned remote selection, `list_workspaces({"scope":"connected"})`
-returns only the selected destination. The owner picker loads one computer at a time. Shared selections permit task submission and result lookup
+returns only the selected destination. The owner picker loads one computer at a time.
+Up to five recent choices can be selected directly. A shortcut rechecks
+the target and its scope without restoring a previous grant.
+Shared selections permit task submission and result lookup
 only. Include `hostId` and
 `workspaceId` in remote submissions, listings and downloads. For manual tracking, poll with the
 entire returned task ID in the original chat. The conversation link opens on

@@ -68,11 +68,19 @@ the entry has no dedicated operation. Browser columns assume owner access.
   Guests return to Shared with me on the account portal to choose another
   authorized workspace. Neither the sidebar nor settings load destination
   lists in a guest session. Local and remote owners retain their switcher.
-  Opening @ lists computers only. This computer is always available, even
-  without Connect. Choosing a computer reads just its catalog. For shared
+  Opening @ leaves all computers collapsed, including This computer.
+  Recent workspaces offers up to five distinct shortcuts across machines
+  in reverse selection order. This history lives on the source computer.
+  It omits the current local workspace, expired or revoked records and
+  targets from a different Connect binding. The picker hides remote shortcuts
+  unless their computer is available. A shortcut starts a fresh selection
+  with the same permission checks. Opening @ reads no workspace catalog.
+  This computer remains available even without Connect. Choosing a computer
+  reads just its catalog, keeping its order independent of shortcuts. For shared
   computers this covers only accepted memberships. The owner-only
   `/api/workspace-targets` route uses `?computers=1` for the registry,
-  no parameters for local workspaces and `?hostId=…` for one remote host.
+  `?recent=<sourceProjectId>` for local history, no parameters for local
+  workspaces and `?hostId=…` for one remote host.
   Choosing a workspace in the @ picker immediately authorizes just that
   target in this chat. An empty composer is fine. The owner-only
   `POST /api/chats/{chat}/workspace-dispatch` accepts a strict `select: true`

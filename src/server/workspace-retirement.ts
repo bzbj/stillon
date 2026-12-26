@@ -25,7 +25,7 @@ export function retiredAccess(db: Database, inboxChanged?: (chat: string) => voi
         }
         for (const id of revoked) {
           const rows = db.query<{parent: string}, [string,string]>(
-            "UPDATE workspace_grant SET source=NULL,description=NULL WHERE device=? AND request=? AND source IS NOT NULL RETURNING parent"
+            "UPDATE workspace_grant SET source=NULL,description=NULL,expires=0 WHERE device=? AND request=? AND expires IS NOT 0 RETURNING parent"
           ).all(device, id)
           for (const row of rows) changed.add(row.parent)
           this.queue(device, "session", id)

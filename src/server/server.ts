@@ -705,6 +705,12 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               const hostId = url.searchParams.get("hostId") ?? undefined
               if (url.searchParams.has("connected") || (hostId !== undefined && !/^[a-f0-9]{32}$/.test(hostId)))
                 return new Response(null, {status:400})
+              const recent = url.searchParams.get("recent")
+              if (recent !== null) {
+                if (!store.getProject(recent) || hostId || url.searchParams.has("computers"))
+                  return new Response(null, {status:400})
+                return Response.json(delegation.selection.recent(recent), { headers })
+              }
               if (url.searchParams.has("computers")) {
                 const data = connector?.status().hostId ? await delegation.selection.computers(valid) : { computers: [] }
                 return Response.json(data, { headers })

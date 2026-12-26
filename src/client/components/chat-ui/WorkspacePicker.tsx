@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ChevronRight, Monitor } from "lucide-react"
-import { targetKey, type WorkspaceComputer, type WorkspaceTarget } from "../../../shared/workspace-target"
+import { RECENT_WORKSPACE_LIMIT, targetKey, type WorkspaceComputer, type WorkspaceTarget } from "../../../shared/workspace-target"
 import { cn } from "../../lib/utils"
 
-type Batch = { targets: WorkspaceTarget[]; recent: string[]; partial: boolean }
+type Batch = { targets: WorkspaceTarget[]; partial: boolean }
 const local: WorkspaceComputer = { hostId: "", hostName: "This computer", online: true }
 const heading = "px-2 py-1.5 text-xs font-normal text-muted-foreground"
 const row = "flex w-full items-center gap-2 rounded-lg p-2 text-left text-sm font-normal hover:bg-muted focus-visible:bg-muted disabled:text-muted-foreground"
@@ -22,6 +22,7 @@ export function WorkspacePicker({ projectId, choose, close }: {
 }) {
   const [computers, setComputers] = useState<WorkspaceComputer[] | null>()
   const [selected, setSelected] = useState<WorkspaceComputer>()
+  const [history, setHistory] = useState<WorkspaceTarget[]>([])
   const [batch, setBatch] = useState<Batch>()
   const panel = useRef<HTMLDivElement>(null)
   const machines = useRef<HTMLElement>(null)
@@ -45,6 +46,17 @@ export function WorkspacePicker({ projectId, choose, close }: {
       document.removeEventListener("pointerdown", outside)
     }
   }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    setHistory([])
+    void read<{ targets: WorkspaceTarget[] }>("?recent=" + encodeURIComponent(projectId), signal).then(
+      data => { if (!signal.aborted) setHistory(data.targets) },
+      () => {}, // Shortcuts are optional. The computer list still works without history.
+    )
+    return () => controller.abort()
+  }, [projectId])
 
   function open(machine: WorkspaceComputer, keyboard: boolean) {
     if (machine === selected) {
@@ -75,7 +87,7 @@ export function WorkspacePicker({ projectId, choose, close }: {
     const query = selected.hostId ? "?hostId=" + encodeURIComponent(selected.hostId) : ""
     void read<Batch>(query, signal).then(
       data => { if (!signal.aborted) setBatch(data) },
-      () => { if (!signal.aborted) setBatch({ targets: [], recent: [], partial: true }) },
+      () => { if (!signal.aborted) setBatch({ targets: [], partial: true }) },
     )
     return () => controller.abort()
   }, [selected])
@@ -88,13 +100,10 @@ export function WorkspacePicker({ projectId, choose, close }: {
   }, [batch])
 
   const available = [local, ...(computers ?? [])]
-  const recent = batch?.recent ?? []
-  const rank = (t: WorkspaceTarget) => {
-    const index = recent.indexOf(targetKey(t))
-    return index < 0 ? recent.length : index
-  }
-  const targets = batch?.targets.filter(t => t.hostId || t.workspaceId !== projectId)
-    .sort((a, b) => rank(a) - rank(b)) ?? []
+  const shortcuts = history.filter(t => t.hostId
+    ? computers?.some(m => m.online && m.hostId === t.hostId && m.hostName === t.machine && !!m.shared === !!t.shared)
+    : t.workspaceId !== projectId).slice(0, RECENT_WORKSPACE_LIMIT)
+  const targets = batch?.targets.filter(t => t.hostId || t.workspaceId !== projectId) ?? []
 
   function computer(machine: WorkspaceComputer) {
     const active = machine === selected
@@ -122,7 +131,7 @@ export function WorkspacePicker({ projectId, choose, close }: {
   return (
     <div ref={panel} role="dialog" aria-labelledby="workspace-title" tabIndex={-1}
       className={cn("absolute bottom-full left-0 z-50 mb-1 flex max-h-[55dvh] w-full overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg outline-none md:left-10 md:w-[calc(100%-2.5rem)]",
-        selected ? "max-w-[472px]" : "max-w-[224px]")}
+        selected ? "max-w-[472px]" : shortcuts.length ? "max-w-[272px]" : "max-w-[224px]")}
       onKeyDown={event => {
         const inChildren = workspaces.current?.contains(event.target as Node)
         if (event.key === "Escape" || (selected && event.key === "ArrowLeft")) {
@@ -153,6 +162,21 @@ export function WorkspacePicker({ projectId, choose, close }: {
           {computers.filter(m => m.shared).map(computer)}
         </>}
         {!computers && <p role="status" className={heading}>{computers === null ? "Remote computers unavailable" : "Loading…"}</p>}
+        {!selected && shortcuts.length > 0 && <>
+          <h3 className={cn(heading, "mt-1 border-t")}>Recent workspaces</h3>
+          {shortcuts.map(t => (
+            <button key={targetKey(t)} type="button" className={row} onClick={() => choose(t)}>
+              <span className={wrap}>{t.name}
+                {t.disambiguator && <span className="block text-xs text-muted-foreground">{t.workspaceId}</span>}
+                {t.shared && <span className="block text-xs text-muted-foreground">Visible to members</span>}
+              </span>
+              <span className="max-w-[45%] text-right text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {t.machine}
+                {t.hostId && available.filter(m => m.hostName === t.machine).length > 1 && " " + t.hostId.slice(-6)}
+              </span>
+            </button>
+          ))}
+        </>}
       </section>
       {selected && <section key={selected.hostId} ref={workspaces} aria-label={"Workspaces on " + selected.hostName}
         className="min-w-0 flex-1 overflow-y-auto overscroll-contain border-l p-1.5">

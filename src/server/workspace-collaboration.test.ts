@@ -216,3 +216,32 @@ test("revocation during target resolution prevents a late submission, even after
     expect(tools.selection.activeRequest(chat)).toBe(next.requestId)
   })
 })
+
+test("recent shared workspaces survive disconnect without restoring access or bypassing scope checks", async () => {
+  await fixture(async f => {
+    const d = f.tools()
+    const pick = { ...target, requestId: randomUUID(), select:true, label:"Machine · Reports", collaboration:f.state.collaboration }
+    await d.choose(chat,pick)
+    d.disconnect(chat,{disconnect:pick.requestId})
+    const calls = f.requests()
+    const after = f.restart()
+    const recent = () => after.selection.recent("local").targets
+    expect(recent()).toEqual([{ ...target, name:"Reports", machine:"Machine", shared:true, collaboration:pick.collaboration }])
+    f.state.binding = "d".repeat(32)
+    expect(recent()).toEqual([])
+    f.state.binding = binding
+    expect(f.requests()).toBe(calls)
+    await expect(after.choose(chat,pick)).rejects.toThrow("WORKSPACE_CHANGED")
+    f.state.collaboration = "d".repeat(64)
+    await expect(after.choose(chat,{...pick,requestId:randomUUID()})).rejects.toThrow("WORKSPACE_CHANGED")
+    expect(after.selection.connection(chat)).toBeUndefined()
+    f.state.collaboration = pick.collaboration
+    const next = {...pick, requestId:randomUUID()}
+    await after.choose(chat,next)
+    expect(after.selection.activeRequest(chat)).toBe(next.requestId)
+    expect(recent()).toHaveLength(1)
+    after.selection.retired.receive(binding,[],{acknowledged:true,revoked:[next.requestId]})
+    expect(recent()).toEqual([])
+    expect(after.selection.connection(chat)).toBeUndefined()
+  })
+})

@@ -47,6 +47,9 @@ test("local and connected pickers follow the target sidebar on every catalog rea
     const a = await add("Team A", 10)
     const b = await add("Personal", 30)
     const c = await add("Team Z", 20)
+    const history = await fetch(origin + "/api/workspace-targets?recent=" + a, {headers:{Origin:origin}})
+    expect(history.headers.get("cache-control")).toBe("no-store")
+    expect(await history.json()).toEqual({targets:[]})
     const recentKey = hostId + ":" + b
     events.db.run(
       "INSERT INTO delegation_turn(parent,destination,request,mode,task,label) VALUES(?,?,?,?,?,?)",
@@ -61,7 +64,7 @@ test("local and connected pickers follow the target sidebar on every catalog rea
       const local = await fetch(origin + "/api/workspace-targets", { headers: { Origin: origin } })
       expect(ids((await local.json()).targets)).toEqual(expected)
       const remote = await picker.targets(hostId, () => true)
-      expect(remote.recent).toEqual([recentKey])
+      expect(remote).not.toHaveProperty("recent")
       expect(ids(remote.targets)).toEqual(expected)
       expect(ids(remote.targets.filter(t => matchesTarget(t, "team")))).toEqual(expected.filter(id => id === a || id === c))
     }
@@ -157,5 +160,25 @@ test("opening the picker only lists computers, every catalog and resolution is h
   } finally {
     events.close()
     await rm(root,{recursive:true,force:true})
+  }
+})
+
+test("recent shortcuts use the last five distinct choices, skip self and missing projects, and read no catalog", async () => {
+  const root = await mkdtemp(join(tmpdir(), "picker-recent-"))
+  const events = new WorkspaceEvents(root)
+  try {
+    const store = {getProject: (id: string) => id === "removed" ? null : {id, title: id, sidebarTitle: "Now " + id}}
+    const picker = new WorkspaceSelection(store as any, events, async () => { throw Error("unexpected catalog") })
+    const insert = events.db.query(`INSERT INTO workspace_grant(parent,source,request,target,label,scope,expires)
+      VALUES('source',NULL,?,?,?,'local',?)`)
+    for (const [n, id] of ["A","B","C","D","E","F","B","self","removed","old"].entries())
+      insert.run(String(n), ":" + id, "This computer · " + id, id === "old" ? 1 : Date.now()+60000)
+    const {targets} = picker.recent("self")
+    expect(targets.map(t => t.workspaceId)).toEqual(["B","F","E","D","C"])
+    expect(targets[0]).toEqual({machine:"This computer", name:"Now B", workspaceId:"B", collaboration:"local"})
+    expect(picker.recent("F").targets.map(t => t.workspaceId)).toEqual(["self","B","E","D","C"])
+  } finally {
+    events.close()
+    await rm(root, {recursive:true,force:true})
   }
 })
