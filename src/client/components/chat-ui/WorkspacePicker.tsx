@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ChevronRight, Monitor } from "lucide-react"
 import { targetKey, type WorkspaceComputer, type WorkspaceTarget } from "../../../shared/workspace-target"
 import { cn } from "../../lib/utils"
@@ -56,6 +56,18 @@ export function WorkspacePicker({ projectId, choose, close }: {
     setSelected(machine)
   }
 
+  // On narrow screens opening the second column can wrap earlier rows.
+  useLayoutEffect(() => {
+    const menu = machines.current
+    const active = menu?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')
+    if (active && menu) {
+      const bounds = menu.getBoundingClientRect()
+      const item = active.getBoundingClientRect()
+      if (item.bottom > bounds.bottom) menu.scrollTop += item.bottom - bounds.bottom
+      if (item.top < bounds.top) menu.scrollTop -= bounds.top - item.top
+    }
+  }, [selected])
+
   useEffect(() => {
     if (!selected) return
     const controller = new AbortController()
@@ -76,9 +88,10 @@ export function WorkspacePicker({ projectId, choose, close }: {
   }, [batch])
 
   const available = [local, ...(computers ?? [])]
+  const recent = batch?.recent ?? []
   const rank = (t: WorkspaceTarget) => {
-    const index = batch!.recent.indexOf(targetKey(t))
-    return index < 0 ? batch!.recent.length : index
+    const index = recent.indexOf(targetKey(t))
+    return index < 0 ? recent.length : index
   }
   const targets = batch?.targets.filter(t => t.hostId || t.workspaceId !== projectId)
     .sort((a, b) => rank(a) - rank(b)) ?? []
@@ -88,7 +101,7 @@ export function WorkspacePicker({ projectId, choose, close }: {
     const duplicate = available.some(other => other !== machine && other.hostName === machine.hostName)
     return (
       <button key={machine.hostId} type="button" disabled={!machine.online} aria-expanded={active}
-        className={cn(row, active && "bg-muted")}
+        className={cn(row, active && "bg-muted", selected && "max-[380px]:gap-1.5 max-[380px]:px-1.5")}
         onClick={event => open(machine, event.detail === 0)}
         onKeyDown={event => {
           if (event.key === "ArrowRight") {
@@ -100,7 +113,7 @@ export function WorkspacePicker({ projectId, choose, close }: {
         <span className={wrap}>{machine.hostName}
           {duplicate && machine.hostId && <span className="ml-1 text-xs text-muted-foreground">{machine.hostId.slice(-6)}</span>}
         </span>
-        {machine.online ? <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        {machine.online ? <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground", selected && "max-[380px]:hidden")} />
           : <span className="text-xs">Offline</span>}
       </button>
     )
@@ -132,7 +145,7 @@ export function WorkspacePicker({ projectId, choose, close }: {
           rows[Math.max(0, Math.min(rows.length - 1, current + (event.key === "ArrowDown" ? 1 : -1)))]?.focus()
         }
       }}>
-      <section ref={machines} aria-label="Computers" className={cn("min-w-0 overflow-y-auto overscroll-contain p-1.5", selected ? "w-[46%]" : "w-full")}>
+      <section ref={machines} aria-label="Computers" className={cn("min-w-0 overflow-y-auto overscroll-contain p-1.5", selected ? "w-[46%] max-[380px]:w-1/2" : "w-full")}>
         <h2 id="workspace-title" className={heading}>Collaborate with...</h2>
         {available.filter(m => !m.shared).map(computer)}
         {computers?.some(m => m.shared) && <>
