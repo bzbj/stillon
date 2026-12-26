@@ -32,7 +32,7 @@ visible to authorized users and agents, including accepted members. Clear
 and unpublish to remove it from discovery. No workspace file is required.
 
 In an idle owner chat, tap **@** or type it into the empty composer.
-Choose a workspace under **Collaborate with...**. The label **Collaborate
+Under **Collaborate with...**, choose a computer, then a workspace. The label **Collaborate
 with Finance**, for example, shows who can help this conversation.
 Selection takes effect immediately without sending the draft, sharing files
 or starting the model. Each accepted task renews a compatible 30-day grant.
@@ -90,8 +90,7 @@ to the same endpoint under the same grant.
 ### Other computers
 
 For an owned remote selection, `list_workspaces({"scope":"connected"})`
-returns only the selected destination. Only the owner picker browses the
-full catalog. Shared selections permit task submission and result lookup
+returns only the selected destination. The owner picker loads one computer at a time. Shared selections permit task submission and result lookup
 only. Include `hostId` and
 `workspaceId` in remote submissions, listings and downloads. For manual tracking, poll with the
 entire returned task ID in the original chat. The conversation link opens on

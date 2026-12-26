@@ -48,7 +48,7 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | List active conversations and read messages | Sidebar and chat | list_conversations and read_messages | GET /conversations and /messages |
 | Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} |
 | Stop work | Cancel in the target chat | cancel_run | POST /control with runId |
-| Answer a question | Respond in the target chat | answer_question | POST /control with messageId and values |
+| Answer a question | Respond in the target chat | — | POST /control with messageId and values |
 | List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access |
 | Manage schedules | Automations on Home and in chats | list_schedules, set_schedule and delete_schedule when authorized | — |
 
@@ -68,6 +68,11 @@ the entry has no dedicated operation. Browser columns assume owner access.
   Guests return to Shared with me on the account portal to choose another
   authorized workspace. Neither the sidebar nor settings load destination
   lists in a guest session. Local and remote owners retain their switcher.
+  Opening @ lists computers only. This computer is always available, even
+  without Connect. Choosing a computer reads just its catalog. For shared
+  computers this covers only accepted memberships. The owner-only
+  `/api/workspace-targets` route uses `?computers=1` for the registry,
+  no parameters for local workspaces and `?hostId=…` for one remote host.
   Choosing a workspace in the @ picker immediately authorizes just that
   target in this chat. An empty composer is fine. The owner-only
   `POST /api/chats/{chat}/workspace-dispatch` accepts a strict `select: true`

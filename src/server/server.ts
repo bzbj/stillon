@@ -699,11 +699,16 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           if(url.pathname==="/api/workspace-targets" && req.method==="GET"){
             if(!(ingress.kind==="local" || (ingress.kind==="remote" && !ingress.workspaceId)))return new Response(null,{status:403})
             try {
-              const connected = url.searchParams.has("connected")
-              if (connected && !connector?.status().hostId)
-                return Response.json({ targets: [], recent: [], partial: false }, { headers: { "Cache-Control": "no-store" } })
-              const targets=await delegation.selection.targets(connected,()=>!shuttingDown)
-              return Response.json(targets,{headers:{"Cache-Control":"no-store"}})
+              const headers = { "Cache-Control": "no-store" }
+              const valid = () => !shuttingDown && !req.signal.aborted
+              const hostId = url.searchParams.get("hostId") ?? undefined
+              if (url.searchParams.has("connected") || (hostId !== undefined && !/^[a-f0-9]{32}$/.test(hostId)))
+                return new Response(null, {status:400})
+              if (url.searchParams.has("computers")) {
+                const data = connector?.status().hostId ? await delegation.selection.computers(valid) : { computers: [] }
+                return Response.json(data, { headers })
+              }
+              return Response.json(await delegation.selection.targets(hostId, valid), { headers })
             }catch{return new Response(null,{status:503})}
           }
           const dispatchPath=/^\/api\/chats\/([^/]+)\/workspace-dispatch$/.exec(url.pathname)

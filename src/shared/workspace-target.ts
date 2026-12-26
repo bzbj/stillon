@@ -15,6 +15,13 @@ export type WorkspaceGrant = {
   authorizedUntil?: number
 }
 
+export type WorkspaceComputer = {
+  hostId: string
+  hostName: string
+  online: boolean
+  shared?: boolean
+}
+
 export type WorkspaceTarget = {
   /** Opaque identity of the picker choice. Not an authorization by itself. */
   collaboration?: string

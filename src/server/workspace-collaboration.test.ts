@@ -110,7 +110,7 @@ test("a 30-day choice survives offline restart, keeps task routing separate, and
     expect(f.db().query("SELECT * FROM delegation_turn").get()).toBeNull()
     f.state.online=true
     f.state.description=""
-    await selection.targets(true,()=>true)
+    await selection.targets(target.hostId,()=>true)
     expect(selection.grant(chat)?.description).toBeUndefined()
     f.state.description="Review requests"
     f.db().query("UPDATE workspace_grant SET expires=?").run(Date.now()+60000)

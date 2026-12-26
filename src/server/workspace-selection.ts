@@ -162,10 +162,19 @@ export class WorkspaceSelection {
       ...(row.description ? {description:row.description} : {}), ...(row.expires ? {authorizedUntil:row.expires} : {})}
   }
 
-  async targets(connected: boolean, valid: () => boolean) {
+  async computers(valid: () => boolean) {
+    const response = await this.remote({ operation: "computers", chat: "picker" }, valid)
+    if (!response.ok) throw Error("Connect unavailable")
+    const data = z.object({ computers: z.array(machine.extend({ shared: z.boolean().optional() })) })
+      .parse(await response.json())
+    if (!valid()) throw Error("Picker closed")
+    return data
+  }
+
+  async targets(hostId: string | undefined, valid: () => boolean) {
     const targets: WorkspaceTarget[] = []
     let partial = false
-    if (!connected) {
+    if (hostId === undefined) {
       for (const w of workspaceCatalog(this.store)) {
         targets.push({
           workspaceId: w.id,
@@ -176,9 +185,12 @@ export class WorkspaceSelection {
         })
       }
     } else {
-      const response = await this.remote({ operation: "catalog", chat: "picker" }, valid)
+      machine.shape.hostId.parse(hostId)
+      const response = await this.remote({ operation: "catalog", hostId, chat: "picker" }, valid)
       if (!response.ok) throw Error("Connect unavailable")
       const data = catalog.parse(await response.json())
+      if (!valid() || [...data.computers, ...data.sharedWorkspaces].some(item => item.hostId !== hostId))
+        throw Error("Unexpected computer")
       for (const h of data.computers) {
         if (h.status !== "available") partial = true
         for (const w of h.workspaces)
@@ -228,7 +240,7 @@ export class WorkspaceSelection {
   }
 
   async resolve(parent: string, input: { hostId?: string; workspaceId: string }, valid: () => boolean, selected?: TargetInfo) {
-    const { targets } = await this.targets(!!input.hostId, valid)
+    const { targets } = await this.targets(input.hostId, valid)
     const matches = targets.filter((t) => targetKey(t) === targetKey(input))
     const target = matches[0]
     if (

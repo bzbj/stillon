@@ -1,92 +1,163 @@
 import { useEffect, useRef, useState } from "react"
-import { targetKey, type WorkspaceTarget } from "../../../shared/workspace-target"
+import { ChevronRight, Monitor } from "lucide-react"
+import { targetKey, type WorkspaceComputer, type WorkspaceTarget } from "../../../shared/workspace-target"
+import { cn } from "../../lib/utils"
 
 type Batch = { targets: WorkspaceTarget[]; recent: string[]; partial: boolean }
-export function WorkspacePicker({
-  projectId,
-  choose,
-  close,
-}: {
+const local: WorkspaceComputer = { hostId: "", hostName: "This computer", online: true }
+const heading = "px-2 py-1.5 text-xs font-normal text-muted-foreground"
+const row = "flex w-full items-center gap-2 rounded-lg p-2 text-left text-sm font-normal hover:bg-muted focus-visible:bg-muted disabled:text-muted-foreground"
+const wrap = "min-w-0 flex-1 [overflow-wrap:anywhere]"
+
+async function read<T>(query: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch("/api/workspace-targets" + query, { cache: "no-store", signal })
+  if (!response.ok) throw Error("Catalog unavailable")
+  return response.json()
+}
+
+export function WorkspacePicker({ projectId, choose, close }: {
   projectId: string
   choose: (t: WorkspaceTarget) => void
   close: () => void
 }) {
-  const [local, setLocal] = useState<Batch>()
-  const [remote, setRemote] = useState<Batch>()
+  const [computers, setComputers] = useState<WorkspaceComputer[] | null>()
+  const [selected, setSelected] = useState<WorkspaceComputer>()
+  const [batch, setBatch] = useState<Batch>()
   const panel = useRef<HTMLDivElement>(null)
+  const machines = useRef<HTMLElement>(null)
+  const workspaces = useRef<HTMLElement>(null)
+  const enterMenu = useRef(false)
+
   useEffect(() => {
     panel.current?.focus({ preventScroll: true })
-    const c = new AbortController()
-    async function read(connected: boolean) {
-      const set = connected ? setRemote : setLocal
-      try {
-        const r = await fetch("/api/workspace-targets" + (connected ? "?connected=1" : ""), {
-          cache: "no-store",
-          signal: c.signal,
-        })
-        if (!r.ok) throw Error()
-        const data = await r.json()
-        if (!c.signal.aborted) set(data)
-      } catch {
-        if (!c.signal.aborted) set({ targets: [], recent: [], partial: true })
-      }
-    }
-    void read(false)
-    void read(true)
+    const controller = new AbortController()
+    const { signal } = controller
+    void read<{ computers: WorkspaceComputer[] }>("?computers=1", signal).then(
+      data => { if (!signal.aborted) setComputers(data.computers) },
+      () => { if (!signal.aborted) setComputers(null) },
+    )
     const outside = (e: PointerEvent) => {
       if (!panel.current?.contains(e.target as Node)) close()
     }
     document.addEventListener("pointerdown", outside)
     return () => {
-      c.abort()
+      controller.abort()
       document.removeEventListener("pointerdown", outside)
     }
   }, [])
-  function ordered(batch?: Batch) {
-    if (!batch) return []
-    const rank = (t: WorkspaceTarget) => {
-      const i = batch.recent.indexOf(targetKey(t))
-      return i < 0 ? batch.recent.length : i
+
+  function open(machine: WorkspaceComputer, keyboard: boolean) {
+    if (machine === selected) {
+      if (keyboard) workspaces.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus()
+      return
     }
-    return batch.targets.filter(t => t.hostId || t.workspaceId !== projectId).sort((a, b) => rank(a) - rank(b))
+    enterMenu.current = keyboard
+    setBatch(undefined)
+    setSelected(machine)
   }
-  // A slow Connect response must not move a local choice under the pointer.
-  const targets = [...ordered(local), ...ordered(remote)]
+
+  useEffect(() => {
+    if (!selected) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const query = selected.hostId ? "?hostId=" + encodeURIComponent(selected.hostId) : ""
+    void read<Batch>(query, signal).then(
+      data => { if (!signal.aborted) setBatch(data) },
+      () => { if (!signal.aborted) setBatch({ targets: [], recent: [], partial: true }) },
+    )
+    return () => controller.abort()
+  }, [selected])
+
+  useEffect(() => {
+    if (batch && enterMenu.current) {
+      enterMenu.current = false
+      workspaces.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus()
+    }
+  }, [batch])
+
+  const available = [local, ...(computers ?? [])]
+  const rank = (t: WorkspaceTarget) => {
+    const index = batch!.recent.indexOf(targetKey(t))
+    return index < 0 ? batch!.recent.length : index
+  }
+  const targets = batch?.targets.filter(t => t.hostId || t.workspaceId !== projectId)
+    .sort((a, b) => rank(a) - rank(b)) ?? []
+
+  function computer(machine: WorkspaceComputer) {
+    const active = machine === selected
+    const duplicate = available.some(other => other !== machine && other.hostName === machine.hostName)
+    return (
+      <button key={machine.hostId} type="button" disabled={!machine.online} aria-expanded={active}
+        className={cn(row, active && "bg-muted")}
+        onClick={event => open(machine, event.detail === 0)}
+        onKeyDown={event => {
+          if (event.key === "ArrowRight") {
+            event.preventDefault()
+            open(machine, true)
+          }
+        }}>
+        <Monitor aria-hidden className={cn("size-4 shrink-0", !active && "text-muted-foreground")} />
+        <span className={wrap}>{machine.hostName}
+          {duplicate && machine.hostId && <span className="ml-1 text-xs text-muted-foreground">{machine.hostId.slice(-6)}</span>}
+        </span>
+        {machine.online ? <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          : <span className="text-xs">Offline</span>}
+      </button>
+    )
+  }
+
   return (
     <div ref={panel} role="dialog" aria-labelledby="workspace-title" tabIndex={-1}
-      className="absolute bottom-full left-0 z-50 mb-1 max-h-[55dvh] w-full max-w-[360px] overflow-auto rounded-2xl border bg-popover p-2 text-popover-foreground shadow-xl outline-none md:left-10"
+      className={cn("absolute bottom-full left-0 z-50 mb-1 flex max-h-[55dvh] w-full overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg outline-none md:left-10 md:w-[calc(100%-2.5rem)]",
+        selected ? "max-w-[472px]" : "max-w-[224px]")}
       onKeyDown={event => {
-        if (event.key === "Escape") {
+        const inChildren = workspaces.current?.contains(event.target as Node)
+        if (event.key === "Escape" || (selected && event.key === "ArrowLeft")) {
           event.preventDefault()
-          close()
+          event.stopPropagation()
+          if (!selected) return close()
+          machines.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus()
+          setSelected(undefined)
           return
         }
-        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"))
+        const column = inChildren ? workspaces.current : machines.current
+        const rows = Array.from(column?.querySelectorAll<HTMLButtonElement>("button:enabled") ?? [])
         const current = rows.indexOf(document.activeElement as HTMLButtonElement)
         if (event.key === "Enter" && current < 0) {
           event.preventDefault()
           rows[0]?.click()
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault()
+          enterMenu.current = false
           rows[Math.max(0, Math.min(rows.length - 1, current + (event.key === "ArrowDown" ? 1 : -1)))]?.focus()
         }
-      }}
-    >
-      <h2 id="workspace-title" className="mx-2.5 mb-[3px] mt-[5px] text-[17px] font-bold leading-6"
-        style={{fontFamily:"system-ui, sans-serif"}}>Collaborate with...</h2>
-      {targets.map(t => (
-        <button key={targetKey(t)} type="button" disabled={t.unavailable}
-          onClick={() => choose(t)}
-          className="flex min-h-12 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[15px] font-normal hover:bg-muted focus-visible:bg-muted disabled:opacity-50">
-          <span className="min-w-0 [overflow-wrap:anywhere]">{t.name}</span>
-          <span className="max-w-[48%] text-right text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
-            {[t.machine, t.disambiguator, t.shared && "Visible to members", t.unavailable && "Unavailable"].filter(Boolean).join(" · ")}
-          </span>
-        </button>
-      ))}
-      {(!targets.length || local?.partial || remote?.partial) && <p role="status" className="px-2.5 py-1 text-xs text-muted-foreground">
-        {!local || !remote ? "Loading…" : local.partial || remote.partial ? "Some workspaces are unavailable" : "No other workspaces"}
-      </p>}
+      }}>
+      <section ref={machines} aria-label="Computers" className={cn("min-w-0 overflow-y-auto overscroll-contain p-1.5", selected ? "w-[46%]" : "w-full")}>
+        <h2 id="workspace-title" className={heading}>Collaborate with...</h2>
+        {available.filter(m => !m.shared).map(computer)}
+        {computers?.some(m => m.shared) && <>
+          <h3 className={cn(heading, "mt-1 border-t")}>Shared with me</h3>
+          {computers.filter(m => m.shared).map(computer)}
+        </>}
+        {!computers && <p role="status" className={heading}>{computers === null ? "Remote computers unavailable" : "Loading…"}</p>}
+      </section>
+      {selected && <section key={selected.hostId} ref={workspaces} aria-label={"Workspaces on " + selected.hostName}
+        className="min-w-0 flex-1 overflow-y-auto overscroll-contain border-l p-1.5">
+        <h3 className={heading}>Workspaces</h3>
+        {targets.map(t => (
+          <button key={targetKey(t)} type="button" disabled={t.unavailable} onClick={() => choose(t)} className={row}>
+            <span className={wrap}>{t.name}
+              {t.disambiguator && <span className="block text-xs text-muted-foreground">{t.workspaceId}</span>}
+              {(t.shared || t.unavailable) && <span className="block text-xs text-muted-foreground">
+                {t.unavailable ? "Unavailable" : "Visible to members"}
+              </span>}
+            </span>
+          </button>
+        ))}
+        {(!targets.length || batch?.partial) && <p role="status" className={heading}>
+          {!batch ? "Loading…" : batch.partial ? "Workspaces unavailable" : "No other workspaces"}
+        </p>}
+      </section>}
     </div>
   )
 }

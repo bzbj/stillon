@@ -20,6 +20,10 @@ test("local and connected pickers follow the target sidebar on every catalog rea
   try {
     const { store } = app
     const origin = "http://127.0.0.1:" + app.port
+    const machines = await fetch(origin + "/api/workspace-targets?computers=1", { headers: { Origin: origin } })
+    expect(await machines.json()).toEqual({ computers: [] })
+    for (const query of ["?connected=1","?hostId=bad","?hostId="])
+      expect((await fetch(origin + "/api/workspace-targets"+query, { headers: { Origin: origin } })).status).toBe(400)
     const token = randomBytes(32).toString("base64url")
     await writeFile(join(store.dataDir, "agent-token"), token, { mode: 0o600 })
     const hostId = "a".repeat(32)
@@ -56,7 +60,7 @@ test("local and connected pickers follow the target sidebar on every catalog rea
       expect((await agent.json()).map((w: { id: string }) => w.id)).toEqual(expected)
       const local = await fetch(origin + "/api/workspace-targets", { headers: { Origin: origin } })
       expect(ids((await local.json()).targets)).toEqual(expected)
-      const remote = await picker.targets(true, () => true)
+      const remote = await picker.targets(hostId, () => true)
       expect(remote.recent).toEqual([recentKey])
       expect(ids(remote.targets)).toEqual(expected)
       expect(ids(remote.targets.filter(t => matchesTarget(t, "team")))).toEqual(expected.filter(id => id === a || id === c))
@@ -81,8 +85,9 @@ test("a future capability disables only that operation and never relaxes target 
   const root = await mkdtemp(join(tmpdir(), "picker-version-"))
   const events = new WorkspaceEvents(root)
   try {
+    const hostId = "a".repeat(32)
     const machine = {
-      hostId: "a".repeat(32), hostName: "Office", status: "available", online: true,
+      hostId, hostName: "Office", status: "available", online: true,
       workspaces: [
         { workspaceId: "B", workspaceName: "Finance", taskUploads: 2, futureAction: 1 },
         { workspaceId: "C", workspaceName: "Legal", taskUploads: 1 },
@@ -90,7 +95,7 @@ test("a future capability disables only that operation and never relaxes target 
     }
     const catalog = { computers: [machine], textDelivery: 1, sharedWorkspaces: [] }
     const picker = new WorkspaceSelection(null!, events, async () => Response.json(catalog))
-    const read = async () => (await picker.targets(true, () => true)).targets
+    const read = async () => (await picker.targets(hostId, () => true)).targets
     expect((await read()).map(t => [t.name,t.taskUploads,t.unavailable])).toEqual([
       ["Finance", false, false], ["Legal", true, false],
     ])
@@ -121,5 +126,36 @@ test("activity is local, scoped, bounded and merged into an accepted task", asyn
   } finally {
     events.close()
     await rm(root, {recursive:true,force:true})
+  }
+})
+
+test("opening the picker only lists computers, every catalog and resolution is host-scoped", async () => {
+  const root = await mkdtemp(join(tmpdir(), "picker-host-"))
+  const events = new WorkspaceEvents(root)
+  try {
+    const hostId = "a".repeat(32)
+    const other = "b".repeat(32)
+    const machine = { hostId, hostName:"Office", online:true }
+    const calls: Record<string,unknown>[] = []
+    let wrongHost = false
+    const picker = new WorkspaceSelection(null!,events,async payload => {
+      calls.push(payload)
+      if (payload.operation === "computers") return Response.json({computers:[machine,{...machine,hostId:other}]})
+      return Response.json({textDelivery:1,sharedWorkspaces:[],computers:[{
+        ...machine,hostId:wrongHost ? other : hostId,status:"available",
+        workspaces:[{workspaceId:"w",workspaceName:"Design"}],
+      }]})
+    })
+    const valid = () => true
+    expect((await picker.computers(valid)).computers).toHaveLength(2)
+    expect(calls).toEqual([{operation:"computers",chat:"picker"}])
+    expect((await picker.targets(hostId,valid)).targets[0]?.name).toBe("Design")
+    expect(await picker.resolve("chat",{hostId,workspaceId:"w"},valid)).toBe("Office · Design")
+    expect(calls.slice(1)).toEqual(Array(2).fill({operation:"catalog",chat:"picker",hostId}))
+    wrongHost = true
+    await expect(picker.targets(hostId,valid)).rejects.toThrow("Unexpected computer")
+  } finally {
+    events.close()
+    await rm(root,{recursive:true,force:true})
   }
 })

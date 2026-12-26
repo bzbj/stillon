@@ -375,7 +375,7 @@ export class DelegationTools {
       const [hostId, workspaceId] = context.fileSource.split(":")
       if (name === "list_workspaces") {
         if (schemas.list_workspaces.parse(raw).scope !== "connected") return []
-        const catalog = await (await remote("catalog")).json()
+        const catalog = await (await remote("catalog", {hostId})).json()
         const host = catalog.computers.find((h: {hostId:string}) => h.hostId === hostId)
         const workspaces = host?.workspaces.filter((w: {workspaceId:string}) => w.workspaceId === workspaceId)
         return { computers: host ? [{...host, workspaces}] : [], sharedWorkspaces: [] }
@@ -481,7 +481,7 @@ export class DelegationTools {
             return (await (await operation("workspaces")).json()).filter((w: {id:string}) => w.id === grant.workspaceId)
           }
           if (!grant?.hostId) return { computers: [], sharedWorkspaces: [] }
-          const catalog = await (await remote("catalog")).json()
+          const catalog = await (await remote("catalog", {hostId:grant.hostId})).json()
           const host = catalog.computers.find((h: {hostId:string}) => h.hostId === grant.hostId)
           const workspaces = host?.workspaces.filter((w: {workspaceId:string}) => w.workspaceId === grant.workspaceId)
           return { computers: workspaces?.length ? [{...host, workspaces}] : [], sharedWorkspaces: [] }
