@@ -54,7 +54,12 @@ test("file task receipts survive retries without duplicating files or granting a
   const project={id:"target",localPath:await mkdtemp(join(tmpdir(),"task-retry-"))}
   const receipts=new RemoteOperations(project.localPath)
   try{
-    const store={getProject:()=>project}
+    const store={
+      getProject:()=>project,
+      getChat:(id:string)=>id==="missing" ? undefined : {
+        projectId:id==="foreign"?"other":project.id,archivedAt:id==="archived"?Date.now():undefined
+      }
+    }
     let calls=0
     const agent={async send(command:any,access:{sharedAgentTask?:boolean}) {
       expect(access.sharedAgentTask).toBe(true)
@@ -64,12 +69,15 @@ test("file task receipts survive retries without duplicating files or granting a
       return {chatId:"chat",runId:"run"}
     }}
     const task={op:Date.now()+"-"+crypto.randomUUID(),member:"a".repeat(32),epoch:crypto.randomUUID(),text:"Review",files:[item]}
-    const submit=(override:object={},allow=true)=>{
+    const submit=(override:object={},allow=true,full=false)=>{
       const body=pack({...task,...override},bytes)
       return receiveWorkspaceTask(request(body),digest(body),project.id,"binding",true,
-        (member,epoch)=>allow && member===task.member && epoch===task.epoch,store as any,agent as any,receipts)
+        (member,epoch,resume)=>allow && (!resume || full) && member===task.member && epoch===task.epoch,store as any,agent as any,receipts)
     }
     expect((await submit({chatId:"old"})).status).toBe(403)
+    for(const chatId of ["missing","foreign","archived"]){
+      expect((await submit({chatId},true,true)).status).toBe(403)
+    }
     expect((await submit({epoch:crypto.randomUUID()})).status).toBe(403)
     expect((await submit()).status).toBe(200)
     expect((await submit()).status).toBe(200)
