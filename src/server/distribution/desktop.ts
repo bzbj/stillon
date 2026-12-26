@@ -1,24 +1,28 @@
+import { DesktopIssue, desktopFailureStep } from "./desktop-errors"
 import { profileHome } from "../windows-storage"
-import { checkTaskRetry, originalProfile, checkSourceRegistration, ensureDesktopReady, installKind, preserveUnregisteredProfile, requireFreePort } from "./desktop-state"
+import { retryDesktopSetup } from "./setup-retry"
+import { checkDesktopListener, retireObsoleteRequest, desktopUpgradeRequested, originalProfile, checkSourceRegistration, ensureDesktopReady, installKind, preserveUnregisteredProfile, requireFreePort } from "./desktop-state"
 import { installAgentHelper, agentDirectory } from "../service/macos-agent"
 import { cliFallbackPath, mergeSearchPaths } from "../cli-environment"
 import { randomUUID } from "node:crypto"
-import { mkdir, realpath, rename, rm, rmdir, stat, unlink } from "node:fs/promises"
+import { isDeepStrictEqual } from "node:util"
+import { realpath, rename, rm, unlink } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { createServiceLaunchSpec, manageService, resolveServiceBackend, runServiceCommand } from "../service"
 import { getMacosServicePaths } from "../service/macos"
-import { getWindowsServicePaths, WINDOWS_TASK_NAME } from "../service/windows"
+import { getWindowsServicePaths, WINDOWS_TASK_NAME, windowsWatchdogBlocked } from "../service/windows"
 import { assertCommandSucceeded } from "../service/types"
 import { appCommand, appStatus, leaseAlive, localFetch, pauseManagedServer, waitUntil } from "../updater/control"
 import { setupManagedUpdates } from "../updater/cli"
-import { atomicJson, exists, inside, json } from "../updater/files"
+import { assertPlainDirectory, atomicJson, exists, inside, json } from "../updater/files"
 import { desktopTransitionPending, FINISHED_PHASES, newerRelease, updateRoot, updateTarget, type UpdateControl, type UpdateDeployment, type UpdateRunnerStatus, type UpdateState } from "../updater/model"
 import { UPDATE_AGENT, UPDATE_TASK } from "../updater/native"
 import { stopWindowsEncodedProcesses } from "../updater/processes"
 import { captureServiceRegistration, hashServiceFile, verifyServiceRegistration, windowsServiceCommand, windowsServiceHash, type ServiceRegistration } from "../updater/registration"
 import type { SetupState } from "../updater/setup"
-import { requestDesktopTransition } from "./transition"
+import { withDesktopLease } from "../updater/lease"
+import { captureKnownServices, requestDesktopTransition, resumeInterruptedDesktopTransition } from "./transition"
 import { BUNDLE_FILE, installerSource, stagedWindowsRuntime, bunRelativePath, copyBundle, validateBundle, verifyBundle, type RuntimeBundle } from "./bundle"
 import { DESKTOP_WAIT_MS, desktopStep, desktopProgress, openDesktopBrowser as openBrowser, waitForDesktopTransition } from "./desktop-progress"
 import { prepareRuntimeTransport } from "../connect/transport"
@@ -65,6 +69,9 @@ async function verifyOwnedDeployment(root: string) {
   const control = await json<UpdateControl>(path.join(root, "control.json"))
   const releases = path.join(root, "releases")
   inside(releases, path.relative(releases, control.runtime))
+  await assertPlainDirectory(releases)
+  await assertPlainDirectory(control.runtime)
+  if (path.relative(await realpath(control.runtime), control.runtime)) throw Error("StillOn cannot verify the active program directory.")
   validateBundle(await json(path.join(control.runtime, BUNDLE_FILE)), deployment)
   return { deployment, control }
 }
@@ -80,21 +87,33 @@ async function waitForDesktopSetup(root: string) {
 
 /** First launch is explicitly confirmed by the native launcher/installer. */
 export async function launchDesktop(source: string, options: { open?: boolean; port?: number; migrate?: boolean; update?: boolean } = {}) {
+  desktopStep("check")
   desktopProgress("Checking the current installation and permissions…")
   const target = updateTarget()
   const home = os.homedir()
   let root = updateRoot()
   if (await exists(path.join(root, "deployment.json"))) root = await realpath(root)
   const marker = path.join(root, "desktop.json")
+  let postponed = false
   async function transition(verified?: RuntimeBundle, active?: RuntimeBundle) {
-    desktopProgress("Preparing the StillOn update… This may take several minutes.")
+    desktopProgress(verified && active ? `Preparing StillOn ${active.version} → ${verified.version}…` : "Preparing the StillOn update…")
     desktopStep(verified ? "plan upgrade" : "plan resume")
-    await requestDesktopTransition(source, root, desktopProgress, verified, desktopStep, active,
+    const pending = await requestDesktopTransition(source, root, desktopProgress, verified, desktopStep, active,
       Boolean(options.update && verified && active && newerRelease(verified.version, active.version)))
-    await waitForDesktopTransition(root, { step: desktopStep })
+    if (!verified && pending.reuseProfile) desktopStep("reuse")
+    const result = await waitForDesktopTransition(root, { step: desktopStep, expectedId: pending.id, announceReady: false,
+      resumeWorker: () => resumeInterruptedDesktopTransition(root, pending, desktopProgress),
+      previousFailureAt: pending.phase === "recovery-required" ? pending.updatedAt : undefined })
+    if (result === "postponed") { postponed = true; return }
+    if (!verified) return
+    await confirmDesktopTarget(root, pending.newRuntime, verified)
+    desktopProgress(`StillOn ${verified.version} is ready.`)
     if (options.open !== false) await openBrowser((await json<UpdateDeployment>(path.join(root, "deployment.json"))).port)
   }
-  if (await desktopTransitionPending(root)) return transition()
+  // Re-evaluate the caller's package after finishing earlier work. Its target
+  // may be newer than the transaction we just joined.
+  if (await desktopTransitionPending(root)) await transition()
+  if (postponed) return
   const kind = await installKind(root)
   if (kind === "fresh") desktopStep("plan install")
   if (kind === "staged") desktopStep("plan staged")
@@ -120,37 +139,34 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   }
   if (kind === "desktop") {
     const { deployment, control } = await verifyOwnedDeployment(root)
-    desktopProgress("Verifying installed files and the incoming package…")
-    const incoming = await verifyBundle(source, target)
-    const active = source === control.runtime ? incoming : await verifyBundle(control.runtime, deployment)
-    let setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
-    if (setup?.phase === "recovery-required") {
-      throw new Error("Previous setup requires recovery. Inspect the service registration before upgrading. " + (setup.error ?? ""))
-    }
-    if (newerRelease(active.version, incoming.version) && options.update) throw new Error("This installer is older than the running StillOn. Download a newer installer.")
-    const upgrade = newerRelease(incoming.version, active.version)
-    if (upgrade && !options.update) throw new Error("Open this installer and confirm the upgrade to install the newer version.")
+    const installedVersion = validateBundle(await json(path.join(control.runtime, BUNDLE_FILE)), deployment).version
+    const incomingVersion = validateBundle(await json(path.join(source, BUNDLE_FILE)), target).version
+    const upgrade = desktopUpgradeRequested(installedVersion, incomingVersion, options.update)
     if (deployment.platform !== target.platform || deployment.launch.homeDirectory !== home ||
         deployment.dataRoot !== path.join(profileHome(home), ".stillon")) throw new Error("This service belongs to a different installation.")
-    if (target.platform === "win32" && setup?.phase === "failed" && setup.taskAccessBlocked) {
-      // Resume the original handover without reinstalling the registered task.
+    let setup = await exists(path.join(root, "setup.json")) ? await json<SetupState>(path.join(root, "setup.json")) : null
+    if (!setup || setup.phase === "enabled") await checkDesktopListener(deployment, control, installedVersion)
+    desktopProgress(`Checking StillOn ${installedVersion} and installer ${incomingVersion}…`)
+    const incoming = await verifyBundle(source, target)
+    const active = source === control.runtime ? incoming : await verifyBundle(control.runtime, deployment)
+    if (active.version !== installedVersion || incoming.version !== incomingVersion) throw Error("The installation changed during verification. Reopen StillOn.")
+    if (setup && setup.phase !== "enabled") {
       desktopProgress("Checking the original StillOn background service…")
-      const original = setup.registration
-      checkTaskRetry(original, await json<ServiceRegistration>(path.join(root, "service-registration.json")))
-      if (await realpath(original.launch.workingDirectory) !== control.runtime)
-        throw new Error("Original service runtime changed. Review service settings before retrying.")
-      await verifyServiceRegistration(original)
-      await setupManagedUpdates(root)
+      await retryDesktopSetup(deployment, control, active, desktopProgress)
       setup = await waitForDesktopSetup(root)
-      await saveDesktopReceipt(await json<UpdateDeployment>(path.join(root, "deployment.json")))
-      await atomicJson(marker, { schema: 1, runtime: control.runtime, phase: "installed" } satisfies DesktopInstallation)
+    }
+    // A crash can happen after verified setup but before publishing the receipt.
+    if (setup?.phase === "enabled" && (await json<DesktopInstallation>(marker)).phase === "staged" &&
+        !await exists(path.join(root, "desktop-receipt.json"))) {
+      await captureKnownServices(deployment)
+      await saveDesktopReceipt(deployment)
     }
     if (!setup || setup.phase === "enabled") {
+      await retireObsoleteRequest(deployment, control, active.version, desktopProgress)
       const runner = await ensureDesktopReady(deployment, control, {
-        receipt: async () => (await verifyDesktopReceipt(root)).service, progress: desktopProgress,
+        receipt: async () => (await verifyDesktopReceipt(root)).service, progress: desktopProgress, version: active.version,
       })
       if (upgrade || (options.update && process.platform === "win32" && process.env.STILLON_MOVE_PROFILE)) return transition(incoming, active)
-      if (!await exists(path.join(root, "desktop-receipt.json")) && (await json<DesktopInstallation>(marker)).phase === "staged") await saveDesktopReceipt(deployment)
       await atomicJson(marker, { schema: 1, runtime: runner.runtime, phase: "installed" } satisfies DesktopInstallation)
       if (options.open !== false) await openBrowser(deployment.port)
       return
@@ -164,11 +180,16 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
     return transition(sourceBundle)
   }
   let reuseRunningService = false
+  let upgradeAfterSetup = false
+  let stagedBundle = sourceBundle
   let install: DesktopInstallation
   if (await exists(marker)) {
     install = await json<DesktopInstallation>(marker)
     inside(path.join(root, "releases"), path.relative(path.join(root, "releases"), install.runtime))
-    await verifyBundle(install.runtime, target)
+    if (install.schema !== 1 || install.phase !== "staged") throw Error("Desktop setup changed. Reopen StillOn.")
+    await assertPlainDirectory(install.runtime)
+    stagedBundle = install.runtime === source ? sourceBundle : await verifyBundle(install.runtime, target)
+    upgradeAfterSetup = desktopUpgradeRequested(stagedBundle.version, sourceBundle.version, options.update)
     const registrationFile = path.join(root, "service-registration.json")
     if (await exists(registrationFile)) {
       const registration = await json<ServiceRegistration>(registrationFile)
@@ -229,7 +250,9 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   desktopStep("starting")
   desktopProgress(reuseRunningService ? "Resuming setup with the registered service…" : "Starting the StillOn background service…")
   if (!reuseRunningService) await requireFreePort(port)
+  const windowsWatchdogId = target.platform === "win32" && !reuseRunningService ? randomUUID() : undefined
   if (!reuseRunningService) await manageService("install", {
+    windowsWatchdogId,
     responsibleExecutable: target.platform === "darwin" ? await installAgentHelper(install.runtime, home) : undefined,
     executable: path.join(install.runtime, bunRelativePath(target.platform)),
     entrypoint: path.join(install.runtime, "bin", "stillon"), homeDirectory: home,
@@ -239,18 +262,29 @@ export async function launchDesktop(source: string, options: { open?: boolean; p
   // The first native PowerShell launch on Windows ARM can still be warming up
   // before a watchdog log exists. Keep a bounded first-start wait, without
   // reinstalling, weakening identity checks, or retrying an unhealthy service.
+  const firstLaunch = windowsWatchdogId ? createServiceLaunchSpec({ homeDirectory: home, windowsWatchdogId }) : undefined
   await waitUntil(async () => {
+    if (firstLaunch && await windowsWatchdogBlocked(firstLaunch))
+      throw new DesktopIssue("startup-blocked", "Windows could not start StillOn. Check service.watchdog.log before retrying.")
     try {
       const response = await localFetch(`http://127.0.0.1:${port}/health?update-setup=1`)
       const data = await response.json() as { ok?: boolean; busy?: boolean; managedUpdateProtocol?: number; runtimeProfile?: string }
       return response.ok && data.ok === true && data.busy === false && data.managedUpdateProtocol === 1 && data.runtimeProfile === "prod"
     } catch { return false }
-  }, DESKTOP_WAIT_MS).catch(error => { throw new Error("Local service did not become ready. Check startup permissions and service logs. " + error.message) })
+  }, DESKTOP_WAIT_MS).catch(error => {
+    if (error instanceof DesktopIssue) throw error
+    throw new DesktopIssue("startup-blocked", "Local service did not become ready. Check startup permissions and service logs. " + error.message)
+  })
   desktopProgress("Enabling managed updates and verifying StillOn…")
   await setupManagedUpdates(root)
   await waitForDesktopSetup(root)
   await saveDesktopReceipt(await json<UpdateDeployment>(path.join(root, "deployment.json")))
-  await atomicJson(marker, { ...install, phase: "installed" })
+  const runtime = await realpath(install.runtime)
+  await atomicJson(marker, { ...install, runtime, phase: "installed" })
+  await confirmDesktopTarget(root, runtime, stagedBundle)
+  // A previous package can be staged without any managed controller yet.
+  // Finish that setup first, then fulfill this launcher's confirmed request.
+  if (upgradeAfterSetup) return transition(sourceBundle, stagedBundle)
   desktopProgress(`Setup complete. Open http://127.0.0.1:${port} in your browser.${componentWarning}`)
   if (options.open !== false) await openBrowser(port)
 }
@@ -325,17 +359,40 @@ export async function desktopMain(args = process.argv.slice(2)) {
   if (args.includes("--migrate") && args.includes("--update")) throw new Error("Choose either migration or upgrade.")
   if (args.some((arg) => !["--no-open", "--migrate", "--update"].includes(arg))) throw new Error("Usage: desktop [--no-open] [--migrate | --update] | --verify | --uninstall")
   const lock = `${updateRoot()}.desktop-lock`
-  await mkdir(path.dirname(lock), { recursive: true, mode: 0o700 })
-  try { await mkdir(lock, { mode: 0o700 }) } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-    if (await leaseAlive(lock) || Date.now() - (await stat(lock)).mtimeMs < 5_000) throw new Error("StillOn is already starting. Please wait a moment.")
-    await rename(lock, `${lock}-interrupted-${randomUUID()}`)
-    await mkdir(lock, { mode: 0o700 })
+  try {
+    await withDesktopLease(lock, () => launchDesktop(source, {
+      open: !args.includes("--no-open"), migrate: args.includes("--migrate"), update: args.includes("--update"),
+    }), { waitMs: DESKTOP_WAIT_MS, onWait: () => {
+      desktopStep("in-progress")
+      desktopProgress("Another StillOn installer is running. Waiting for it to finish…")
+    } })
+  } catch (error) {
+    const step = desktopFailureStep(error)
+    if (step) desktopStep(step)
+    throw error
   }
-  const token = randomUUID()
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) =>
-    request.headers.get("authorization") === `Bearer ${token}` ? new Response(token) : new Response(null, { status: 403 }) })
-  await atomicJson(path.join(lock, "lease.json"), { port: server.port, token })
-  try { await launchDesktop(source, { open: !args.includes("--no-open"), migrate: args.includes("--migrate"), update: args.includes("--update") }) }
-  finally { server.stop(true); await unlink(path.join(lock, "lease.json")); await rmdir(lock) }
+}
+
+/** The worker's result alone cannot acknowledge a different requested build. */
+export async function confirmDesktopTarget(root: string, expectedRuntime: string, expected: RuntimeBundle) {
+  const { deployment, control } = await verifyOwnedDeployment(root)
+  const installed = validateBundle(await json(path.join(control.runtime, BUNDLE_FILE)), deployment)
+  const marker = await json<DesktopInstallation>(path.join(root,"desktop.json"))
+  const runner = await json<UpdateRunnerStatus>(path.join(root,"runner.json"))
+  if (control.paused || control.validationId || control.runtime !== expectedRuntime || !isDeepStrictEqual(installed, expected) ||
+      marker.phase !== "installed" || marker.runtime !== expectedRuntime ||
+      runner.stopped || runner.validationId || runner.runtime !== expectedRuntime || !runner.instance) {
+    throw new Error("StillOn could not confirm the requested version is running. Reopen the installer to check the installation.")
+  }
+  // The controller resumes the application only after the durable commit.
+  // Health on its own is also available while the application is read-only.
+  await waitUntil(async () => {
+    const live = await appStatus(deployment)
+    if (!live?.ok || live.port !== deployment.port || live.version !== expected.version ||
+        live.updateProtocol !== 1 || live.updateInstance !== runner.instance)
+      throw new Error("StillOn could not confirm the running version. Reopen the installer to check the installation.")
+    return live.updateReady !== false
+  }, 5_000, 100)
+  if (!isDeepStrictEqual(await json(path.join(root, "control.json")), control))
+    throw Error("The active version changed before the workspace was ready.")
 }

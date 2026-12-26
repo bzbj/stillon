@@ -13,11 +13,11 @@ import {
 
 const ROW_WRAPPER_CLASS = "mx-auto max-w-[800px] pb-5"
 
-function renderTranscript(messages: HydratedTranscriptMessage[]) {
+function renderTranscript(messages: HydratedTranscriptMessage[], isLoading = false) {
   return renderToStaticMarkup(
     <StillOnTranscript
       messages={messages}
-      isLoading={false}
+      isLoading={isLoading}
       latestToolIds={{ AskUserQuestion: null, ExitPlanMode: null, TodoWrite: null }}
       onOpenLocalLink={() => undefined}
       asyncQuestionResponses={[]}
@@ -658,15 +658,68 @@ describe("work disclosure", () => {
     return foldWorkRows(rows, messages, loading, expanded).map(row => row.id)
   }
 
-  test("keeps a marked answer visible before completion and restores each step in order", () => {
+  test("shows progress through the final answer and folds it only when the turn ends", () => {
     const messages: HydratedTranscriptMessage[] = [...work, { kind: "assistant_text", text: "Delivered", id: "answer", finalAnswer: true, timestamp }]
-    expect(ids(work, true)).toEqual(["work:checking"])
-    expect(ids(messages, true)).toEqual(["work:checking", "answer"])
+    expect(ids(work, true)).toEqual(["work:checking", "checking", "cmd", "verifying"])
+    expect(ids(messages, true)).toEqual(["work:checking", "checking", "cmd", "verifying", "answer"])
+    const active = renderTranscript(messages, true)
+    expect(active).toContain('aria-expanded="true"')
+    expect(active).toContain("verifying")
+    expect(active).toContain("Delivered")
+    expect(ids([...messages, result], true)).toEqual(["work:checking", "answer"])
     expect(ids(messages, false, { "work:checking": true })).toEqual(["work:checking", "checking", "cmd", "verifying", "answer"])
     const html = renderTranscript(messages)
     expect(html).toContain('aria-expanded="false"')
     expect(html).toContain("Delivered")
     expect(html).not.toContain("verifying")
+  })
+
+  test("keeps completed turns folded while a new one runs, including after a steer", () => {
+    const messages: HydratedTranscriptMessage[] = [
+      ...work, result, reply("earlier"), reply("previous"),
+      { kind: "user_prompt", id: "user", content: "more", timestamp },
+      reply("reading"), reply("searching"),
+      { kind: "user_prompt", id: "steer", content: "one more", steered: true, timestamp },
+      reply("writing"),
+    ]
+    expect(ids(messages, true)).toEqual([
+      "work:checking", "verifying", "work:earlier", "previous", "user",
+      "work:reading", "reading", "searching", "steer", "work:writing", "writing",
+    ])
+    expect(ids([...work, reply("delivered")])).toEqual(["work:checking", "delivered"])
+  })
+
+  test("respects a manual collapse during updates and resets live toggles on completion", () => {
+    const rows = buildResolvedTranscriptRows(work, { isLoading: true, latestToolIds: {} })
+    const group = foldWorkRows(rows, work, true, {})[0]
+    if (group?.kind !== "work") throw new Error("expected a work group")
+    const messages = [...work, reply("delivered")]
+    expect(ids(messages, true, { [group.expansionKey]: false })).toEqual(["work:checking"])
+    const reopened = { [group.expansionKey]: true }
+    expect(ids(messages, true, reopened)).toContain("checking")
+    expect(ids(messages, false, reopened)).toEqual(["work:checking", "delivered"])
+    expect(ids([...messages, result, reply("next")], true, { ...reopened, "work:checking": true }))
+      .toEqual(["work:checking", "checking", "cmd", "verifying", "delivered", "work:next", "next"])
+  })
+
+  test("leaves an older tool summary on demand and shows progress through live status changes", () => {
+    const messages: HydratedTranscriptMessage[] = [
+      { kind: "tool_summary", id: "old", toolId: "one", toolName: "Bash", toolKind: "bash", timestamp },
+      result, reply("checking"), { kind: "status", id: "status", status: "Reading", timestamp },
+    ]
+    expect(ids(messages, true)).toEqual(["tool-group:old", "work:checking", "checking", "status"])
+    expect(renderTranscript(messages, true)).not.toContain("Loading tool details")
+  })
+
+  test("expands live tool groups, including those inside progress, and keeps older tools closed", () => {
+    const tools = [createToolMessage("one"), createToolMessage("two")]
+    const active = renderTranscript(tools, true)
+    expect(active).toContain('aria-expanded="true"')
+    expect(active).toContain("Run one")
+    expect(active).toContain("Run two")
+    expect(renderTranscript([reply("start"), ...tools], true)).toContain("Run one")
+    expect(renderTranscript([...tools, result, reply("new")], true)).not.toContain("Run one")
+    expect(renderTranscript([...tools, reply("answer")])).not.toContain("Run one")
   })
 
   test("separates legacy replies at invisible results and user prompts", () => {
@@ -679,5 +732,18 @@ describe("work disclosure", () => {
     expect(ids([...work, { ...result, success: false }])).toEqual(["checking", "cmd", "verifying", "done"])
     expect(ids([...work, { id: "stop", kind: "interrupted", timestamp }])).toEqual(["checking", "cmd", "verifying", "stop"])
     expect(ids([...work, { id: "ask", timestamp, kind: "tool", toolKind: "ask_user_question", toolName: "AskUserQuestion", toolId: "ask", input: { questions: [] } }], true)).toContain("ask")
+  })
+
+  test("keeps an async question outside the progress that follows it", () => {
+    const question: HydratedTranscriptMessage = {
+      id: "ask", timestamp, kind: "assistant_text", text: "Include receipts?",
+      asyncQuestion: {
+        threadId: "thread", originTurnId: "turn", providerItemId: "item",
+        questions: [{ index: 0, title: "Include receipts?", options: ["Yes", "No"] }],
+      },
+    }
+    const messages = [reply("intro"), question, reply("drafting"), reply("answer")]
+    expect(ids(messages, true)).toEqual(["intro", "ask", "work:drafting", "drafting", "answer"])
+    expect(ids([...messages, result])).toEqual(["intro", "ask", "work:drafting", "answer"])
   })
 })

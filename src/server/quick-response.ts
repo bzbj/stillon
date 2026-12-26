@@ -127,6 +127,7 @@ export async function runClaudeStructured(
     },
   })
 
+  let timeout: ReturnType<typeof setTimeout> | undefined
   try {
     const result = await Promise.race<unknown | null>([
       (async () => {
@@ -139,7 +140,7 @@ export async function runClaudeStructured(
         return null
       })(),
       new Promise<null>((_, reject) => {
-        setTimeout(() => {
+        timeout = setTimeout(() => {
           reject(new Error(`Claude structured response timed out after ${CLAUDE_STRUCTURED_TIMEOUT_MS}ms`))
         }, CLAUDE_STRUCTURED_TIMEOUT_MS)
       }),
@@ -149,6 +150,7 @@ export async function runClaudeStructured(
   } catch (error) {
     return null
   } finally {
+    clearTimeout(timeout)
     try {
       q.close()
     } catch {

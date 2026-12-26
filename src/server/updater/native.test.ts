@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import type { ServiceCommandResult, ServiceCommandRunner } from "../service/types"
-import { installUpdateWorker, macosUpdaterPlist } from "./native"
+import { installUpdateWorker, macosUpdaterPlist, windowsUpdaterXml } from "./native"
 import type { UpdateDeployment } from "./model"
 
 const roots: string[] = []
@@ -68,4 +68,19 @@ test("updater keeps the stable owner before Bun and dotenv arguments", async () 
   const prefix = "<string>/Users/example/Agent &amp; Tools/StillOn Agent</string>"
   expect(plist.replace(prefix, "").replace("<key>ExitTimeOut</key><integer>30</integer>\n", "")).toBe(original)
   expect(plist).toContain(prefix + `<string>${config.launch.executable}</string><string>--env-file</string>`)
+})
+
+test("only the user-requested desktop worker runs as Standard on macOS",async()=>{
+  const spec=await deployment()
+  const desktop={ agent: "com.bzbj.stillon.desktop-transition", task: "StillOn Desktop Transition", mode: "desktop-worker", file: "desktop-transition-task.xml" }
+  expect(macosUpdaterPlist(spec,desktop)).toContain("<key>ProcessType</key><string>Standard</string>")
+  expect(macosUpdaterPlist(spec)).toContain("<key>ProcessType</key><string>Background</string>")
+})
+
+test("a desktop installer never shares a Windows log handle with the old update worker", async () => {
+  const spec = await deployment()
+  const desktop = { agent: "com.bzbj.stillon.desktop-transition", task: "StillOn Desktop Transition", mode: "desktop-worker", file: "desktop-transition-task.xml" }
+  const command = (xml: string) => Buffer.from(xml.match(/-EncodedCommand ([^<]+)/)![1]!, "base64").toString("utf16le")
+  expect(command(windowsUpdaterXml(spec, "test"))).toContain("\\worker.log' 2>&1")
+  expect(command(windowsUpdaterXml(spec, "test", new Date(), desktop))).toContain("\\desktop-worker.log' 2>&1")
 })

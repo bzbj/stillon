@@ -2,7 +2,7 @@ import { geminiAttachments } from "./gemini-media"
 import { checkDestination, DelegationBusyError, type Delegation } from "./delegation"
 import type { Schedule, ScheduleRun, ScheduleRunState } from "../shared/schedules"
 import type { ScheduleToolContext } from "./schedule-service"
-import { bridgeInstructions, delegationInstructions, scheduleEnvironment, type ScheduleBridgeConfig } from "./schedule-tools"
+import { bridgeInstructions, delegationInstructions, taskFileInstructions, scheduleEnvironment, type ScheduleBridgeConfig } from "./schedule-tools"
 import { ClaudeStatistics } from "./claude-statistics"
 import { query, type CanUseTool, type EffortLevel, type PermissionResult, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk"
 import type {
@@ -153,7 +153,10 @@ interface CodexManager {
     permissionMode?: CodexPermissionMode | "read-only"
     applicationEnvironment?: NodeJS.ProcessEnv
   }): Promise<string | undefined>
+  predictPrompt?(chatId: string, resultId: string): Promise<string | null>
+  clearPromptPredictions?(): void
   startTurn(args: {
+    allowPromptPrediction?: boolean
     chatId: string
     collectStatistics?: () => boolean
     model: string
@@ -186,7 +189,8 @@ interface CodexManager {
 }
 
 interface AgentCoordinatorArgs {
-  workspaceGrant?: (chat:string)=>{workspaceId:string;hostId?:string;label:string;shared?:boolean}|undefined
+  workspaceSession?: (chat:string) => string | undefined
+  workspaceGrant?: (chat:string)=>import("../shared/workspace-target").WorkspaceGrant | undefined
   workspaceReplyContext?: (chat:string)=>Promise<string>
   getScheduleBridge?: (chatId: string) => ScheduleBridgeConfig | undefined
   onAnswerChange?: (chat:string)=>void
@@ -198,6 +202,7 @@ interface AgentCoordinatorArgs {
   addons?: ProviderAddons
   onStateChange: (chatId?: string, options?: { immediate?: boolean }) => void
   codexManager?: CodexManager
+  codexPredictionsEnabled?: () => boolean
   getCodexTransport?: () => CodexTransport
   getCodexApiTransport?: () => CodexApiTransport
   /**
@@ -256,6 +261,7 @@ The user would like to inform you of something while you continue to work. Ackno
 </system-message>`
 
 interface SendMessageOptions {
+  workspaceRequestId?: string
   scheduleAccess?: boolean
   provider?: AgentProvider
   model?: string
@@ -935,7 +941,8 @@ interface ChatRunControl {
 }
 
 interface StartTurnArgs {
-  workspaceSelected?: boolean
+  workspaceRequestId?: string
+  workspaceFiles?: Delegation['workspaceFiles']
   review?: { runId:string; valid:()=>boolean }
   fileSource?: string
   delegation?: Delegation
@@ -951,6 +958,7 @@ interface StartTurnArgs {
   planMode: boolean
   permissionMode: AgentPermissionMode
   preferences?: ChatTurnPreferences
+  sharedAgentTask?: boolean
   appendUserPrompt: boolean
   steered?: boolean
   profile?: SendToStartingProfile | null
@@ -1003,6 +1011,7 @@ function isConfirmedTurnSteerRejection(message: string) {
 }
 
 export class AgentCoordinator {
+  private readonly workspaceSession?: AgentCoordinatorArgs["workspaceSession"]
   private readonly workspaceGrant?: AgentCoordinatorArgs["workspaceGrant"]
   private readonly workspaceReplyContext?: AgentCoordinatorArgs["workspaceReplyContext"]
   private readonly getScheduleBridge?: AgentCoordinatorArgs["getScheduleBridge"]
@@ -1017,6 +1026,7 @@ export class AgentCoordinator {
   private readonly getChatDefaults?: AgentCoordinatorArgs["getChatDefaults"]
   private readonly store: EventStore
   private readonly onStateChange: (chatId?: string, options?: { immediate?: boolean }) => void
+  private readonly codexPredictionsEnabled?: () => boolean
   private readonly codexManager: CodexManager
   private readonly generateTitle: (messageContent: string, cwd: string) => Promise<GenerateChatTitleResult>
   private readonly startClaudeSessionFn: NonNullable<AgentCoordinatorArgs["startClaudeSession"]>
@@ -1035,6 +1045,7 @@ export class AgentCoordinator {
   private readonly asyncQuestionLocks = new Map<string, Promise<void>>()
 
   constructor(args: AgentCoordinatorArgs) {
+    this.workspaceSession = args.workspaceSession
     this.workspaceGrant = args.workspaceGrant
     this.workspaceReplyContext = args.workspaceReplyContext
     this.getScheduleBridge = args.getScheduleBridge
@@ -1048,6 +1059,7 @@ export class AgentCoordinator {
     this.getChatDefaults = args.getChatDefaults
     this.onStateChange = args.onStateChange
     this.getEnvironment = args.getEnvironment ?? (() => inheritAgentEnvironment())
+    this.codexPredictionsEnabled = args.codexPredictionsEnabled
     this.codexManager = args.codexManager ?? createDefaultCodexManager(
       this.store,
       this.getEnvironment,
@@ -1096,7 +1108,7 @@ export class AgentCoordinator {
     if (active>=4) throw new DelegationBusyError("Delegation concurrency limit reached")
     context.pending.count++
     try {
-      return await this.send(command,{schedules:false,delegation:{...context,chain:[...context.chain,command.projectId]}})
+      return await this.send(command,{schedules:false,delegation:{...context,workspaceFiles:undefined,chain:[...context.chain,command.projectId]}})
     } finally { context.pending.count-- }
   }
 
@@ -1406,6 +1418,7 @@ export class AgentCoordinator {
       asyncQuestionSubmissionId: options?.asyncQuestionSubmissionId,
       asyncQuestionKey: options?.asyncQuestionKey,
       scheduleAccess: options?.scheduleAccess,
+      workspaceRequestId: options?.workspaceRequestId,
     })
     if (!options?.asyncQuestionSubmissionId) this.onUserInstruction?.(chatId,activeRun)
     this.emitStateChange(chatId)
@@ -1448,6 +1461,7 @@ export class AgentCoordinator {
         steered: options?.steered,
         consumeQueuedMessageId: queuedMessage.id,
         scheduleAccess: queuedMessage.scheduleAccess,
+        workspaceRequestId: queuedMessage.workspaceRequestId,
         expectedGeneration: options?.generation,
       })
     } finally {
@@ -1775,7 +1789,11 @@ export class AgentCoordinator {
     const uploads = (args.provider === "gemini" || args.provider === "agy") ? await geminiAttachments(project.localPath, args.attachments) : undefined
     if (args.appendUserPrompt) {
       const userPromptEntry = timestamped(
-        { kind: "user_prompt", content: args.content, attachments: args.attachments, steered: args.steered, ...(args.scheduledRun ? { scheduleSource: { kind: "schedule" as const, scheduleId: args.scheduledRun.scheduleId, name: args.scheduledRun.name, runId: args.scheduledRun.id } } : {}) },
+        {
+          kind: "user_prompt", content: args.content, attachments: args.attachments, steered: args.steered,
+          ...(args.sharedAgentTask && !hasExistingMessages ? { sharedAgentTask: true as const } : {}),
+          ...(args.scheduledRun ? { scheduleSource: { kind: "schedule" as const, scheduleId: args.scheduledRun.scheduleId, name: args.scheduledRun.name, runId: args.scheduledRun.id } } : {}),
+        },
         Date.now()
       )
       await this.store.appendMessage(args.chatId, userPromptEntry)
@@ -1794,11 +1812,21 @@ export class AgentCoordinator {
     }
 
     const bridge = args.review ? undefined : this.getScheduleBridge?.(args.chatId)
-    // Tool availability is independent of prompt text. Only the picker can
-    // mark this turn as selected. An earlier grant never changes a normal send.
-    const grant = args.workspaceSelected ? this.workspaceGrant?.(args.chatId) : undefined
-    const instructions = bridge && this.workspaceAccess.has(args.chatId) && (args.fileSource || grant)
-      ? delegationInstructions(args.fileSource, grant) : ""
+    // Only the owner's own turns can reuse a chat's selection. Keep the
+    // transcript and queue free of repeated @ prefixes and private tool hints.
+    const access = this.workspaceAccess.get(args.chatId)
+    const grant = bridge && access && "chain" in access && access.ownerSession && access.chain.length === 1
+      ? this.workspaceGrant?.(args.chatId) : undefined
+    // A queued upload must never inherit a later selection. Older composers
+    // without a selection ID keep uploads local unless explicitly opted in.
+    const request = args.workspaceFiles?.grant ?? args.workspaceRequestId
+    const attachments = args.attachments.filter(file => file.uploadDigest)
+    if (grant?.authorizedUntil && request && request === this.workspaceSession?.(args.chatId) &&
+        access && "chain" in access && attachments.length) {
+      access.workspaceFiles = { grant: request, attachments }
+    }
+    const instructions = bridge && access && (args.fileSource || grant)
+      ? delegationInstructions(args.fileSource, grant, "chain" in access ? access.workspaceFiles?.attachments : undefined) : ""
     const content = instructions ? args.content + instructions + bridgeInstructions() : args.content
     let previousToolRequest = Promise.resolve()
     const onToolRequest = async (request: HarnessToolRequest): Promise<unknown> => {
@@ -1905,6 +1933,10 @@ export class AgentCoordinator {
         model: args.model,
       })
       turn = await this.codexManager.startTurn({
+        // Only interactive owner turns can seed a suggestion. No scheduled work,
+        // shared visitor messages, delegated tasks or automatic reviews.
+        allowPromptPrediction: args.scheduleAccess === true && args.appendUserPrompt && !args.scheduledRun
+          && !args.delegation && !args.sharedAgentTask && !args.workspaceFiles && !grant && !args.review && this.codexPredictionsEnabled?.() === true,
         chatId: args.chatId,
         collectStatistics: () => this.store.shouldCollectStatistics(args.chatId),
         content: buildPromptText(content, args.attachments),
@@ -2085,7 +2117,7 @@ export class AgentCoordinator {
     }
   }
 
-  async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean; workspaceSelected?: boolean; fileSource?: string; delegation?:Delegation }) {
+  async send(rawCommand: Extract<ClientCommand, { type: "chat.send" }>, access?: { schedules: boolean; fileSource?: string; delegation?:Delegation; sharedAgentTask?: boolean; workspaceFiles?:Delegation['workspaceFiles'] }) {
     if (rawCommand.requireIdle && rawCommand.chatId && !this.canContinueDelegation(rawCommand.chatId))
       throw new DelegationBusyError("CONVERSATION_BUSY")
     const command = this.resolveSendDefaults(rawCommand)
@@ -2120,6 +2152,7 @@ export class AgentCoordinator {
     const targetChatId = chatId
     const control = this.control(targetChatId)
     const queueMessage = async () => {
+      if (access?.workspaceFiles) throw new DelegationBusyError('CONVERSATION_BUSY')
       const queuedMessage = await this.enqueueMessage(targetChatId, command.content, command.attachments ?? [], {
         provider: command.provider,
         model: command.model,
@@ -2127,6 +2160,7 @@ export class AgentCoordinator {
         effort: command.effort,
         permissionMode: command.permissionMode,
         scheduleAccess: access?.schedules === true,
+        workspaceRequestId: access?.schedules ? command.workspaceRequestId : undefined,
       })
       return { chatId: targetChatId, queuedMessageId: queuedMessage.id, queued: true as const }
     }
@@ -2155,10 +2189,12 @@ export class AgentCoordinator {
         appendUserPrompt: true,
         profile,
         expectedGeneration: generation,
-        workspaceSelected: access?.workspaceSelected,
         fileSource: access?.fileSource,
+        sharedAgentTask: access?.sharedAgentTask,
         delegation: access?.delegation,
+        workspaceFiles: access?.workspaceFiles,
         scheduleAccess: access?.schedules === true,
+        workspaceRequestId: access?.schedules ? command.workspaceRequestId : undefined,
       })
     } catch (error) {
       // Nothing was started for this message: keep it rather than drop it.
@@ -2193,6 +2229,7 @@ export class AgentCoordinator {
       modelOptions: command.modelOptions,
       permissionMode: command.permissionMode,
       scheduleAccess: access?.schedules === true,
+      workspaceRequestId: access?.schedules ? command.workspaceRequestId : undefined,
     })
     if (rawCommand.steer === true && originalRun && originalRun === this.getActiveRunId(command.chatId)
         && this.nativeCodexChat(command.chatId)) {
@@ -2265,9 +2302,21 @@ export class AgentCoordinator {
         return { status: "superseded" }
       }
       try {
+        const access = this.workspaceContext(chatId)
+        const grant = message.workspaceRequestId
+        const owner = access && "chain" in access && access.ownerSession && access.chain.length === 1 ? access : undefined
+        const files = owner && grant && message.scheduleAccess && grant === this.workspaceSession?.(chatId)
+          ? message.attachments.filter(file => file.uploadDigest) : []
+        const hint = files.length ? "\n<stillon-workspaces>" + taskFileInstructions(files) + "</stillon-workspaces>" : ""
         const result = await steer({ chatId, expectedTurnId, clientUserMessageId: message.id,
-          content: buildPromptText(message.content, message.attachments) })
+          content: buildPromptText(message.content + hint, message.attachments) })
         if (result.turnId !== expectedTurnId) throw new Error("Unexpected Codex reply")
+        // Only publish new file choices to this same live turn after confirmed delivery.
+        if (owner && files.length && grant && current() && this.workspaceContext(chatId) === owner &&
+            grant === this.workspaceSession?.(chatId)) {
+          const previous = owner.workspaceFiles?.grant === grant ? owner.workspaceFiles.attachments : []
+          owner.workspaceFiles = { grant, attachments: [...previous, ...files] }
+        }
       } catch (error) {
         if (error instanceof Error && (/no active turn|active turn.*(?:mismatch|different)|turn (?:is )?(?:not found|completed|finished)|not steerable|compacting/i.test(error.message))) {
           await this.store.updateQueuedMessage(chatId, message.id, { deliveryUnconfirmed: false })
@@ -2811,6 +2860,22 @@ export class AgentCoordinator {
       run.then(() => undefined, () => undefined),
     )
     return await run
+  }
+
+  clearPromptPredictions() {
+    this.codexManager.clearPromptPredictions?.()
+  }
+
+  async predictPrompt(chatId: string, resultId: string): Promise<string | null> {
+    const eligible = () => {
+      const chat = this.store.getChat(chatId)
+      return chat?.provider === "codex" && !chat.archivedAt && chat.codexTransport === "app-server" && chat.lastTurnOutcome === "success"
+        && !!this.store.getProject(chat.projectId) && !this.isChatBusy(chatId) && !this.drainingStreams.has(chatId)
+        && !this.workspaceGrant?.(chatId) && !this.store.getQueuedMessages(chatId).length && this.codexPredictionsEnabled?.() === true
+    }
+    if (!eligible()) return null
+    const text = await this.codexManager.predictPrompt?.(chatId, resultId)
+    return text && eligible() ? text : null
   }
 
   private getCodexActiveTurnId(chatId: string): string | null {

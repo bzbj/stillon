@@ -2,13 +2,18 @@ import { chmod, copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile }
 import path from "node:path"
 import pkg from "../package.json"
 import { artifactName, BUNDLE_FILE, bundleFiles, bunRelativePath, sha256, validateBundle, type ReleaseArtifact, type RuntimeBundle } from "../src/server/distribution/bundle"
-import { updateTarget } from "../src/server/updater/model"
+import { PROFILE_CONTRACT, PROFILE_CONTRACT_FILE } from "../src/server/distribution/profile-contract"
+import { WEB_UI_CONFIG, webUIChannel } from "../src/server/distribution/web-ui-package"
+import { desktopTag, updateTarget } from "../src/server/updater/model"
 import transportComponents from "../src/server/connect/frp-components.json"
 import { downloadTransport, readTransportArchive, transportBinary, TRANSPORT_DESCRIPTOR, validateTransportComponent } from "../src/server/connect/transport-component"
 import { CLAUDE_COMPONENT_DESCRIPTOR, claudeComponentFromLock } from "../src/server/claude-component"
 import { desktopConnectConfig } from "../src/server/connect/config"
 import { buildBundledIntegrations } from "./build-integrations"
 
+// The permission helper has its own release cycle. App version bumps must
+// not invalidate the signed helper and force a launchd registration change.
+const macosAgentVersion = "1.0.0"
 const repository = path.resolve(import.meta.dir, "..")
 const macosSignIdentity = process.env.STILLON_REQUIRE_SIGNING === "1" ? process.env.MACOS_SIGN_IDENTITY : undefined
 const output = path.join(repository, "dist", "desktop")
@@ -16,6 +21,7 @@ const runtime = path.join(output, "payload")
 const release = path.join(output, "release")
 const target = updateTarget()
 // Validate publication inputs before dependency downloads or artifact creation.
+const shortVersion = desktopTag(pkg.version).slice(1).split("-")[0].split(".").slice(0, 3).join(".")
 const connectConfig = desktopConnectConfig(process.env)
 
 async function run(command: string[], cwd = repository) {
@@ -70,7 +76,7 @@ async function buildMacInstaller() {
 <key>CFBundleIdentifier</key><string>com.bzbj.stillon.desktop</string>
 <key>CFBundleIconFile</key><string>StillOn.icns</string>
 <key>CFBundleExecutable</key><string>StillOn</string><key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>${pkg.version.split(".").slice(0, 3).join(".")}</string>
+<key>CFBundleShortVersionString</key><string>${shortVersion}</string>
 <key>CFBundleVersion</key><string>${process.env.GITHUB_RUN_NUMBER ?? "1"}</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string><key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/></dict></plist>\n`)
@@ -105,7 +111,7 @@ async function buildWindowsInstaller() {
   const config = path.join(app, "StillOn.exe.config")
   await copyFile(path.join(repository, "packaging/windows/StillOn.exe.config"), config)
   const configHash = sha256(await readFile(config))
-  await run([compiler, "/nologo", "/win32manifest:packaging/windows/Launcher.manifest", "/codepage:65001", "/target:winexe", "/platform:anycpu", `/win32icon:${path.join(repository, "packaging", "windows", "StillOn.ico")}`, "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", "/reference:System.Web.Extensions.dll", `/out:${path.join(app, "StillOn.exe")}`, path.join(repository, "packaging", "windows", "Launcher.cs")])
+  await run([compiler, "/nologo", "/win32manifest:packaging/windows/Launcher.manifest", "/codepage:65001", "/target:winexe", "/platform:anycpu", `/win32icon:${path.join(repository, "packaging", "windows", "StillOn.ico")}`, "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", "/reference:System.Web.Extensions.dll", `/out:${path.join(app, "StillOn.exe")}`, path.join(repository, "packaging", "windows", "Launcher.cs"), path.join(repository, "packaging", "windows", "InstalledPayload.cs")])
   const iscc = process.env.ISCC_PATH ?? "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"
   const signing: string[] = []
   if (process.env.STILLON_REQUIRE_SIGNING === "1") {
@@ -124,7 +130,8 @@ async function buildWindowsInstaller() {
   const launcherBytes = (await Bun.file(path.join(app, "StillOn.exe")).stat()).size
     + (await Bun.file(path.join(app, "connect-seed", "frpc.exe")).stat()).size * 2
   const setupMB = Math.ceil((bytes + reserve + launcherBytes) / 1048576)
-  await run([iscc, ...signing, `/DConfigHash=${configHash}`, `/DRuntimeSpace=${reserve}`, `/DSetupMB=${setupMB}`, `/DLauncherHash=${launcherHash}`, `/DBundleHash=${bundleHash}`, `/DAppVersion=${pkg.version}`, `/DAppArch=${target.architecture}`, `/DUnsignedSuffix=${process.env.STILLON_REQUIRE_SIGNING === "1" ? "" : "-unsigned"}`, `/DPayloadDir=${app}`, `/DOutputDir=${release}`, path.join(repository, "packaging", "windows", "stillon.iss")])
+  await run([iscc, ...signing, `/DConfigHash=${configHash}`, `/DRuntimeSpace=${reserve}`, `/DSetupMB=${setupMB}`, `/DLauncherHash=${launcherHash}`, `/DBundleHash=${bundleHash}`,
+    `/DBunHash=${files["runtime/bun.exe"].sha256}`, `/DEntryHash=${files["bin/desktop"].sha256}`, `/DAppVersion=${pkg.version}`, `/DAppArch=${target.architecture}`, `/DUnsignedSuffix=${process.env.STILLON_REQUIRE_SIGNING === "1" ? "" : "-unsigned"}`, `/DPayloadDir=${app}`, `/DOutputDir=${release}`, path.join(repository, "packaging", "windows", "stillon.iss")])
 }
 
 async function main() {
@@ -183,7 +190,7 @@ async function main() {
     await buildMacIcon(path.join(output, "StillOn.icns"))
     await copyFile(path.join(output, "StillOn.icns"), path.join(contents, "Resources/StillOn.icns"))
     await run(["/usr/bin/clang", "-Wall", "-Wextra", "-Werror", "-mmacosx-version-min=13.0", "packaging/macos/agent-helper.c", "-o", path.join(contents, "MacOS/StillOn Agent")])
-    await writeFile(path.join(contents, "Info.plist"), (await readFile("packaging/macos/agent-helper-Info.plist", "utf8")).replaceAll("__VERSION__", pkg.version.split(".").slice(0, 3).join(".")))
+    await writeFile(path.join(contents, "Info.plist"), (await readFile("packaging/macos/agent-helper-Info.plist", "utf8")).replaceAll("__VERSION__", macosAgentVersion))
     await run(["/usr/bin/codesign", "--force", ...(macosSignIdentity ? ["--options", "runtime", "--timestamp"] : []), "--identifier", "com.bzbj.stillon.agent", "--sign", macosSignIdentity ?? "-", app])
     await run(["/usr/bin/codesign", "--verify", "--strict", app])
   }
@@ -200,7 +207,10 @@ async function main() {
     }
   }
   const revision = await capture(["git", "rev-parse", "HEAD"])
+  const webUI = webUIChannel(process.env.STILLON_WEB_UI_FEED, process.env.STILLON_WEB_UI_PUBLIC_KEY, { version: pkg.version, revision })
+  if (webUI) await writeFile(path.join(runtime, WEB_UI_CONFIG), JSON.stringify(webUI) + "\n")
   const buildId = `${pkg.version}-${revision.slice(0, 12)}-${target.platform}-${target.architecture}`
+  await writeFile(path.join(runtime, PROFILE_CONTRACT_FILE), PROFILE_CONTRACT)
   const bundle: RuntimeBundle = { schema: 1, version: pkg.version, buildId, revision, ...target,
     bunVersion: Bun.version, minimumUpdaterProtocol: 1, files: await bundleFiles(runtime) }
   validateBundle(bundle)

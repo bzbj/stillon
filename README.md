@@ -33,6 +33,11 @@ Your workspaces, credentials, processes, and chat history stay on your computer.
 
 [Read the StillOn User Guide](docs/user-guide/en/index.md) for installation, remote access, and messaging apps.
 
+**Using Codex on your Mac or Windows PC?** Choose [Install](INSTALL.md),
+[Upgrade](UPGRADE.md), or [Repair](REPAIR.md). Copy the prompt into the Codex
+app or CLI on the computer that runs StillOn. Keep Codex open outside StillOn
+so it can check the result even if StillOn restarts.
+
 ## Release status
 
 StillOn is currently a **source-available public beta**. The supported launch scope is intentionally narrower than the long-term product:

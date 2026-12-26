@@ -1,6 +1,8 @@
 import { getWindowsServicePaths, encodeWindowsPowerShell } from "../service/windows"
 import type { ServiceCommandRunner, ServiceLaunchSpec } from "../service/types"
 import { checkTaskAccess } from "../updater/windows-task-access"
+import { assertCommandSucceeded } from "../service/types"
+import { stopWindowsEncodedProcesses } from "../updater/processes"
 
 // The transition worker runs without elevation even when setup was elevated.
 // Never silently weaken the registered task or save an unrestorable snapshot.
@@ -59,4 +61,27 @@ export async function disableCompletedSetup(run: ServiceCommandRunner, expected:
   const result = await run("schtasks.exe", ["/Change", "/TN", "StillOn Setup", "/Disable"])
   if (result.code !== 0 || result.signal)
     throw Error("Windows could not disable the completed StillOn Setup task. Ask an administrator to disable this legacy task in Task Scheduler and retry. The current service was not stopped.")
+}
+
+/** Prevent a logon or restart trigger from reviving a supervisor after its
+ * application paused. The encoded command identifies the registered owner.
+ * Preserve the parent until its verified descendants are stopped. */
+export async function suspendRegisteredTask(run: ServiceCommandRunner, name: "StillOn" | "StillOn Updater",
+  commands: (string | undefined)[], stop = stopWindowsEncodedProcesses) {
+  const owners = new Set(commands.filter((value): value is string => !!value && /^[A-Za-z0-9+/=]{32,}$/.test(value)))
+  const query = await run("schtasks.exe", ["/Query", "/TN", name, "/XML"])
+  assertCommandSucceeded("Inspect StillOn service before stopping it", query)
+  const actions = [...query.stdout.matchAll(/<Arguments>([^<]+)<\/Arguments>/gi)]
+  const executables = [...query.stdout.matchAll(/<Command>([^<]+)<\/Command>/gi)]
+  const expected = actions[0]?.[1]?.trim().match(/^--headless powershell\.exe -NoLogo (?:-WindowStyle Hidden )?-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ([A-Za-z0-9+/=]+)$/i)?.[1]
+  if (actions.length !== 1 || executables.length !== 1 || executables[0][1].trim().toLowerCase() !== "conhost.exe" ||
+      !expected || !owners.has(expected)) throw Error("The registered " + name + " action changed. No process was stopped.")
+  checkRollbackLevel(name, query.stdout)
+  if (!/<Settings>[\s\S]*?<Enabled>false<\/Enabled>/i.test(query.stdout)) {
+    assertCommandSucceeded("Suspend the verified " + name + " task",
+      await run("schtasks.exe", ["/Change", "/TN", name, "/Disable"]))
+  }
+  // An interrupted replacement can leave both the old and new supervised trees.
+  // Both identities come from this transaction, never from process names.
+  for (const command of owners) await stop(command)
 }

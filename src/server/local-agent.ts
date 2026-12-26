@@ -1,3 +1,5 @@
+import { withTransferredFiles } from "./workspace-files"
+import type { Transfer } from "./workspace-packet"
 import { workspaceCatalog } from "./workspace-description"
 import { conversationId, controlInput, controlCommand, messagesInput, listInput } from "./conversation-api"
 import type { RemoteOperations } from "./connect/operations"
@@ -74,7 +76,8 @@ export async function agentOperation(
   receipts: RemoteOperations,
   caller: string,
   conversations: boolean,
-  parent?: { chat: string; context: Delegation },
+  parent?: { chat: string; context: Delegation; valid: () => boolean },
+  transfer?: Transfer,
 ) {
   const route = url.pathname.slice("/api/agent/v1/".length)
   if (req.method === "GET" && route === "workspaces")
@@ -110,6 +113,7 @@ export async function agentOperation(
     if (Number(req.headers.get("content-length") ?? Infinity)>65536) return reply({error:"BODY_TOO_LARGE"},413)
     const parsed = controlInput.safeParse(await req.json().catch(()=>null))
     if (!parsed.success) return reply({error:"INVALID_CONTROL"},400)
+    if (parent && !parent.valid()) return reply({error:"DELEGATION_ENDED"},403)
     const {operationId:id,workspaceId,conversationId} = parsed.data
     const chat = store.getChat(conversationId)
     if (!store.getProject(workspaceId) || !chat || chat.archivedAt || chat.projectId !== workspaceId)
@@ -157,13 +161,14 @@ export async function agentOperation(
       return reply({ error: "BODY_TOO_LARGE" }, 413)
     const parsed = input.safeParse(await req.json().catch(() => null))
     if (!parsed.success) return reply({ error: "INVALID_TASK" }, 400)
+    if (parent && !parent.valid()) return reply({error:"DELEGATION_ENDED"},403)
     const { workspaceId, requestId, text, provider, continueTaskId } = parsed.data
     if (!store.getProject(workspaceId)) return reply({ error: "WORKSPACE_NOT_FOUND" }, 404)
     const selected = parsed.data.conversationId
     if (selected && !conversations) return reply({error:"CONVERSATION_ACCESS_REQUIRED"},403)
     if (selected && continueTaskId) return reply({error:"INVALID_TASK"},400)
     const id = randomUUID()
-    const fingerprint = digest(JSON.stringify([workspaceId, text, provider, ...(selected ? [{conversationId:selected}] : continueTaskId ? [continueTaskId] : [])])).toString("hex")
+    const fingerprint = digest(JSON.stringify([workspaceId, text, provider, ...(transfer?[transfer.files]:[]), ...(selected ? [{conversationId:selected}] : continueTaskId ? [continueTaskId] : [])])).toString("hex")
     const task = events.reserveTask(caller, id, requestId, workspaceId, fingerprint)
     if (task.fingerprint !== fingerprint) return reply({ error: "TASK_REQUEST_CONFLICT" }, 409)
     let chatId: string | undefined
@@ -187,11 +192,16 @@ export async function agentOperation(
     if (task.id === id) {
       try {
         const command = { type: "chat.send" as const, projectId: workspaceId, content: text, provider, chatId, ...(chatId ? { requireIdle: true } : {}) }
+        if (transfer && !parent) throw Error("ATTACHMENTS_REQUIRE_OWNER")
         const sent = parent
-          ? await agent.delegate(parent.chat, parent.context, command)
+          ? transfer ? await withTransferredFiles(store.getProject(workspaceId)!,transfer,
+              ()=>parent.valid() && !!store.getProject(workspaceId),
+              attachments=>agent.delegate(parent.chat,parent.context,{...command,attachments}))
+            : await agent.delegate(parent.chat, parent.context, command)
           : await agent.send(command)
         if (!("runId" in sent) || !sent.runId) return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
         events.acceptTask(id, sent.chatId, sent.runId)
+        if (parent) events.inboxChanged(sent.chatId)
       } catch (error) {
         if (error instanceof DelegationBusyError) {
           events.releaseUnstartedTask(id)
@@ -214,21 +224,24 @@ export async function agentOperation(
       return reply({ ...detail, state: last?.type === "input.required" ? "input_required" : "running" })
     const state = last.type.slice(4)
     if (state === "cancelled") return reply({ ...detail, state, text: "", takenOver:task.takenOver })
-    let page = await store.getRecentMessagesPage(task.chat, 20, 256 * 1024)
-    let answer: string | undefined, summary: string | undefined
-    while (true) {
-      for (const m of page.messages) {
-        if (m._id === task.answer && m.kind === "assistant_text") answer = m.text
-        if (m._id === last.message && m.kind === "result") summary = m.result ?? ""
-      }
-      if (!page.olderCursor || (summary !== undefined && (!task.answer || answer !== undefined))) break
-      page = await store.getMessagesPageBefore(task.chat, page.olderCursor, 20)
-    }
-    return reply({
-      ...detail,
-      state,
-      text: state === "completed" ? answer || summary || "" : summary || answer || "",
-    })
+    return reply({...detail,state,text:await taskText(store,task.chat,last,task.answer)})
   }
   return reply({ error: "NOT_FOUND" }, 404)
+}
+
+// Resolve on the host. Only the task's answer leaves this device, even
+// when newer conversations have pushed it many pages back.
+export async function taskText(store:EventStore, chat:string, last:{type:string;message:string}, answerId:string|null) {
+  if (last.type === "run.cancelled") return ""
+  let page = await store.getRecentMessagesPage(chat, 20, 256 * 1024)
+  let answer: string | undefined, summary: string | undefined
+  while (true) {
+    for (const m of page.messages) {
+      if (m._id === answerId && m.kind === "assistant_text") answer = m.text
+      if (m._id === last.message && m.kind === "result") summary = m.result ?? ""
+    }
+    if (!page.olderCursor || (summary !== undefined && (!answerId || answer !== undefined))) break
+    page = await store.getMessagesPageBefore(chat, page.olderCursor, 20)
+  }
+  return last.type === "run.completed" ? answer || summary || "" : summary || answer || ""
 }

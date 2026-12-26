@@ -78,7 +78,7 @@ export function createIgnoreFilter(root: string, gitAvailable = hasCommand("git"
   }
 }
 
-export async function handleProjectTree(req: Request, url: URL, store: EventStore) {
+export async function handleProjectTree(req: Request, url: URL, store: EventStore, page?: {offset:number;query?:string}) {
   const match = /^\/api\/projects\/([^/]+)\/tree$/.exec(url.pathname)
   if (!match) return
   const respond = (body: ProjectTreeResponse | { error: string }, status = 200, extra?: Record<string, string>) => {
@@ -146,12 +146,15 @@ export async function handleProjectTree(req: Request, url: URL, store: EventStor
     const candidates = visible.filter(entry => entry !== null)
     const ignoreName = (entry: typeof candidates[number]) => entry.kind === "directory" && !entry.symlink ? `${entry.name}/` : entry.name
     const ignoredNames = await ignored(canonicalPath, candidates.map(ignoreName))
-    const sorted = candidates.filter(entry => !ignoredNames.has(ignoreName(entry)))
+    const query = page?.query?.toLowerCase()
+    const sorted = candidates.filter(entry => !ignoredNames.has(ignoreName(entry)) && (!query || entry.name.toLowerCase().includes(query)))
     sorted.sort((a, b) => a.kind === b.kind
       ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
       : a.kind === "directory" ? -1 : 1)
 
-    const entries = await mapInBatches(sorted.slice(0, PROJECT_TREE_MAX_ENTRIES), async (entry): Promise<ProjectTreeEntry | null> => {
+    const start = page?.offset ?? 0
+    const end = start + (page ? 30 : PROJECT_TREE_MAX_ENTRIES)
+    const entries = await mapInBatches(sorted.slice(start, end), async (entry): Promise<ProjectTreeEntry | null> => {
       try {
         const file = await realpath(path.join(directory, entry.name))
         if (!isWithinPreviewDirectory(root, file) || isHiddenTreePath(path.relative(root, file).split(path.sep).join("/"))) return null
@@ -162,7 +165,8 @@ export async function handleProjectTree(req: Request, url: URL, store: EventStor
         return null
       }
     })
-    return respond({ path: relativePath, entries: entries.filter(entry => entry !== null), truncated: sorted.length > PROJECT_TREE_MAX_ENTRIES })
+    return respond({ path: relativePath, entries: entries.filter(entry => entry !== null), truncated: sorted.length > end,
+      ...(page ? {nextOffset:sorted.length > end ? end : null} : {}) })
   } catch {
     return notFound()
   }

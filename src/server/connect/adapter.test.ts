@@ -13,6 +13,7 @@ test("adapter requires a signed lease and streams multipart uploads without expo
     expect(Number(request.headers.get(REMOTE_EXPIRY_HEADER))).toBeGreaterThan(Date.now())
     expect(Number(request.headers.get(REMOTE_EXPIRY_HEADER))).toBeLessThanOrEqual(Date.now() + 10_000)
     expect(request.headers.get("cookie")).toBeNull()
+    expect(request.headers.get("x-stillon-local-shared-task")).toBeNull()
     const form = await request.formData(), file = form.get("files") as File
     return Response.json({ size: file?.size, name: file?.name })
   } })
@@ -24,7 +25,7 @@ test("adapter requires a signed lease and streams multipart uploads without expo
     for (let i = 0; i < 35; i++) {
       const size = i === 0 ? 20 * 1024 * 1024 : 64 * 1024
       const form = new FormData(); form.append("files", new File([new Uint8Array(size)], "sample.bin"))
-      const response = await fetch(url, { method: "POST", headers: { "x-stillon-connect-lease": signLease(lease(), keys.privateKey), Cookie: "should-not-pass=true" }, body: form })
+      const response = await fetch(url, { method: "POST", headers: { "x-stillon-connect-lease": signLease(lease(), keys.privateKey), "x-stillon-local-shared-task":"untrusted", Cookie: "should-not-pass=true" }, body: form })
       expect(response.status).toBe(200)
       expect(await response.json()).toEqual({ size, name: "sample.bin" })
     }
@@ -88,4 +89,65 @@ test("source file access requires a same-owner, workspace-bound socket lease", (
   expect(verify({ workspaceId: undefined })).toBeNull()
   expect(verify({ path: "/api/files" })).toBeNull()
   expect(verify({ fileSource: "bad:scope" })).toBeNull()
+})
+
+test("only a signed task read can carry a shared reply membership to the workspace", async () => {
+  const keys = newDeviceKeys()
+  const hostId = randomId(), member = randomId()
+  const header = "x-stillon-local-task-reply-member"
+  const target = Bun.serve({port:0, hostname:"127.0.0.1", fetch: request => Response.json(request.headers.get(header))})
+  const adapter = startRemoteAdapter({targetOrigin: `http://127.0.0.1:${target.port}`, publicKey:keys.publicKey, localSecret:randomToken(), hostId, epoch:1, generation:1})
+  const path = "/api/projects/demo/agent-read/events?chat=child&taskRun=run&follow=1"
+  const lease: AccessLease = {
+    v:1, id:randomId(), hostId, sessionId:"session", parentId:"parent", ownerId:"owner", actorId:"guest",
+    workspaceId:"demo", epoch:1, generation:1, method:"GET", path, issuedAt:Date.now(), expiresAt:Date.now()+10000,
+  }
+  const read = (scope: Partial<AccessLease>, route = path) =>
+    fetch(`http://127.0.0.1:${adapter.port}${route}`, {
+      headers: {"x-stillon-connect-lease":signLease({...lease,...scope},keys.privateKey), [header]:randomId()},
+    })
+  try {
+    expect(await (await read({})).json()).toBeNull()
+    const authorized = {taskReplyMember:member}
+    expect(await (await read(authorized)).json()).toBe(member)
+    expect((await read(authorized,path+"-other")).status).toBe(403)
+    for (const scope of [{actorId:"owner"},{workspaceId:"other"},{taskReplyMember:"invalid"}])
+      expect((await read({...authorized,...scope})).status).toBe(403)
+    expect((await read({...authorized,path:"/ws"},"/ws")).status).toBe(403)
+  } finally {
+    await adapter.stop()
+    await target.stop(true)
+  }
+})
+
+test("an attachment lease binds the exact project, HTTP method and packet digest",()=>{
+  const keys = newDeviceKeys()
+  const lease:AccessLease={
+    v:1,id:randomId(),hostId:randomId(),sessionId:"session",parentId:"parent",ownerId:"owner",
+    actorId:"member",workspaceId:"project",epoch:1,generation:1,method:"POST",
+    taskUpload:"a".repeat(64),path:"/api/projects/project/agent-task",issuedAt:Date.now(),expiresAt:Date.now()+10000,
+  }
+  const verify=(patch:Partial<AccessLease>)=>verifyLease(signLease({...lease,...patch},keys.privateKey),keys.publicKey)
+  expect(verify({})?.taskUpload).toBe(lease.taskUpload)
+  expect(verify({workspaceId:"other"})).toBeNull()
+  expect(verify({method:"GET"})).toBeNull()
+  expect(verify({taskUpload:"bad"})).toBeNull()
+  expect(verify({path:"/api/projects/project/uploads"})).toBeNull()
+})
+
+test("a shared agent submission requires a signed cross-account task socket and operation ID", () => {
+  const keys = newDeviceKeys()
+  const sharedTaskOperationId = Date.now() + "-" + crypto.randomUUID()
+  const lease: AccessLease = {
+    v: 1, id: randomId(), hostId: randomId(), sessionId: "s", parentId: "p", ownerId: "owner",
+    actorId: "member", workspaceId: "target", epoch: 1, generation: 1, method: "GET", path: "/ws",
+    issuedAt: Date.now(), expiresAt: Date.now() + 10000, sharedTaskOperationId,
+  }
+  const verify = (patch: Partial<AccessLease>) =>
+    verifyLease(signLease({ ...lease, ...patch }, keys.privateKey), keys.publicKey)
+  expect(verify({})?.sharedTaskOperationId).toBe(sharedTaskOperationId)
+  for (const patch of [{ actorId: "owner" }, { workspaceId: undefined }, { actorId: undefined },
+    { path: "/api/workspace-sharing" }, { method: "POST" }, { sharedTaskOperationId: "bad" }])
+    expect(verify(patch)).toBeNull()
+  expect(verify({ sharedTaskOperationId: undefined })).not.toBeNull()
 })

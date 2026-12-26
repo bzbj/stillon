@@ -33,6 +33,12 @@ static partial class Launcher {
     }
   }
   static async Task Exercise(Form form, Label progress, Checklist list) {
+    string[] versions = { "0.9.7.2", "0.9.8-beta.1", "0.9.8-beta.2", "0.9.8-beta.10", "0.9.8", "0.9.8.1" };
+    for (int i = 0; i < versions.Length; i++)
+      for (int j = 0; j < versions.Length; j++)
+        if (InstalledPayload.Newer(versions[i], versions[j]) != (i > j)) throw new Exception("Wrong upgrade prompt");
+    if (!InstalledPayload.RequiresPreview("0.8.10.2", versions[1]) || InstalledPayload.RequiresPreview("0.8.10.3", versions[1]))
+      throw new Exception("Wrong bridge decision for Beta");
     string lines = "STILLON_DESKTOP_STEP: plan upgrade\nSTILLON_DESKTOP_STEP: copy\n" +
       "STILLON_DESKTOP_PROGRESS: Copying 127 of 200 local files...\n";
     using (var input = new StreamReader(new MemoryStream(Encoding.UTF8.GetBytes(lines)), Encoding.UTF8)) {
@@ -48,7 +54,15 @@ static partial class Launcher {
     list.Advance("plan upgrade");
     list.Advance("direct");
     list.Advance("reuse");
+    Guid tx = Guid.NewGuid();
+    list.Advance("waiting-for-idle " + tx.ToString("D"));
+    if (list.Waiting != tx) throw new Exception("Waiting action has the wrong transaction");
+    progress.Text = "Waiting for conversations with a spinner to finish. You can continue working or install later.";
+    Capture(form, "waiting");
+    list.Advance("waiting-for-idle ../another");
+    if (list.Waiting.HasValue) throw new Exception("Invalid waiting action");
     list.Advance("starting");
+    if (list.Waiting.HasValue) throw new Exception("Install later still available after pause");
     progress.Text = "Starting the updated StillOn service...";
     Capture(form,"direct");
     list.Advance("rolling-back");

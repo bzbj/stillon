@@ -368,6 +368,26 @@ try {
   }
   checks.push("Debug statistics opt-in: saves in each entry survive reciprocal reloads")
   const settingsFile = path.join(server.store.dataDir, "settings.json")
+  const confirmed = await Bun.file(settingsFile).text()
+  const damaged = '{"machineName":"unfinished",'
+  try {
+    await writeFile(settingsFile, damaged)
+    for (const [i, p] of pages.entries()) {
+      await settings(p, i, "appearance")
+      await p.getByRole("alert").filter({ hasText: "repair or rename settings.json" }).waitFor()
+      await p.getByRole("switch", { name: "Debug session statistics", exact: true }).click()
+      await p.getByRole("alert").filter({ hasText: "Unable to save. Try again." }).waitFor()
+      assert.equal(await Bun.file(settingsFile).text(), damaged)
+      await p.reload()
+      await p.getByRole("alert").filter({ hasText: "repair or rename settings.json" }).waitFor()
+      assert.equal(await Bun.file(settingsFile).text(), damaged)
+      await p.screenshot({ path: path.join(output, entries[i]!.name + "-damaged-settings.png") })
+    }
+  } finally { await writeFile(settingsFile, confirmed) }
+  for (const p of pages) {
+    await p.getByRole("alert").filter({ hasText: "repair or rename settings.json" }).waitFor({ state: "hidden" })
+  }
+  checks.push("Damaged settings stay untouched after a failed save and reload, and the warning clears after repair")
   await rename(settingsFile, settingsFile + ".backup")
   await mkdir(settingsFile)
   try {

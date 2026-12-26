@@ -49,7 +49,7 @@ import type {
 function scopedAppSettings(settings: AppSettingsSnapshot, workspaceId?: string): AppSettingsSnapshot {
   if (!workspaceId) return settings
   const only = <T>(values: Record<string, T> | undefined) => Object.fromEntries(Object.entries(values ?? {}).filter(([id]) => id === workspaceId))
-  return { ...settings, browserSettingsMigrated: true, defaultProjectId: workspaceId, workspaceCollapsed: only(settings.workspaceCollapsed), workspaceCollapseVersions: only(settings.workspaceCollapseVersions),
+  return { ...settings, codexPromptPredictions: false, browserSettingsMigrated: true, defaultProjectId: workspaceId, workspaceCollapsed: only(settings.workspaceCollapsed), workspaceCollapseVersions: only(settings.workspaceCollapseVersions),
     quickCommands: settings.quickCommands ? { ...settings.quickCommands, workspaces: only(settings.quickCommands.workspaces) } : undefined }
 }
 
@@ -131,8 +131,10 @@ function countSubscriptionsByTopic(ws: ServerWebSocket<ClientState>) {
 }
 
 export interface ClientState {
+  sharedTaskOperationId?: string
   fileSource?: string
   canManageSchedules?: boolean
+  canReadWorkspaceInbox?: boolean
   chunkTransport?: boolean
   transport?: SocketTransport
   canOpenHostFiles?: boolean
@@ -1123,7 +1125,19 @@ export function createWsRouter({
     }
   }
 
-  function pushTerminalEvent(terminalId: string, event: Extract<ServerEnvelope, { type: "event" }>["event"]) {
+  function pushWorkspaceChange(chatId: string) {
+    for (const ws of sockets) {
+      if (!ws.data.canReadWorkspaceInbox || ws.data.workspaceId) continue
+      for (const [id, topic] of ws.data.subscriptions) {
+        if (topic.type !== "chat" || topic.chatId !== chatId || topic.workspaceEvents !== 1) continue
+        // A stale socket must never affect a task receipt or consent change.
+        try { sendEnvelope(ws, { v: PROTOCOL_VERSION, type: "event", id, event: { type: "workspace.changed" } }) }
+        catch { /* The owner will refresh when the chat reconnects. */ }
+      }
+    }
+  }
+
+  function pushTerminalEvent(terminalId: string, event: import("../shared/protocol").TerminalEvent) {
     for (const ws of sockets) {
       for (const [id, topic] of ws.data.subscriptions.entries()) {
         if (topic.type !== "terminal" || topic.terminalId !== terminalId) continue
@@ -1162,7 +1176,8 @@ export function createWsRouter({
     })
   })
 
-  const disposeAppSettingsEvents = resolvedAppSettings.onChange(() => {
+  const disposeAppSettingsEvents = resolvedAppSettings.onChange((settings) => {
+    if (!settings.codexPromptPredictions) agent.clearPromptPredictions?.()
     void (async () => {
       for (const ws of sockets) {
         const snapshotSignatures = ensureSnapshotSignatures(ws)
@@ -1303,6 +1318,7 @@ export function createWsRouter({
           return
         }
         case "settings.writeAppSettingsPatch": {
+          if ("codexPromptPredictions" in command.patch && !ws.data.canManageSchedules) throw new Error("OWNER_ONLY")
           const previousNetwork = resolvedAppSettings.getSnapshot().network
           const updatedSettings = await resolvedAppSettings.writePatch(command.patch)
           const snapshot = scopedAppSettings(updatedSettings, ws.data.workspaceId)
@@ -1511,7 +1527,10 @@ export function createWsRouter({
           break
         }
         case "chat.send": {
-          const result = await agent.send(command, { schedules: ws.data.canManageSchedules === true, fileSource: ws.data.fileSource })
+          const result = await agent.send(command, {
+            schedules: ws.data.canManageSchedules === true, fileSource: ws.data.fileSource,
+            sharedAgentTask: Boolean(ws.data.sharedTaskOperationId),
+          })
           const profile = command.clientTraceId && result.chatId
             ? agent.getActiveTurnProfile(result.chatId)
             : null
@@ -1682,6 +1701,7 @@ export function createWsRouter({
     broadcastSnapshots,
     broadcastLocalProjectsSnapshots: () => broadcastFilteredSnapshots({ includeLocalProjects: true }),
     broadcastChatStateImmediately,
+    pushWorkspaceChange,
     scheduleBroadcast,
     scheduleChatStateBroadcast,
     pruneStaleEmptyChats: () => maybePruneStaleEmptyChats(),
@@ -1751,8 +1771,23 @@ export function createWsRouter({
         return
       }
 
+      if (ws.data.sharedTaskOperationId && (ws.data.sharedTaskOperationId !== parsed.id || parsed.command.type !== "chat.send"
+        || parsed.command.chatId || parsed.command.projectId !== ws.data.workspaceId)) {
+        sendEnvelope(ws, { v: PROTOCOL_VERSION, type: "error", id: parsed.id, message: "WORKSPACE_ONLY" }); return
+      }
       if (ws.data.workspaceId && !workspaceCommandAllowed(parsed.command, ws.data.workspaceId, store.state, terminals)) {
         sendEnvelope(ws, { v: PROTOCOL_VERSION, type: "error", id: parsed.id, message: "WORKSPACE_ONLY" }); return
+      }
+      // Read-only, per-result prediction. Keep unsent text out of durable
+      // operation receipts, transcript snapshots and other subscribers.
+      if (parsed.command?.type === "codex.predictPrompt") {
+        const { chatId, resultId } = parsed.command
+        const watching = () => ws.data.canManageSchedules === true && !ws.data.workspaceId && [...ws.data.subscriptions.values()]
+          .some(topic => topic.type === "chat" && topic.chatId === chatId)
+        const result = watching() && typeof resultId === "string" && resultId.length <= 64
+          ? await agent.predictPrompt(chatId, resultId).catch(() => null) : null
+        if (sockets.has(ws)) sendEnvelope(ws, { v: PROTOCOL_VERSION, type: "ack", id: parsed.id, result: watching() ? result : null })
+        return
       }
       if (ws.data.remoteOwnerId && parsed.command.type !== "system.ping") {
         try {

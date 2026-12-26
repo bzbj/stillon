@@ -1,3 +1,4 @@
+import { pack, packetType } from "../workspace-packet"
 import { APP_VERSION } from "../../shared/branding"
 import { jitteredRetryMs } from "../../shared/retry-jitter"
 import { connectorLaunchError } from "./launch-error"
@@ -28,7 +29,12 @@ export class ConnectorError extends Error {
   constructor(public code: string, public status = 503) { super(code) }
 }
 import type {TaskBeat,TaskDelivery} from "../../shared/task-followup"
+import type { RetiredAccess, AccessUpdate } from "../../shared/workspace-target"
 export interface ConnectorOptions {
+  collaboration?: {
+    pending: (device: string) => RetiredAccess[]
+    receive: (device: string, sent: RetiredAccess[], data: AccessUpdate) => void
+  }
   followups?: {
     beat:(device:string)=>TaskBeat
     receive:(device:string, sent:TaskBeat, data:TaskDelivery)=>void
@@ -112,6 +118,7 @@ export async function createConnector(options: ConnectorOptions) {
   let origin: string | null = null
   try { origin = state?.origin ?? (typeof configuredOrigin === "string" ? validOrigin(configuredOrigin) : null) } catch { error = "INVALID_SERVICE_ORIGIN" }
   let supportsTasks=false
+  let supportsCollaboration=false
   let reportsVersion = false
   let status: ConnectLocalStatus["state"] = state?.pendingUnbind ? "revocation-pending" : state?.paused ? "paused" : state?.binding ? "connecting" : state?.enrollment ? "pending" : "unbound"
   let adapter: ReturnType<typeof startRemoteAdapter> | null = null
@@ -245,11 +252,12 @@ export async function createConnector(options: ConnectorOptions) {
   async function startTransport(expectedRevision: number) {
     await transportStopping
     const binary = await executable()
-    const result = await prove<{ clientVersionReporting?: number; taskDelivery?:number; token: string; generation: number; epoch: number; gatewayPublicKey: string; hostOrigin: string;
+    const result = await prove<{ clientVersionReporting?: number; taskDelivery?:number; collaboration?:number; token: string; generation: number; epoch: number; gatewayPublicKey: string; hostOrigin: string;
       tunnel: { hostname: string; port: number; protocol: "wss" | "websocket" }; protocol: number }>("connect", { instanceId, protocol: CONNECT_PROTOCOL, workspaceSharing: 1 })
     if (expectedRevision !== revision || stopped || !state?.binding || state.paused || state.pendingUnbind) return
     reportsVersion = result.clientVersionReporting === 1
     supportsTasks=result.taskDelivery===1
+    supportsCollaboration=result.collaboration===1
     options.followups?.connection(state.binding.hostId,false)
     if (result.protocol !== CONNECT_PROTOCOL) throw new ConnectorError("UPGRADE_REQUIRED")
     await transportStopping
@@ -363,9 +371,13 @@ export async function createConnector(options: ConnectorOptions) {
       const device=state.binding.hostId
       let sent:TaskBeat|undefined
       try{if(supportsTasks)sent=options.followups?.beat(device)}catch{/* Do not interrupt leases. */}
-      const result = await prove<{ taskDelivery?:TaskDelivery; state: "online" | "connecting"; leases: { id: string; token: string }[] }>("heartbeat", {
+      let retired: RetiredAccess[] = []
+      try {
+        if (supportsCollaboration) retired = options.collaboration?.pending(device) ?? []
+      } catch { /* Retry on the next heartbeat. */ }
+      const result = await prove<{ access?:AccessUpdate; taskDelivery?:TaskDelivery; state: "online" | "connecting"; leases: { id: string; token: string }[] }>("heartbeat", {
         ...(reportsVersion ? { clientVersion: APP_VERSION } : {}),
-        instanceId, generation, leases: requested, ...(sent?{taskDelivery:sent}:{}), name: displayName, ...(options.workspaces ? { workspaces: options.workspaces() } : {}),
+        ...(retired.length ? {retired} : {}), instanceId, generation, leases: requested, ...(sent?{taskDelivery:sent}:{}), name: displayName, ...(options.workspaces ? { workspaces: options.workspaces() } : {}),
       })
       if (currentRevision !== revision || stopped) return
       if (heartbeatTransportRevision !== transportRevision) return
@@ -381,6 +393,9 @@ export async function createConnector(options: ConnectorOptions) {
         options.followups?.connection(device,status==="online")
         if(sent && result.taskDelivery)options.followups?.receive(device,sent,result.taskDelivery)
       }catch{/* Unconfirmed batches are redelivered. */}
+      try {
+        if (supportsCollaboration && result.access) options.collaboration?.receive(device,retired,result.access)
+      } catch { /* A missing acknowledgement causes redelivery. */ }
     } catch (caught) {
       if (currentRevision !== revision || stopped) return
       // A failed heartbeat can leave the same tunnel alive. Let the next
@@ -442,7 +457,7 @@ export async function createConnector(options: ConnectorOptions) {
       } catch (error) { sharingCache.invalidate(); throw error }
     },
     supportsTaskDelivery:()=>supportsTasks,
-    async workspaceOperation(payload: Record<string,unknown>, valid: () => boolean) {
+    async workspaceOperation(payload: Record<string,unknown>, valid: () => boolean, transfer?: import("../workspace-packet").Transfer) {
       const source = state
       if (!origin || !source?.binding || source.pendingUnbind) throw new ConnectorError("NOT_BOUND",409)
       const subject = source.binding.hostId
@@ -458,15 +473,15 @@ export async function createConnector(options: ConnectorOptions) {
         check()
         const {challenge} = await post<{challenge:string}>("/api/connect/device/challenge", {subject,action})
         check()
-        return signProof({subject,challenge,action,payload},source.keys.privateKey)
+        return signProof({subject,challenge,action,payload:transfer?{...payload,files:transfer.files}:payload},source.keys.privateKey)
       })
       // Do not hold the heartbeat queue or buffer an attachment in the JSON control client.
       check()
       const response = await fetch(new URL("/api/connect/device/request",origin), {
         method:"POST", redirect:"error", proxy:routing?.proxy ?? "",
         ...(trustedCa ? {tls:{ca:trustedCa}} : {}),
-        headers:{"Content-Type":"application/json"}, body:JSON.stringify(proof),
-        signal:AbortSignal.any([abort.signal,AbortSignal.timeout(payload.operation==="download" ? 120000 : 30000)])
+        headers:{"Content-Type":transfer?packetType:"application/json"}, body:transfer?pack(proof,transfer.bytes):JSON.stringify(proof),
+        signal:AbortSignal.any([abort.signal,AbortSignal.timeout(transfer || payload.operation==="download" ? 120000 : 30000)])
       })
       try { check() } catch (error) { await response.body?.cancel(); throw error }
       return response
@@ -518,6 +533,7 @@ export async function createConnector(options: ConnectorOptions) {
       routing = nextRouting
       status = "unbound"
       supportsTasks = false
+      supportsCollaboration = false
       lastCloudResponseAt = null
       tunnelFailure = null
       error = undefined

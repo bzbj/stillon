@@ -51,7 +51,8 @@ async function matchesController(directory: string, bundle: RuntimeBundle) {
 export async function collect(root: string, state: UpdateState, mode?: Maintenance) {
   const prepared = !!mode && state.phase === "prepared" && state.prepareOnly
   if ((!prepared && state.phase !== "succeeded") || !uuid.test(state.id)) return
-  if (await exists(path.join(root, "request.json"))) return
+  const yieldToInstaller = () => !mode && exists(root + ".desktop-lock")
+  if (await yieldToInstaller() || await exists(path.join(root, "request.json"))) return
   const read = <T>(name: string) => json<T>(path.join(root, name))
   const committed = await read<UpdateState>("state.json")
   if (
@@ -90,14 +91,27 @@ export async function collect(root: string, state: UpdateState, mode?: Maintenan
   await plain(root, transactions)
   const history = new Map<string, UpdateState>()
   const switches = new Map<string, DesktopTransition>()
+  let scanned = 0
   for (const id of await readdir(transactions)) {
+    // Some legacy installations contain tens of thousands of failed requests.
+    // Stop at a safe boundary if a foreground launcher needs the worker lease.
+    if (++scanned % 32 === 0 && await yieldToInstaller()) return
     if (!uuid.test(id)) continue
     const dir = path.join(transactions, id)
     await plain(root, dir)
     const transition = path.join(dir, "desktop-transition.json")
     if (await exists(transition)) {
       const t = await json<DesktopTransition>(transition)
-      if (t.id !== id || !["succeeded", "failed", "rolled-back"].includes(t.phase)) return
+      if (t.id !== id) return
+      if (t.phase === "queued" && id !== state.id && t.oldDeployment.root === root && t.newDeployment.root === root &&
+          managedRelease(root,t.newRuntime) && !await exists(path.join(dir,"journal.json"))) {
+        // Older launchers recorded a draft before winning the publication lease.
+        // The active root transaction was already checked above. Pin all draft
+        // references, but allow unrelated completed switches to retire safely.
+        protectedPaths.push(t.oldRuntime,t.newRuntime,t.oldDeployment.controller,t.newDeployment.controller)
+        continue
+      }
+      if (!["succeeded", "failed", "rolled-back"].includes(t.phase)) return
       if (t.phase === "succeeded") switches.set(id, t)
       else protectedPaths.push(t.oldRuntime, t.newRuntime)
     }
@@ -127,12 +141,16 @@ export async function collect(root: string, state: UpdateState, mode?: Maintenan
     const t = switches.get(row.id)
     if (t && (t.newRuntime !== row.newRuntime || t.oldRuntime !== row.oldRuntime)) return
   }
+  if (await yieldToInstaller()) return
+  // A program-only update must not enumerate, verify, or rotate existing
+  // snapshot contents, even when automatic rotation was enabled previously.
+  const snapshots = mode ?? (committed.reuseProfile ? { action: "packages" as const, selected: new Set<string>(), items: [], completed: false } : undefined)
   await manageSnapshots(root, chain, protectedPaths, async runtime => {
     if (!managedRelease(root, runtime)) return false
     await plain(root, runtime)
     await verifyBundle(runtime, deployment)
     return true
-  }, mode)
+  }, snapshots)
   if (mode) {
     mode.completed = true
     if (mode.action !== "packages") return
@@ -140,6 +158,7 @@ export async function collect(root: string, state: UpdateState, mode?: Maintenan
   const pinned = (dir: string) =>
     contains(deployment.dataRoot, dir) || protectedPaths.some((file) => contains(dir, file))
   for (const row of chain) {
+    if (await yieldToInstaller()) return
     const probe = path.join(transactions, row.id, "probe")
     if ((await exists(probe)) && !pinned(probe)) {
       await plain(root, probe)

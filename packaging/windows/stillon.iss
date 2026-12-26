@@ -102,6 +102,30 @@ begin
   Result := True;
 end;
 
+// Check the bridge with the embedded, read-only helper. Inno has not
+// touched the installed program directory at this point.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  if not Existing and not FileExists(GetEnv('LOCALAPPDATA') + '\StillOn\ManagedUpdates\desktop.json') then Exit;
+  if not HelperReady then begin
+    ExtractTemporaryFile('Storage.exe');
+    HelperReady := True;
+  end;
+  if not Exec(ExpandConstant('{tmp}\Storage.exe'), '--check-upgrade {#AppVersion}',
+      ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) then begin
+    Result := 'StillOn could not check the installation. Check access to your installation drive and try again.';
+    Exit;
+  end;
+  if Code = 3 then
+    Result := 'Install and open StillOn 0.8.11 Preview 3 (0.8.10.3) once before upgrading to {#AppVersion}.' + #13#10 +
+      'https://stillon.cc/setup/preview-3/' + #13#10 + 'Your installed version has been kept.'
+  else if Code <> 0 then
+    Result := 'StillOn could not check your original storage. Reconnect the drive and retry.';
+end;
+
 procedure InitializeWizard();
 var
   Home, Requested: String;
@@ -122,7 +146,7 @@ begin
   if Locked then begin
     if Requested <> '' then RaiseException('Keep the current drive to preserve your conversations.');
     WizardForm.WelcomeLabel2.Caption := 'StillOn will keep your existing storage location and conversations.' + #13#10#13#10 +
-      'Allow about {#SetupMB} MB for setup, plus room for backups and future conversations.' + #13#10#13#10 +
+      'Allow about {#SetupMB} MB for setup. Compatible upgrades keep data in place. Migrations may need extra space.' + #13#10#13#10 +
       'Keep your computer on until the update finishes.';
     Exit;
   end;
@@ -150,22 +174,22 @@ end;
 // checks ownership and handles a stopped service. Never elevate a user copy.
 function InitializeSetup(): Boolean;
 var
-  Base, Launcher, Manifest: String;
+  Base, Launcher: String;
   ResultCode: Integer;
 begin
   Result := True;
   if WizardSilent or IsAdmin or FileExists(GetEnv('USERPROFILE') + '\.stillon-location') then Exit;
   Base := ExpandConstant('{localappdata}\Programs\StillOn');
   Launcher := Base + '\StillOn.exe';
-  Manifest := Base + '\payload\stillon-bundle.json';
   if not FileExists(ExpandConstant('{localappdata}\StillOn\ManagedUpdates\desktop.json')) then Exit;
   if not FileExists(Base + '\StillOn.exe.config') then Exit;
   if CompareText(GetSHA256OfFile(Base + '\StillOn.exe.config'), '{#ConfigHash}') <> 0 then Exit;
-  if not FileExists(Launcher) or not FileExists(Manifest) then Exit;
+  if not FileExists(Launcher) then Exit;
   if CompareText(GetSHA256OfFile(Launcher), '{#LauncherHash}') <> 0 then Exit;
-  if CompareText(GetSHA256OfFile(Manifest), '{#BundleHash}') <> 0 then Exit;
-  if Exec(Launcher, '', Base, SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
-    if ResultCode = 0 then Result := False;
+  // Only the hash-checked launcher resolves payload or runtime.id. An ordinary
+  // service or permission failure must not silently start another installation.
+  if Exec(Launcher, '--resume-build {#BundleHash} {#BunHash} {#EntryHash}', Base, SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
+    if ResultCode <> 2 then Result := False;
 end;
 
 function InitializeUninstall(): Boolean;

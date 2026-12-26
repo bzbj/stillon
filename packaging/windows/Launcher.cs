@@ -93,13 +93,20 @@ static partial class Launcher {
     readonly Mark face;
     public readonly Stopwatch StepTime = Stopwatch.StartNew();
     public bool Manual, Recovering;
+    public string Milestone { get; private set; }
+    public Guid? Waiting { get; private set; }
+    public Action RefreshActions;
     public Checklist(Mark mark, string plan) {
       face = mark;
       DoubleBuffered = true;
       AccessibleRole = AccessibleRole.List;
       Plan(plan);
     }
-    void Plan(string plan) {
+    public void Plan(string plan) {
+      Manual = Recovering = face.Failed = face.Success = false;
+      Waiting = null;
+      Milestone = issue = null;
+      StepTime.Restart();
       string names;
       switch (plan) {
         case "upgrade": names = "check copy files prepare pausing backing-up starting verifying browser"; break;
@@ -120,6 +127,12 @@ static partial class Launcher {
       face.Invalidate();
     }
     public void Advance(string step) {
+      const string wait = "waiting-for-idle ";
+      Guid id;
+      Waiting = step.StartsWith(wait, StringComparison.Ordinal) && Guid.TryParseExact(step.Substring(wait.Length), "D", out id) ? (Guid?)id : null;
+      Milestone = step;
+      if (RefreshActions != null) RefreshActions();
+      if (Waiting.HasValue) { StepTime.Restart(); return; }
       if (step.StartsWith("plan ")) { Plan(step.Substring(5)); return; }
       if (step == "direct" || step == "reuse") {
         rows = Array.FindAll(rows, key => step == "direct" ? key != "copy" && key != "files" : key != "backing-up");
@@ -307,7 +320,7 @@ static partial class Launcher {
         Left=28, Name="warning", Top=82+body, Width=468, Height=60, Padding=new Padding(11,7,10,5),
         ForeColor=Color.FromArgb(64,56,102), BackColor=Color.FromArgb(244,242,255),
         Font=new Font("Segoe UI",10f,FontStyle.Bold),
-        Text=action=="Start upgrade" ? "Wait for spinning chats to finish or stop them.\r\nUpgrading closes terminals and can interrupt background tasks."
+        Text=action=="Start upgrade" ? "We wait up to 10 minutes for spinning chats or maintenance.\r\nUpgrading closes terminals and can interrupt background tasks."
           : "Keep your computer awake. Do not restart or close the lid.\r\nFinish tasks and close embedded terminals before continuing."
       });
       var yes = new ActionButton { Text=action, Left=330, Top=buttons, Width=166, Height=36, DialogResult=DialogResult.OK,
@@ -361,6 +374,19 @@ static partial class Launcher {
     }
     return output.ToString();
   }
+  static string FailureTitle(string step) {
+    switch (step) {
+      case "rolled-back": return "Previous version restored";
+      case "recovery-required": return "Continue restoring StillOn";
+      case "port-occupied": return "Local port unavailable";
+      case "access-blocked": return "Check installation permissions";
+      case "in-progress": return "StillOn is still updating";
+      case "active-work": return "Finish active work first";
+      case "failed": return "StillOn did not switch versions";
+      case "startup-blocked": return "StillOn could not start";
+      default: return "StillOn could not finish setup";
+    }
+  }
   static void Failure(string message) {
     Environment.ExitCode = 1;
     if (message.Contains("schtasks.exe /Create") || message.Contains("scheduled task") || message.Contains("requires recovery")) {
@@ -373,17 +399,13 @@ static partial class Launcher {
         Process.Start(new ProcessStartInfo(Path.GetDirectoryName(LogFile)) { UseShellExecute = true });
       return;
     }
-    Prompt("StillOn needs attention", message + "\r\n\r\nDetails: " + LogFile, "Close", false);
+    Prompt("StillOn could not finish setup", message + "\r\n\r\nDetails: " + LogFile, "Close", false);
   }
   static Dictionary<string, object> ReadJson(string file) {
     try { return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file)); }
     catch { return new Dictionary<string, object>(); }
   }
-  static string Value(Dictionary<string, object> data, string key) { return data.ContainsKey(key) ? data[key] as string : null; }
-  static bool Newer(string target, string current) {
-    Version a, b;
-    return Version.TryParse(target, out a) && Version.TryParse(current, out b) && a > b;
-  }
+  static string Value(Dictionary<string, object> data, string key) { return data != null && data.ContainsKey(key) ? data[key] as string : null; }
   // Keep Inno's file ownership confined to the launcher directory. The
   // pointer contains only a generated id, never an arbitrary executable path.
   static string BaseFolder = AppDomain.CurrentDomain.BaseDirectory;
@@ -462,22 +484,40 @@ static partial class Launcher {
       LocalRoot = Path.Combine(root, "ManagedUpdates");
     }
   }
+  // First-time setup may have stopped after staging and before publishing
+  // control.json. Include that version in the same upgrade consent flow.
+  static string ActiveRuntime(string root) {
+    string control = Path.Combine(root, "control.json");
+    if (File.Exists(control)) return Value(ReadJson(control), "runtime");
+    var marker = ReadJson(Path.Combine(root, "desktop.json"));
+    if (Value(marker, "phase") != "staged") return null;
+    string runtime = Value(marker, "runtime");
+    string releases = Path.GetFullPath(Path.Combine(root, "releases")) + Path.DirectorySeparatorChar;
+    if (String.IsNullOrEmpty(runtime) || !runtime.StartsWith(releases, StringComparison.OrdinalIgnoreCase) ||
+        !Path.GetFullPath(runtime).StartsWith(releases, StringComparison.OrdinalIgnoreCase)) return null;
+    return runtime;
+  }
+
+  // The embedded helper can check the installed version before Inno replaces
+  // any files. Read only the current local desktop's own package metadata.
+  static bool RequiresPreview(string root, string incoming) {
+    if (!File.Exists(Path.Combine(root, "desktop.json"))) return false;
+    string phase = Value(ReadJson(Path.Combine(root, "desktop-transition.json")), "phase");
+    if (phase != null && phase != "failed" && phase != "rolled-back" && phase != "succeeded") return false;
+    string active = ActiveRuntime(root);
+    string releases = Path.GetFullPath(Path.Combine(root, "releases")) + Path.DirectorySeparatorChar;
+    if (String.IsNullOrEmpty(active) || !active.StartsWith(releases, StringComparison.OrdinalIgnoreCase) ||
+        !Path.GetFullPath(active).StartsWith(releases, StringComparison.OrdinalIgnoreCase)) return false;
+    return InstalledPayload.RequiresPreview(Value(ReadJson(Path.Combine(active, "package.json")), "version"), incoming);
+  }
+
   static string Pointer = Path.Combine(BaseFolder, "runtime.id");
-  static string StagePath(Guid id) {
-    return Path.Combine(LocalRoot, "releases", "desktop-stage-" + id.ToString("N"));
-  }
-  static string Payload() {
-    var original = Path.Combine(BaseFolder, "payload");
-    if (Directory.Exists(original) || !File.Exists(Pointer)) return original;
-    Guid id;
-    if (!Guid.TryParseExact(File.ReadAllText(Pointer), "N", out id)) throw new IOException("Invalid installation reference.");
-    return StagePath(id);
-  }
+
   static void Stage() {
     var original = Path.Combine(BaseFolder, "payload");
     if (!Directory.Exists(original)) return;
     var id = Guid.NewGuid();
-    var target = StagePath(id);
+    var target = InstalledPayload.StagedPath(LocalRoot, id);
     // If the move fails or is interrupted, the original directory wins.
     // Do not copy across volumes or reuse an existing release directory.
     try {
@@ -516,6 +556,10 @@ static partial class Launcher {
     Application.SetCompatibleTextRenderingDefault(false);
     try {
       if (args.Length == 2 && args[0] == "--prepare-storage") { PrepareStorage(args[1]); return 0; }
+      if (args.Length == 2 && args[0] == "--check-upgrade") {
+        var selected = ReadStorage();
+        return RequiresPreview(selected == null ? LocalRoot : Path.Combine(selected, "ManagedUpdates"), args[1]) ? 3 : 0;
+      }
       bool staging = args.Length == 1 && args[0] == "--stage";
       SelectStorage(staging);
       if (staging) { Stage(); return 0; }
@@ -524,18 +568,41 @@ static partial class Launcher {
       if (args.Length == 0) MessageBox.Show("StillOn could not open your storage. Check the selected drive and retry.\n" + error.Message, "StillOn");
       return 1;
     }
+    bool resume = args.Length == 4 && (args[0] == "--resume-build" || args[0] == "--check-build");
     string payload;
     try {
-      payload = Payload();
+#if UI_TEST
+      payload = Path.Combine(BaseFolder, "payload");
+#else
+      payload = InstalledPayload.Resolve(BaseFolder, LocalRoot);
+#endif
+      if (resume) {
+        if (!InstalledPayload.Matches(payload, args[1], args[2], args[3])) return 2;
+        if (args[0] == "--check-build") return 0;
+      }
       if (args.Length == 1 && args[0] == "--remove-services") return RemoveServices(payload);
-    } catch (Exception error) { Log(error.Message); return 1; }
+    } catch (Exception error) {
+      Log(error.Message);
+      if (resume) return 2;
+      if (args.Length == 0) MessageBox.Show("StillOn could not find its program files. Reopen the installer to repair them.", "StillOn");
+      return 1;
+    }
     bool uninstall = args.Length == 1 && args[0] == "--uninstall";
     string marker = Path.Combine(LocalRoot, "desktop.json");
     string root = Path.GetDirectoryName(marker);
     bool migration = !File.Exists(marker) && (File.Exists(Path.Combine(root, "deployment.json")) || File.Exists(Path.Combine(root, "service-registration.json")));
-    string active = Value(ReadJson(Path.Combine(root, "control.json")), "runtime");
-    bool upgrade = (File.Exists(marker) || migration) && active != null && Newer(Value(ReadJson(Path.Combine(payload, "package.json")), "version"), Value(ReadJson(Path.Combine(active, "package.json")), "version"));
-    if (upgrade) migration = false;
+    string active = ActiveRuntime(root);
+    string targetVersion = Value(ReadJson(Path.Combine(payload, "package.json")), "version");
+    string activeVersion = active == null ? null : Value(ReadJson(Path.Combine(active, "package.json")), "version");
+    bool upgrade = (File.Exists(marker) || migration) && InstalledPayload.Newer(targetVersion, activeVersion);
+    if (!uninstall && upgrade && RequiresPreview(root, targetVersion)) {
+      if (MessageBox.Show("Install and open StillOn 0.8.11 Preview 3 (0.8.10.3) once before upgrading from " + activeVersion +
+          " to " + targetVersion + ".\n\nOpen the Preview 3 download page?", "Install StillOn Preview 3 first",
+          MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+        Process.Start(new ProcessStartInfo("https://stillon.cc/setup/preview-3/") { UseShellExecute = true });
+      return 0;
+    }
+    if (migration) upgrade = false;
     bool moveOnly = args.Length == 1 && args[0] == "--move-data";
     if (moveOnly) {
       if (!File.Exists(marker) || active == null || !File.Exists(Path.Combine(active, "bin", "desktop")) ||
@@ -562,7 +629,7 @@ static partial class Launcher {
       string prompt = migration
         ? "Allow several minutes for a backup and service restart. Large backups may take longer. A trusted source checkout may need Git and a local build. Local code changes will stay in the old checkout."
         : upgrade
-        ? "StillOn will restart and keep your workspaces and settings. Allow a few minutes, especially if a data backup is needed."
+        ? "StillOn " + activeVersion + " to " + targetVersion + ". Compatible upgrades keep your data in place. A migration may need a backup."
         : "StillOn starts at sign-in and runs in the background. Your workspace will open in your browser. You can set up Codex or connect Claude Code there.";
       prompt += admin
         ? "\n\nRunning as administrator. Setup checks the signed-in account’s permissions before switching services."
@@ -609,7 +676,26 @@ static partial class Launcher {
           try { Process.Start(Path.Combine(Environment.SystemDirectory, "notepad.exe"), "\"" + LogFile + "\""); }
           catch { help.Text = LogFile; }
         };
-        form.Controls.AddRange(new Control[] { list, progress, bar, log, elapsed, help });
+        var later = new ActionButton { Name="meta", ForeColor=Color.FromArgb(87,71,214), BackColor=Color.FromArgb(245,243,255),
+          Left = 370, Top = 383, Width = 132, Height = 28, Text = "Install later", Visible = false };
+        list.RefreshActions = () => {
+          later.Visible = list.Waiting.HasValue;
+          later.Enabled = true;
+          if (list.Waiting.HasValue) log.Visible = false;
+        };
+        later.Click += (s, click) => {
+          if (!list.Waiting.HasValue) return;
+          string request = Path.Combine(root, "transactions", list.Waiting.Value.ToString("D"), "install-later");
+          try {
+            using (File.Open(request, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { }
+            later.Enabled = false;
+            progress.Text = "Checking whether the update can still be postponed...";
+          } catch (Exception ex) {
+            Log(ex.Message);
+            progress.Text = "Could not request a delay. Try again before the service pauses.";
+          }
+        };
+        form.Controls.AddRange(new Control[] { list, progress, bar, log, later, elapsed, help });
         ScaleWindow(form);
         var watch = Stopwatch.StartNew();
 
@@ -629,8 +715,9 @@ static partial class Launcher {
         var timer = new Timer { Interval = 1000 };
         timer.Tick += (s, tick) => {
           elapsed.Text = "Total " + watch.Elapsed.ToString(@"mm\:ss") + "     Current step " + list.StepTime.Elapsed.ToString(@"mm\:ss");
-          log.Visible = watch.Elapsed.TotalSeconds >= 60;
-          if (log.Visible) help.Text = list.StepTime.Elapsed.TotalMinutes >= 3
+          log.Visible = !list.Waiting.HasValue && watch.Elapsed.TotalSeconds >= 60;
+          if (list.Waiting.HasValue) help.Text = "StillOn will wait up to 10 minutes. You can also choose Install later.";
+          else if (log.Visible) help.Text = list.StepTime.Elapsed.TotalMinutes >= 3
             ? "Keep your computer awake. This step is taking longer than usual. Check the log before retrying."
             : "Keep your computer on and awake. Do not restart or run setup again.";
         };
@@ -642,14 +729,29 @@ static partial class Launcher {
 #if UI_TEST
             await Exercise(form, progress, list);
 #else
-            using (var process = Process.Start(start)) {
+            for (;;) using (var process = Process.Start(start)) {
               var stdout = ReadOutput(process.StandardOutput, progress, list); var stderr = ReadOutput(process.StandardError, null);
               await Task.Run(() => process.WaitForExit());
               string output = await stdout, errors = await stderr;
               Log("exit=" + process.ExitCode + "\nSTDOUT:\n" + output + "\nSTDERR:\n" + errors);
               if (process.ExitCode != 0) {
-                if (!list.Recovering) list.Stop("Needs attention");
-                Failure(progress.Text + "\r\n" + (String.IsNullOrWhiteSpace(errors) ? output : errors));
+                string title = FailureTitle(list.Milestone);
+                if (!list.Recovering) list.Stop(title);
+                string detail = (String.IsNullOrWhiteSpace(errors) ? progress.Text : errors.Trim()) + "\r\n\r\nLog file: " + LogFile;
+                string action = list.Milestone == "recovery-required" ? "Continue recovery" :
+                  list.Milestone == "in-progress" ? "Check progress" : "Retry";
+                bool retry = !uninstall && !moveOnly;
+                if (Prompt(title, detail, retry ? action : "Close", retry) && retry) {
+                  list.Plan(upgrade || migration ? "upgrade" : File.Exists(marker) ? "open" : "install");
+                  watch.Restart();
+                  later.Visible = log.Visible = false;
+                  progress.Text = "Rechecking your installation...";
+                  help.Text = "Keep your computer on and awake until StillOn finishes.";
+                  continue;
+                }
+                Environment.ExitCode = 1;
+              } else if (list.Milestone == "postponed") {
+                Prompt("Upgrade postponed", progress.Text, "Close", false);
               } else if (list.Manual || progress.Text.StartsWith("StillOn is ready. Open ") || progress.Text.Contains("Connect needs attention")) {
                 Prompt("StillOn is ready", progress.Text, "OK", false);
               } else {
@@ -659,9 +761,10 @@ static partial class Launcher {
                 bar.Value = bar.Maximum;
                 await Task.Delay(700);
               }
+              break;
             }
 #endif
-          } catch (Exception error) { list.Stop("Needs attention"); Log(error.ToString()); Failure(error.Message); }
+          } catch (Exception error) { list.Stop("Could not finish setup"); Log(error.ToString()); Failure(error.Message); }
           finally {
             if (prior != 0) SetThreadExecutionState(prior | 0x80000000u);
             timer.Dispose(); form.Close();

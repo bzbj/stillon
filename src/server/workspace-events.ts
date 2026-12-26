@@ -1,3 +1,4 @@
+import type { WorkspaceActivity } from "../shared/task-followup"
 import type { HistoryQuery, HistoryRow } from "./task-history"
 import { Database, type SQLQueryBindings, type Statement } from "bun:sqlite"
 import path from "node:path"
@@ -27,7 +28,7 @@ class JournalDatabase extends Database {
 // Only routing metadata enters the notification feed. Content stays in the transcript.
 export class WorkspaceEvents {
   readonly db: Database
-  constructor(dataDir: string) {
+  constructor(dataDir: string, readonly inboxChanged: (chat: string) => void = () => {}) {
     this.db = new JournalDatabase(path.join(dataDir,"workspace-events.sqlite"),{create:true})
     this.db.exec(`PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS event(seq INTEGER PRIMARY KEY AUTOINCREMENT,workspace TEXT NOT NULL,
@@ -43,6 +44,10 @@ export class WorkspaceEvents {
         parent TEXT NOT NULL, destination TEXT NOT NULL, request TEXT NOT NULL,
         mode TEXT NOT NULL, prior TEXT, task TEXT, url TEXT, label TEXT NOT NULL,
         PRIMARY KEY(parent,request));
+      CREATE TABLE IF NOT EXISTS workspace_activity(
+        parent TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, label TEXT NOT NULL, summary TEXT NOT NULL,
+        PRIMARY KEY(parent,id));
+      CREATE INDEX IF NOT EXISTS activity_recent ON workspace_activity(parent,at DESC);
       CREATE INDEX IF NOT EXISTS delegation_destination ON delegation_turn(parent,destination);
       CREATE INDEX IF NOT EXISTS local_task_chat_run ON local_task(chat,run);
       CREATE TABLE IF NOT EXISTS task_takeover(chat TEXT,run TEXT,PRIMARY KEY(chat,run));
@@ -51,6 +56,22 @@ export class WorkspaceEvents {
       CREATE TABLE IF NOT EXISTS task_continuation(
         chat TEXT NOT NULL, run TEXT NOT NULL, pending TEXT NOT NULL, nextRun TEXT,
         PRIMARY KEY(chat,run))`)
+  }
+
+  // Owner-only, bounded local history. Never put file contents or tool arguments in notifications.
+  recordActivity(parent: string, label: string, summary: string, id: string = crypto.randomUUID()) {
+    this.db.query(`INSERT INTO workspace_activity(parent,id,at,label,summary) VALUES(?,?,?,?,?)
+      ON CONFLICT(parent,id) DO UPDATE SET summary=excluded.summary`).run(parent,id,Date.now(),label,summary)
+    this.db.query(`DELETE FROM workspace_activity WHERE parent=? AND rowid IN
+      (SELECT rowid FROM workspace_activity WHERE parent=? ORDER BY at DESC,rowid DESC LIMIT -1 OFFSET 100)`).run(parent,parent)
+    this.inboxChanged(parent)
+  }
+
+  activity(parent: string) {
+    return this.db.query<WorkspaceActivity,[string]>(`
+      SELECT id,at,label,summary FROM workspace_activity a WHERE parent=?
+        AND NOT EXISTS (SELECT 1 FROM delegation_turn d WHERE d.parent=a.parent AND d.request=a.id AND d.task IS NOT NULL)
+      ORDER BY at,rowid`).all(parent)
   }
 
   // Store only the boundary. Never include the new user's message in a task receipt.
@@ -110,11 +131,13 @@ export class WorkspaceEvents {
   recordDelegation(parent:string, request:string, task:string, url:string|null) {
     this.db.query("UPDATE delegation_turn SET task=?,url=COALESCE(?,url) WHERE parent=? AND request=?")
       .run(task,url,parent,request)
+    this.db.query("DELETE FROM workspace_activity WHERE parent=? AND id=?").run(parent,request)
   }
 
   linkDelegation(parent:string, task:string, url:string) {
-    this.db.query("UPDATE delegation_turn SET url=? WHERE parent=? AND task=? AND url IS NULL")
+    const result = this.db.query("UPDATE delegation_turn SET url=? WHERE parent=? AND task=? AND url IS NULL")
       .run(url,parent,task)
+    if (result.changes) this.inboxChanged(parent)
   }
 
   delegationLinks(parent:string) {
@@ -204,7 +227,6 @@ export class WorkspaceEvents {
     if (entry.hidden) return
     let type: string
     if (entry.kind === "assistant_text") type = entry.asyncQuestion ? "input.required" : "message.created"
-    else if (entry.kind === "tool_call" && entry.tool.toolKind === "ask_user_question") type = "input.required"
     else if (entry.kind === "interrupted") type = "run.cancelled"
     else if (entry.kind === "result") type = "run." + ({success:"completed",error:"failed",cancelled:"cancelled"} as const)[entry.subtype]
     else if (entry.kind === "user_prompt") type = "message.received"

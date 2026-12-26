@@ -104,7 +104,7 @@ export type SubscriptionTopic =
   | { type: "app-settings" }
   | { type: "codex-model-policy" }
   | { type: "claude-model-policy" }
-  | { type: "chat"; chatId: string; recentLimit?: number; streamVersion?: 1; streamId?: string }
+  | { type: "chat"; chatId: string; recentLimit?: number; streamVersion?: 1; streamId?: string; workspaceEvents?: 1 }
   | { type: "terminal"; terminalId: string }
 
 export interface TerminalSnapshot {
@@ -120,6 +120,8 @@ export interface TerminalSnapshot {
   exitCode: number | null
   signal?: number
 }
+
+export type WorkspaceChange = { type: "workspace.changed" }
 
 export type TerminalEvent =
   | { type: "terminal.output"; terminalId: string; data: string }
@@ -201,6 +203,7 @@ export type ClientCommand =
   | { type: "chat.markRead"; chatId: string }
   | {
       type: "chat.send"
+      workspaceRequestId?: string
       requireIdle?: boolean
       chatId?: string
       projectId?: string
@@ -213,6 +216,7 @@ export type ClientCommand =
       effort?: string
       permissionMode?: AgentPermissionMode
     }
+  | { type: "codex.predictPrompt"; chatId: string; resultId: string }
   | { type: "chat.cancel"; chatId: string; runId?: string | null }
   | { type: "chat.stopDraining"; chatId: string }
   | {
@@ -235,6 +239,7 @@ export type ClientCommand =
     }
   | {
       type: "message.enqueue"
+      workspaceRequestId?: string
       expectedRunId?: string | null
       steer?: boolean
       chatId: string
@@ -291,7 +296,7 @@ export type ServerSnapshot =
 export type ServerEnvelope = { codexModelPolicy?: CodexModelPolicySnapshot; claudeModelPolicy?: ClaudeModelPolicySnapshot } & (
   | { v: 1; type: "snapshot"; id: string; snapshot: ServerSnapshot; stream?: ChatStreamStamp }
   | { v: 1; type: "chat-delta"; id: string; delta: ChatDelta; stream: ChatStreamStamp; baseRevision: number }
-  | { v: 1; type: "event"; id: string; event: TerminalEvent }
+  | { v: 1; type: "event"; id: string; event: TerminalEvent | WorkspaceChange }
   | { v: 1; type: "ack"; id: string; result?: unknown | ChatHistoryPage | StandaloneTranscriptExportResult }
   | { v: 1; type: "error"; id?: string; message: string }
 

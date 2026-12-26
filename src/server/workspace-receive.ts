@@ -1,0 +1,49 @@
+import { z } from "zod"
+import { manifest, unpack } from "./workspace-packet"
+import { withTransferredFiles } from "./workspace-files"
+import type { RemoteOperations } from "./connect/operations"
+import type { AgentCoordinator } from "./agent"
+import type { EventStore } from "./event-store"
+
+const taskBody=z.object({
+  op:z.string().regex(/^\d{13}-[\w-]{16,80}$/), text:z.string().trim().min(1).max(12000),
+  member:z.string().regex(/^[a-f0-9]{32}$/).optional(),epoch:z.string().uuid().optional(),
+  chatId:z.string().min(1).max(256).optional(),provider:z.enum(["claude","codex"]).optional(),
+  files:z.union([manifest,z.tuple([])])
+}).strict()
+
+// Called only for a POST bound to this workspace and body by a gateway lease.
+// The same operation ID protects the write and the chat launch together.
+export async function receiveWorkspaceTask(req:Request,expected:string,workspace:string,owner:string,shared:boolean,
+  allowed:(member?:string,epoch?:string,resume?:boolean)=>boolean,store:EventStore,agent:AgentCoordinator,receipts:RemoteOperations) {
+  const failed=(status:number)=>Response.json({error:"ATTACHMENT_TASK_UNAVAILABLE"},{status})
+  const packet=await unpack(req,expected).catch(()=>null)
+  const parsed=taskBody.safeParse(packet?.metadata)
+  if(!packet || !parsed.success)return failed(400)
+  const {op:id,files,member,epoch,text,chatId,provider}=parsed.data
+  if(shared ? (!member || !epoch || provider) : (member || epoch))return failed(403)
+  // Only a signed shared continuation may use a task packet without uploads.
+  if(!files.length && (!shared || !chatId || packet.bytes.length)) return failed(403)
+  const project=store.getProject(workspace)
+  const valid=()=>!req.signal.aborted && !!project && store.getProject(workspace)?.localPath===project.localPath &&
+    (!chatId || (store.getChat(chatId)?.projectId===workspace && !store.getChat(chatId)?.archivedAt)) && allowed(member,epoch,!!chatId)
+  if(!project || !valid())return failed(403)
+  const command={type:"chat.send" as const,projectId:workspace,content:text,provider,chatId,requireIdle:true}
+  try {
+    const receipt={...command,files,member,epoch}
+    const prior=receipts.begin(owner,id,receipt)
+    if(prior)return prior.type==="ack"?Response.json(prior.result):failed(409)
+  } catch {return failed(409)}
+  try {
+    const access={schedules:false,sharedAgentTask:shared}
+    const sent=files.length ? await withTransferredFiles(project,{files,bytes:packet.bytes},valid,attachments=>
+      agent.send({...command,attachments},access)) : await agent.send(command,access)
+    if(!("runId" in sent) || !sent.runId)throw Error("TASK_SUBMIT_UNCONFIRMED")
+    const result={chatId:sent.chatId,runId:sent.runId}
+    receipts.finish(owner,{v:1,type:"ack",id,result})
+    return Response.json(result)
+  } catch {
+    receipts.finish(owner,{v:1,type:"error",id,message:"ATTACHMENT_TASK_UNAVAILABLE"})
+    return failed(409)
+  }
+}

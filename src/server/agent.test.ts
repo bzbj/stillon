@@ -1551,6 +1551,48 @@ describe("Codex App Server follow-ups", () => {
     return { coordinator, runs, store, calls }
   }
 
+  test("only confirmed owner uploads from the same selection are available during steer and queue drain", async () => {
+    const { manager, runs } = createFakeCodexRuns()
+    const store = createFakeStore()
+    const calls: string[] = []
+    const grant = crypto.randomUUID()
+    let current: string = grant
+    Object.assign(manager, {
+      supportsNativeSteer: true, getActiveTurnId: () => "turn",
+      async steerTurn({content}: {content:string}) {
+        calls.push(content)
+        return {turnId:"turn"}
+      },
+    })
+    const coordinator = new AgentCoordinator({
+      store:store as never, codexManager:manager as never, onStateChange:() => {},
+      getScheduleBridge:() => ({url:"http://localhost",token:"test"}),
+      workspaceGrant:() => ({workspaceId:"other",label:"Design",authorizedUntil:Date.now()+60000}),
+      workspaceSession:() => current,
+    })
+    const file = { id:crypto.randomUUID(),displayName:"offer.csv",size:2,kind:"file" as const,
+      uploadDigest:"a".repeat(64), absolutePath:"/tmp/project/.stillon/uploads/offer.csv",
+      relativePath:"./.stillon/uploads/offer.csv",contentUrl:"",mimeType:"text/csv" }
+    const message = {...follow,content:"Review",attachments:[file],workspaceRequestId:grant}
+    await coordinator.send({type:"chat.send",chatId:follow.chatId,provider:"codex",content:"Begin",model:follow.model},{schedules:true})
+    await coordinator.enqueue(message,{schedules:true})
+    expect(calls[0]).toContain(file.id)
+    expect(coordinator.workspaceContext(follow.chatId)).toMatchObject({workspaceFiles:{grant,attachments:[file]}})
+    const newer = {...file,id:crypto.randomUUID()}
+    await coordinator.enqueue({...message,attachments:[newer],steer:false},{schedules:true})
+    current = crypto.randomUUID()
+    finishRun(runs[0]!)
+    await waitFor(()=>runs.length === 2)
+    expect(runs[1]!.content).not.toContain(newer.id)
+    expect(coordinator.workspaceContext(follow.chatId)).not.toHaveProperty("workspaceFiles")
+    await coordinator.enqueue({...message,workspaceRequestId:current,attachments:[newer],steer:false},{schedules:true})
+    finishRun(runs[1]!)
+    await waitFor(()=>runs.length === 3)
+    expect(runs[2]!.content).toContain(newer.id)
+    expect(coordinator.workspaceContext(follow.chatId)).toMatchObject({workspaceFiles:{grant:current,attachments:[newer]}})
+    finishRun(runs[2]!)
+  })
+
   test("serializes follow-ups and promotes one queued message without interrupting", async () => {
     const { coordinator, runs, store, calls } = await setup()
     const later = await enqueue(coordinator, "later")
@@ -2412,6 +2454,8 @@ function createFakeStore() {
     async enqueueMessage(_chatId: string, message: any) {
       const queuedMessage = {
         id: message.id ?? crypto.randomUUID(),
+        workspaceRequestId: message.workspaceRequestId,
+        scheduleAccess: message.scheduleAccess,
         content: message.content,
         attachments: message.attachments ?? [],
         createdAt: message.createdAt ?? Date.now(),

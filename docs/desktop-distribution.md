@@ -12,9 +12,10 @@ external prerequisites.
 macOS uses a DMG containing StillOn.app; Windows uses a per-user EXE installer.
 The desktop launcher opens the browser workspace and installs the native per-user
 service on first launch. The controller lives outside the app payload so replacing a
-runtime cannot terminate its own transaction. Updates download official release
-artifacts, validate metadata and SHA-256, stage an immutable runtime, probe it,
-check idle state, back up data, switch, verify, and roll back on failure.
+runtime cannot terminate its own transaction. The installer verifies the package,
+stages the program in a separate directory, tests startup and checks for active
+work before switching. Compatible upgrades keep the profile in place. Migrations
+that cannot establish compatibility retain verified snapshot recovery.
 
 ## Ownership of files
 
@@ -92,7 +93,16 @@ while visible. A newer stable version adds a link to the official download page 
 sidebar and About. Full notes load on request. The web app never downloads
 packages or schedules installations.
 
-Package installations never replay source patches.
+For a Beta, use its installer directly. The sequence for one release is
+`0.9.8-beta.1`, `0.9.8-beta.2`, then `0.9.8`. The final release upgrades
+any Beta of that version. A Beta cannot replace the same final release.
+The macOS short version uses the three numeric components. Check the full
+version in StillOn or in the installer filename to identify the Beta.
+
+If the installed desktop version is older than 0.8.10.3, install and open
+[0.8.11 Preview 3](https://stillon.cc/setup/preview-3/) once before using the
+current installer. Pending recovery takes precedence over starting a new
+upgrade. Package installations never replay source patches.
 
 A recorded, healthy managed source installation can migrate once: open the app
 and confirm **Migrate to installer version**. Finish agent tasks and close embedded
@@ -110,6 +120,11 @@ Bun, a matching tag and network access). A failed rehearsal or modified
 service blocks handover. Once adopted, it uses the managed migration above.
 If migration then stops, the old source may already be under managed control.
 
+Reopening a partially staged first install checks its version even if the
+controller has not been created yet. If you approve a newer installer, it
+finishes setup and then switches to that package. The launcher waits for the
+verified workspace to accept work before opening the browser.
+
 On a fresh setup, the installer tests the actual loopback port and backs up
 one existing default profile under ManagedUpdates/profile-backups with a
 verified manifest. Ambiguous profiles and unsupported files block setup.
@@ -122,13 +137,52 @@ A verified stopped service can be started again without replacing its registrati
 This never stops a port owner. Missing records, paused updates, changed service
 fingerprints and unknown listeners require review, not a forced reinstall.
 
-An independent native recovery task stages a new immutable controller with bundled
-Bun, journals the service/controller handover, backs up stopped data and switches.
-It shares the updater lease and excludes competing requests. It restores the
-original native definitions, deployment, ownership and matched data on failure;
-interrupted switches recover after login. The prior source runtime is retained.
-Future updates use the prebuilt package channel. Source-only or incomplete releases
-are shown as awaiting installer availability, never as a source-build fallback.
+The native installer stages program files while the old application runs.
+Its recovery worker shares the update lease with the controller. When the
+verified controller, Bun, service registration and platform helper match, the
+controller stays running. Otherwise the worker journals and replaces the
+service components. It preserves the previous program and restores the
+recorded registration if the switch fails. The prior source checkout stays
+available after migration. Future updates use the package channel.
+
+### Profile compatibility and recovery
+
+The package inventory seals `runtime/profile-contract.json`. A program-only
+upgrade requires compatible data formats, a newer build, the same platform,
+architecture and Bun version, and matching data writer, dependency and Connect
+configuration hashes. The reviewed legacy bridge covers specific 0.9.6 and
+0.9.7 revisions. It verifies the startup changes as well. Check both LF and
+CRLF inputs when revisiting that bridge. A format change requires a new
+contract and migration review. Test each supported pair by writing and
+reading conversations in both directions, including after rollback.
+
+For a release expected to keep data in place, run `bun scripts/verify-desktop.ts`
+with `STILLON_EXPECT_PROFILE_REUSE_FROM` set to the previous release's extracted
+payload directory. Use the matching OS, architecture and deployment settings.
+The verifier checks both inventories and records the build IDs and eligibility
+in `profileReuse`. It fails if those packages would require migration. Repeat
+for each expected starting version using the final integrated build. A clean
+package pair still needs a native rehearsal with an installed service.
+
+A compatible switch neither walks nor copies the live profile for installation.
+The worker first rehearses on a private port. It then tests the registered
+controller on the real port using a disposable home. Only after recording
+acceptance can the new service open the existing profile. It keeps requests,
+Connect and scheduled work gated until the stable instance, page and assets
+pass verification and the transaction commits. The service resumes normal
+application writes afterwards. A failed compatible switch restores the program
+selection and service records without replacing user files or rotating backups.
+Source adoption, unknown data formats and explicit storage moves keep their
+separate migration protections.
+
+A second launch joins the current operation and checks the requested build
+again after it finishes. The desktop worker archives a superseded download only
+when the current program and pre-switch records agree. It checks the lease and
+owning process before moving a stale lock aside. A lost worker can receive one
+wake for that transaction. An explicit retry is required after a failed restore.
+The installer preserves conflicting recovery records and custom services.
+Never remove lock files or terminate arbitrary Bun or PowerShell processes as
+a routine installation step.
 
 Opening a newer downloaded app asks to upgrade the managed runtime, not just its
 launcher. The same version opens the existing workspace; an older installed launcher opens the current workspace and refuses an explicit
@@ -136,14 +190,20 @@ downgrade. Closing the initiating launcher does not stop recovery.
 The embedded CLI exposes `desktop --migrate` and `desktop --update` for these
 explicit operations; existing pending transactions resume rather than duplicate.
 
-Desktop setup and upgrade waits allow up to 15 minutes per service/setup phase.
-The independent transition is polled for success, rollback or recovery, with
-phase messages shown by the Windows launcher while work continues. A transition
-wait expiring explains that the background update is still running; it does not
-cancel or duplicate the controller. Browser opening is best effort after the service
-is ready, including Explorer's successful URL handoff with exit code 1. If the
-browser handler fails, the desktop command still succeeds and prints the local
-workspace URL.
+The launcher shows the current transaction's stage. Confirmed desktop upgrades
+wait up to ten minutes for chats showing a spinner or maintenance. Save any
+terminal work first. The switch can close embedded terminals and interrupt
+background work. Choose **Install later** during the wait to keep the current
+program running. A late request cannot cancel a switch already in progress.
+
+The foreground wait for a desktop transaction can last up to 15 minutes.
+Reopen the launcher to check an unfinished installation. For a port conflict,
+check the other application using that port. For denied task access, check
+permissions under the signed-in account. The controller pauses automatic
+restarts after a permanent error or three short retries. Reopen StillOn after
+resolving the cause. The launcher verifies the selected runtime and running
+instance before opening the browser. Explorer exit code 1 can indicate a
+successful handoff. If the browser cannot open, use the displayed local URL.
 
 Windows launcher progress, command completion, bounded stdout/stderr and errors
 are recorded in `%LOCALAPPDATA%/StillOn/launcher.log`. Error dialogs include the
@@ -228,7 +288,7 @@ updater protocol; an incompatible future release fails before switching. Control
 replacement during migration or an installer upgrade is a journaled maintenance
 transaction performed by a distinct recovery helper. It stages immutable files
 and restores the original native registrations on failure; it never overwrites
-a running helper. Normal in-app runtime updates keep the controller pinned.
+a running helper. Compatible desktop releases can reuse the same controller.
 
 ## Independent Connect component
 
@@ -421,11 +481,19 @@ A manual browser handoff or a rollback cannot produce a success animation.
 The Windows acceptance harness renders synthetic progress and rollback states
 in a separate executable without triggering real upgrades.
 
-### Preview 6 upgrade paths
+### Windows handoff and historical compatibility
 
 Windows setup attempts a same-volume directory rename to an unused release directory before startup. The launcher resolves a generated GUID under the release root, preferring the original payload if the handoff could not complete. Other locations use the verified copy path. Uninstall runs from outside the managed tree to allow retirement of the stopped runtime.
 
-Only a verified Preview 5 desktop build with matching application data writers, dependency lock and service defaults can take the in-place profile path to Preview 6. The transaction records this policy before the new server starts. Failure switches the service and deployment metadata back without replacing compatible user data. A new pair requires a fresh compatibility review. Source migrations, other releases and ordinary managed update requests retain full snapshot recovery.
+The historical Preview 5 to Preview 6 exception remains limited to its
+reviewed build pair. Current packages use the profile contract above.
+A same-build per-user setup verifies the launcher and configuration, resolves
+`runtime.id` only inside the managed release tree, and checks the inventory,
+Bun and desktop command before launching. Other setups can extract normally.
+The worker checks the exact scheduled command, disables its trigger before
+stopping the verified supervisor tree, and waits for log handles to close.
+The desktop recovery worker writes to `desktop-worker.log` separately from
+the old updater.
 
 ### Windows storage choice
 

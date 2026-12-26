@@ -4,10 +4,12 @@ import { browserSocket, directRequest } from "./storage-access"
 import { storageHandler } from "./storage"
 import { catalogEntry, workspaceCatalog } from "./workspace-description"
 import { DelegationTools } from "./delegation-tools"
-import { localAgent } from "./local-agent"
+import { localAgent, taskText } from "./local-agent"
 import { agentFiles } from "./agent-files"
 import { WorkspaceEvents } from "./workspace-events"
 import { normalizeQuickCommands } from "../shared/quick-commands"
+import { browseInput } from "./conversation-api"
+import { browseWorkspace, conversationSummary } from "./workspace-browse"
 import { teamAt } from "./team-at"
 import { handleWorkspaceSharing } from "./workspace-sharing"
 import { workspaceHttpAllowed } from "./workspace-access"
@@ -64,13 +66,15 @@ import { createLocalHtmlPreviewManager, isLoopbackBindHost } from "./local-html-
 import { PreviewTargets } from "./preview-targets"
 import { PreviewFiles, FileAccessError, FILE_PREVIEW_PROTOCOL } from "./preview-files"
 import { PreviewBrowser, isWithinPreviewDirectory } from "./preview-browser"
-import { REMOTE_FILE_SOURCE_HEADER, REMOTE_SESSION_HEADER, REMOTE_EXPIRY_HEADER } from "./connect/adapter"
+import { receiveWorkspaceTask } from "./workspace-receive"
+import { REMOTE_TASK_HEADER, REMOTE_TASK_UPLOAD_HEADER, REMOTE_TASK_REPLY_MEMBER_HEADER, REMOTE_FILE_SOURCE_HEADER, REMOTE_SESSION_HEADER, REMOTE_EXPIRY_HEADER } from "./connect/adapter"
 import { protectPreviewPort, protectedPreviewPorts, releasePreviewPort } from "./preview-ports"
 import { generateTitleForChatDetailed } from "./generate-title"
 import { QuickResponseAdapter } from "./quick-response"
 import { readSubscriptionUsageSnapshot } from "./subscription-usage"
 import { createSourceUpgradePromptGenerator } from "./source-upgrade-prompt"
 import { serveStaticAsset } from "./static-assets"
+import { checkWebUI, desktopWebUI } from "./distribution/web-ui"
 import { appendHttpTiming } from "../shared/http-timing"
 import { randomToken } from "./connect/crypto"
 import { TaskFollowups } from "./task-followup"
@@ -176,7 +180,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const store = new EventStore(options.dataDir, () => appSettings.getStatisticsEpoch())
   const providerCliSettings = new ProviderCliSettings(store.dataDir)
   const remoteOperations = new RemoteOperations(store.dataDir)
-  const workspaceEvents = new WorkspaceEvents(store.dataDir)
+  const workspaceEvents = new WorkspaceEvents(store.dataDir, chat => router?.pushWorkspaceChange(chat))
   const team = teamAt(workspaceEvents.db)
   const codexModelPolicy = new CodexModelPolicyManager(store.dataDir, {
     ...options.codexModelDiscovery,
@@ -300,6 +304,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   let schedules: ScheduleService | undefined
   const agent = new AgentCoordinator({
     workspaceGrant: chat => delegation.selection.grant(chat),
+    workspaceSession: chat => delegation.selection.session(chat)?.request,
     workspaceReplyContext: async chatId => {
       const text = followups.context(chatId)
       if (!text) return ""
@@ -322,6 +327,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     store,
     addons,
     getEnvironment: getAgentEnvironment,
+    codexPredictionsEnabled: () => appSettings.getSnapshot().codexPromptPredictions === true,
     getCodexTransport: () => appSettings.getSnapshot().codexTransport,
     getChatDefaults: () => { const { defaultProvider, providerDefaults } = appSettings.getSnapshot(); return { defaultProvider, providerDefaults } },
     getCodexApiTransport,
@@ -351,8 +357,8 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     }
     workspaceEvents.record(workspace, chat, entry, run)
     if(entry.kind==="assistant_text" && entry.asyncQuestion)followups.question(chat,asyncQuestionKey(entry.asyncQuestion),entry._id)
-    if(entry.kind==="result" || entry.kind==="interrupted" || entry.kind==="tool_result" ||
-        (entry.kind==="assistant_text" && entry.asyncQuestion) || (entry.kind==="tool_call" && entry.tool.toolKind==="ask_user_question"))
+    if(entry.kind==="result" || entry.kind==="interrupted" ||
+        (entry.kind==="assistant_text" && entry.asyncQuestion))
       followups.changed(chat)
   }
   try {
@@ -373,10 +379,10 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     return connector.workspaceOperation(payload,valid)
   },()=>!shuttingDown && !managedUpdate.paused)
   const delegation = new DelegationTools(agent, store, workspaceEvents, previewFiles, remoteOperations, () => actualPort,
-    (payload,valid) => {
+    (payload,valid,transfer) => {
       if (!connector) throw new Error("Connect unavailable")
-      return connector.workspaceOperation(payload,valid)
-    },followups,()=>connector?.supportsTaskDelivery() ?? false)
+      return connector.workspaceOperation(payload,valid,transfer)
+    },followups,()=>connector?.supportsTaskDelivery() ?? false,()=>connector?.status().hostId)
   try {
     scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId), delegation)
   } catch {
@@ -427,7 +433,6 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     getEnvironment: async () => { await cliEnvironment.refresh(); return getAgentEnvironment() },
   })
   await providerCliUpdates.initialize()
-  void providerCliUpdates.recoverInterrupted()
   const workspaceAvatars = new WorkspaceAvatarsManager(store.dataDir)
   const previewResources = new PreviewResources(LOCAL_PREVIEW_ASSET_PREFIX)
   router = createWsRouter({
@@ -464,6 +469,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     getBrowserPreviewBlockedPorts: () => [...protectedPreviewPorts()],
   })
   const staleEmptyChatPruneInterval = setInterval(() => {
+    if (shuttingDown || managedUpdate.paused) return
     void router.pruneStaleEmptyChats()
       .then(() => router.broadcastSnapshots())
   }, STALE_EMPTY_CHAT_PRUNE_INTERVAL_MS)
@@ -471,6 +477,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   const distDir = path.join(import.meta.dir, "..", "..", "dist", "client")
   const pendingServerOperations = new Set<Promise<void>>()
   const serverOperationAbortController = new AbortController()
+  const webUI = await desktopWebUI(distDir, APP_VERSION, serverOperationAbortController.signal)
   let shuttingDown = false
 
   function trackServerOperation<T>(operation: Promise<T>) {
@@ -497,10 +504,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     if (maintainingHistory) reasons.push("history-maintenance")
     return reasons
   }
+  let backgroundDiscoveryTimer: ReturnType<typeof setTimeout> | undefined
+  let backgroundStart: Promise<void> | undefined
   const managedUpdate = createManagedAppControl({
     instance: process.env.STILLON_UPDATE_INSTANCE,
     secret: process.env.STILLON_UPDATE_SECRET,
     verifying: process.env.STILLON_UPDATE_VERIFYING === "1",
+    onResume: () => { void startBackgroundWork().catch(() => console.warn("[stillon] Connect startup failed. Local access remains available.")) },
     busy: updateBlockers,
     chatStatuses: () => agent.getActiveStatuses(),
     maintenanceBusy: () => switchingSource || maintainingHistory || providerCliUpdates.busy,
@@ -530,6 +540,12 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             if (ingress instanceof Response) return ingress
             const sharedWorkspaceId = ingress.kind === "remote" ? ingress.workspaceId : undefined
             if (sharedWorkspaceId && !workspaceHttpAllowed(url, req.method, sharedWorkspaceId)) return Response.json({ error: "WORKSPACE_ONLY" }, { status: 403 })
+            const updateResponse = managedUpdate.handle(req, serverInstance.requestIP(req)?.address)
+            if (updateResponse) return updateResponse
+            if (managedUpdate.paused && (url.pathname === "/ws" || !["GET", "HEAD"].includes(req.method))) {
+              return new Response("StillOn is finishing an update. Reconnect shortly.", { status: 503 })
+            }
+
             if (url.pathname === "/api/workspace-sharing") return await handleWorkspaceSharing(req, ingress, connector, store, team) ?? new Response(null, { status: 404 })
             if (url.pathname.startsWith(LOCAL_PREVIEW_ASSET_PREFIX)) {
               const resource = ["GET", "HEAD"].includes(req.method) ? previewResources.resolve(url.pathname) : null
@@ -549,12 +565,6 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               try { const operation = remoteOperations.get(remoteOperationOwner(ingress), url.pathname.slice("/api/connect-operations/".length)); return Response.json(operation ?? { state: "not-received" }, { headers: { "Cache-Control": "no-store" } }) }
               catch { return Response.json({ error: "OPERATION_EXPIRED" }, { status: 410, headers: { "Cache-Control": "no-store" } }) }
             }
-            const updateResponse = managedUpdate.handle(req, serverInstance.requestIP(req)?.address)
-            if (updateResponse) return updateResponse
-            if (managedUpdate.paused && (url.pathname === "/ws" || !["GET", "HEAD"].includes(req.method))) {
-              return new Response("StillOn is finishing an update. Reconnect shortly.", { status: 503 })
-            }
-
             if (url.pathname === "/auth/status") {
               return auth
                 ? auth.handleStatus(req)
@@ -608,6 +618,9 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             }
           }
 
+          if (url.pathname === "/api/web-ui/check") {
+            return checkWebUI(req, ingress, webUI, options.trustProxy ?? false)
+          }
           if (url.pathname === "/api/storage") {
             const peer = serverInstance.requestIP(req)
             if (!peer || options.trustProxy || !directRequest(req, ingress.kind, peer.address, serverInstance.port!) ||
@@ -619,10 +632,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             const upgraded = serverInstance.upgrade(req, {
               data: {
                 chunkTransport: url.searchParams.get(SOCKET_TRANSPORT_QUERY) === "1",
+                sharedTaskOperationId: ingress.kind === "remote" && ingress.workspaceId && ingress.actorId && ingress.actorId !== ingress.ownerId
+                  ? req.headers.get(REMOTE_TASK_HEADER) ?? undefined : undefined,
                 fileSource: ingress.kind === "remote" && ingress.workspaceId && ingress.actorId === ingress.ownerId
                   ? req.headers.get(REMOTE_FILE_SOURCE_HEADER) ?? undefined : undefined,
                 canOpenHostFiles: ingress.kind === "local",
                 canManageSchedules: ingress.kind === "local" || (ingress.kind === "remote" && !ingress.workspaceId),
+                canReadWorkspaceInbox: ingress.kind === "local" || (ingress.kind === "remote" && !ingress.workspaceId),
                 subscriptions: new Map(),
                 snapshotSignatures: new Map(),
                 ...(ingress.kind === "remote" ? { remoteOwnerId: remoteOperationOwner(ingress), workspaceId: ingress.workspaceId } : {}),
@@ -686,8 +702,22 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           if(url.pathname==="/api/workspace-targets" && req.method==="GET"){
             if(!(ingress.kind==="local" || (ingress.kind==="remote" && !ingress.workspaceId)))return new Response(null,{status:403})
             try {
-              const targets=await delegation.selection.targets(url.searchParams.has("connected"),()=>!shuttingDown)
-              return Response.json(targets,{headers:{"Cache-Control":"no-store"}})
+              const headers = { "Cache-Control": "no-store" }
+              const valid = () => !shuttingDown && !req.signal.aborted
+              const hostId = url.searchParams.get("hostId") ?? undefined
+              if (url.searchParams.has("connected") || (hostId !== undefined && !/^[a-f0-9]{32}$/.test(hostId)))
+                return new Response(null, {status:400})
+              const recent = url.searchParams.get("recent")
+              if (recent !== null) {
+                if (!store.getProject(recent) || hostId || url.searchParams.has("computers"))
+                  return new Response(null, {status:400})
+                return Response.json(delegation.selection.recent(recent), { headers })
+              }
+              if (url.searchParams.has("computers")) {
+                const data = connector?.status().hostId ? await delegation.selection.computers(valid) : { computers: [] }
+                return Response.json(data, { headers })
+              }
+              return Response.json(await delegation.selection.targets(hostId, valid), { headers })
             }catch{return new Response(null,{status:503})}
           }
           const dispatchPath=/^\/api\/chats\/([^/]+)\/workspace-dispatch$/.exec(url.pathname)
@@ -705,7 +735,8 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
                 return {message, label:project ? catalogEntry(project).title : (parent ? "Another workspace" : "Remote workspace"),
                   url:project && parent ? "/chat/"+encodeURIComponent(parent) : undefined}
               })
-              return Response.json({origins,proposal:delegation.selection.proposal(chat),cards:followups.cards(chat),
+              const activity = workspaceEvents.activity(chat)
+              return Response.json({changeEvents:1,origins,...(activity.length ? {activity} : {}),connection:delegation.selection.connection(chat),proposal:delegation.selection.proposal(chat),cards:followups.cards(chat),
                 links:workspaceEvents.delegationLinks(chat).filter(l=>!followups.tracked(chat,l.task)).map(({url,label,task})=>({url,label,task}))},
                 {headers:{"Cache-Control":"no-store"}})
             }
@@ -713,15 +744,23 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
                Number(req.headers.get("content-length")??Infinity)>65536 || managedUpdate.paused)return new Response(null,{status:403})
             try{
               const body=await req.json()
+              if (typeof body?.disconnect === "string") {
+                delegation.disconnect(chat, body)
+                return Response.json({ok:true})
+              }
               if(typeof body?.proposal==="string" && typeof body.allow==="boolean"){
                 delegation.selection.answer(chat,body.proposal,body.allow)
                 return Response.json({ok:true})
+              }
+              if (body?.select === true) {
+                if (!scheduleBridge) return Response.json({error:"Workspace tools unavailable."},{status:503})
+                return Response.json(await delegation.choose(chat, body))
               }
               if (body?.session === true) return Response.json(await delegation.authorize(chat,body))
               return Response.json(await delegation.sendSelection(chat,body))
             }catch(error){
               const reason=error instanceof Error?error.message:""
-              return Response.json({error:reason==="CONVERSATION_BUSY"?"Workspace is busy. Try again later.":"Could not confirm delivery. Check the destination before retrying."},{status:409})
+              return Response.json({error:reason==="INVALID_ATTACHMENTS"?"Files changed or exceed 10 MiB. Attach them again before sharing.":reason==="CONVERSATION_BUSY"?"Workspace is busy. Try again later.":reason==="WORKSPACE_CHANGED" ? "Could not authorize this workspace. Select it again." : "Could not confirm delivery. Check the destination before retrying."},{status:409})
             }
           }
           const taskCards=/^\/api\/chats\/([^/]+)\/task-deliveries$/.exec(url.pathname)
@@ -733,6 +772,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               if(!req.headers.has("origin") || !req.headers.get("content-type")?.startsWith("application/json") ||
                 Number(req.headers.get("content-length")??Infinity)>65536 || managedUpdate.paused)return new Response(null,{status:403})
               try{await followups.control(parent,await req.json())}catch{return new Response(null,{status:409})}
+              workspaceEvents.inboxChanged(parent)
             }else if(req.method!=="GET")return new Response(null,{status:405})
             return Response.json(followups.cards(parent),{headers:{"Cache-Control":"no-store"}})
           }
@@ -745,6 +785,19 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             const links = workspaceEvents.delegationLinks(parent).map(({url,label,turns}) => ({url,label,turns}))
             return Response.json(links,{headers:{"Cache-Control":"no-store"}})
           }
+          const attachmentTask=/^\/api\/projects\/([^/]+)\/agent-task$/.exec(url.pathname)
+          if (attachmentTask) {
+            const workspace=attachmentTask[1]!
+            const digest=req.headers.get(REMOTE_TASK_UPLOAD_HEADER)
+            const host=connector?.status().hostId
+            if (req.method!=="POST" || ingress.kind!=="remote" || !ingress.actorId || !host ||
+                ingress.workspaceId!==workspace || !digest || managedUpdate.paused) return new Response(null,{status:403})
+            const shared=ingress.actorId!==ingress.ownerId
+            return receiveWorkspaceTask(req,digest,workspace,remoteOperationOwner(ingress),shared,
+              (member,epoch,resume)=>connector?.status().hostId===host &&
+                Number(req.headers.get(REMOTE_EXPIRY_HEADER))>Date.now() && !managedUpdate.paused &&
+                (!shared || (!!member && team.epoch(host,workspace,member)===epoch && (!resume || team.full(host,workspace,member)))),store,agent,remoteOperations)
+          }
           const agentFile = /^\/api\/projects\/([^/]+)\/agent-(files|download)$/.exec(url.pathname)
           if (agentFile && req.method==="GET") {
             if (ingress.kind!=="remote" || !ingress.actorId || ingress.workspaceId!==agentFile[1])
@@ -752,9 +805,9 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             return await agentFiles(req,url,store,previewFiles,agentFile[1]!,JSON.stringify([ingress.ownerId,ingress.actorId,url.searchParams.get("grant")]),agentFile[2]==="download")
           }
           if (url.pathname === "/api/workspace-catalog" && req.method === "GET") {
-            return Response.json(workspaceCatalog(store), { headers: { "Cache-Control": "no-store" } })
+            return Response.json(workspaceCatalog(store).map(w=>({...w,taskUploads:1})), { headers: { "Cache-Control": "no-store" } })
           }
-          const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets|events|introduction)$/.exec(url.pathname)
+          const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets|events|introduction|browse)$/.exec(url.pathname)
           if (workspaceRead && req.method === "GET") {
             const projectId = decodeURIComponent(workspaceRead[1]!)
             const project = store.getProject(projectId)
@@ -765,7 +818,31 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               const host = connector?.status().hostId
               const allowed = host && member && ingress.kind === "remote" && ingress.workspaceId === projectId &&
                 ingress.actorId !== ingress.ownerId && team.allows(host,projectId,member)
-              return response({...catalogEntry(project), ...(allowed ? {teamAt:1} : {})})
+              const entry = catalogEntry(project)
+              const duplicate = url.searchParams.has("checkName") && workspaceCatalog(store)
+                .some(other => other.id !== projectId && other.title === entry.title)
+              return response({...entry, ...(duplicate ? {duplicate:true} : {}), taskUploads:1, browse:1,
+                ...(allowed && team.full(host,projectId,member) ? {teamBrowse:1} : {}), ...(allowed ? {teamAt:1, teamDelivery:1, consentEpoch:team.epoch(host,projectId,member)} : {})})
+            }
+            if (workspaceRead[2] === "browse") {
+              if (ingress.kind !== "remote" || !ingress.actorId || ingress.workspaceId !== projectId)
+                return new Response(null,{status:403})
+              const host = connector?.status().hostId
+              const member = req.headers.get(REMOTE_TASK_REPLY_MEMBER_HEADER)
+              const epoch = url.searchParams.get("epoch")
+              const grant = url.searchParams.get("grant")
+              const valid = () => host && connector?.status().hostId === host && !req.signal.aborted &&
+                (ingress.actorId === ingress.ownerId || (member && team.full(host,projectId,member) &&
+                  team.epoch(host,projectId,member) === epoch))
+              if (!valid() || !grant) return new Response(null,{status:403})
+              let input
+              try { input = browseInput.parse(JSON.parse(url.searchParams.get("input") ?? "")) }
+              catch { return new Response(null,{status:400}) }
+              const result = await browseWorkspace(req,input,projectId,store,agent,previewFiles,
+                JSON.stringify([host,ingress.ownerId,ingress.actorId,member,epoch,grant]))
+              if (valid()) return result
+              await result.body?.cancel()
+              return new Response(null,{status:403})
             }
             if (workspaceRead[2] === "events") {
               const taskRun = url.searchParams.get("taskRun")
@@ -773,18 +850,34 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
                 const chat = url.searchParams.get("chat") ?? ""
                 if (store.getChat(chat)?.projectId !== projectId) return new Response(null,{status:404})
                 if(url.searchParams.get("follow")==="1"){
-                  if(ingress.kind!=="remote" || ingress.workspaceId!==projectId || ingress.actorId!==ingress.ownerId)
-                    return new Response(null,{status:403})
-                  return response(await followups.read(projectId,chat,taskRun))
+                  if (ingress.kind !== "remote" || ingress.workspaceId !== projectId) return new Response(null, {status:403})
+                  if (ingress.actorId === ingress.ownerId) return response(await followups.read(projectId,chat,taskRun))
+                  const member = req.headers.get(REMOTE_TASK_REPLY_MEMBER_HEADER)
+                  const host = connector?.status().hostId
+                  if (!member || !host || !team.allows(host, projectId, member)) return new Response(null, {status:403})
+                  const snapshot = await followups.read(projectId, chat, taskRun)
+                  if (connector?.status().hostId !== host || !team.allows(host, projectId, member)) return new Response(null, {status:403})
+                  return response(snapshot)
                 }
                 const pending = store.getQueuedMessages(chat).map(message => message.id)
-                return response({progress: workspaceEvents.progress(projectId,chat,taskRun,pending)})
+                const progress = workspaceEvents.progress(projectId,chat,taskRun,pending)
+                if (url.searchParams.get("result") === "1" && progress.last?.type.startsWith("run.")) {
+                  const text = await taskText(store,chat,progress.last,progress.answer)
+                  if (store.getChat(chat)?.projectId !== projectId) return new Response(null,{status:404})
+                  return response({progress,text})
+                }
+                return response({progress})
               }
               const raw = url.searchParams.get("after")
               if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) return new Response(null,{status:400})
-              return response({...workspaceEvents.page(projectId,raw === null ? null : Number(raw)),taskDelivery:1})
+              return response({...workspaceEvents.page(projectId,raw === null ? null : Number(raw)),taskDelivery:1,taskUploads:1,browse:1})
             }
             if (workspaceRead[2] === "conversations") {
+              const id = url.searchParams.get("chat")
+              if (id !== null) {
+                const match = conversationSummary(store,agent,projectId,id)
+                return response(match ? [match] : [])
+              }
               return response(store.listChatsByProject(projectId).map(({ id, title, provider, updatedAt }) =>
                 ({ id, title, provider, updatedAt, runId:agent.getActiveRunId(id) })))
             }
@@ -793,7 +886,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               return response({ global: presets.global, workspace: presets.workspaces[projectId] ?? [] })
             }
             const chat = store.getChat(url.searchParams.get("chat") ?? "")
-            if (!chat || chat.projectId !== projectId) return new Response(null, { status: 404 })
+            if (!chat || chat.archivedAt || chat.projectId !== projectId) return new Response(null, { status: 404 })
             const before = url.searchParams.get("before")
             return response(before ? await store.getMessagesPageBefore(chat.id, before, 20)
               : await store.getRecentMessagesPage(chat.id, 20, 256 * 1024))
@@ -814,7 +907,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               ...(url.searchParams.get("update-setup") === "1" ? { managedUpdateProtocol: 1,
                 runtimeProfile: getRuntimeProfile(),
                 busy: updateBlockers().length > 0 } : {}),
-              ...(managedUpdate.instance ? { updateInstance: managedUpdate.instance, updateProtocol: 1, version: APP_VERSION } : {}),
+              ...(managedUpdate.instance ? { updateInstance: managedUpdate.instance, updateProtocol: 1, updateReady: !managedUpdate.paused, version: APP_VERSION } : {}),
             })
           }
 
@@ -1063,7 +1156,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
             return localFileContentResponse
           }
 
-          return serveStaticAsset(distDir, req, url.pathname)
+          return (!managedUpdate.paused && webUI?.serve(req, url)) || serveStaticAsset(distDir, req, url.pathname)
           })()).then(response => appendHttpTiming(response, "host", requestStartedAt))
         },
         websocket: {
@@ -1094,19 +1187,23 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     }
   }
 
-  connector = await createConnector({ ...options.connect, followups, origin: options.connect?.origin ?? process.env.STILLON_CONNECT_ORIGIN,
-    dataDir: store.dataDir, localSecret, targetOrigin: `http://${hostname === "::" ? "[::1]" : hostname === "0.0.0.0" ? "127.0.0.1" : hostname}:${actualPort}`,
-    name: () => appSettings.getSnapshot().machineName,
-    workspaces: () => [...store.state.projectsById.values()].filter(p => !p.deletedAt).map(p => ({ id: p.id, title: (p.sidebarTitle ?? p.title).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 256) || "Workspace" })) })
-
-  // Binding the server is the startup critical path. Provider history is
-  // discovered incrementally afterwards, while saved sidebar projects are
-  // already available to the first connected client.
-  followups.schedule()
-  schedules?.start()
-  const backgroundDiscoveryTimer = setTimeout(() => {
-    void refreshDiscovery()
-  }, BACKGROUND_PROJECT_DISCOVERY_DELAY_MS)
+  // Verification permits health and static resources only. The authenticated
+  // resume after the durable commit releases scheduled work and Connect once.
+  function startBackgroundWork() {
+    return backgroundStart ??= (async () => {
+      if (shuttingDown) return
+      void providerCliUpdates.recoverInterrupted()
+      backgroundDiscoveryTimer = setTimeout(() => { void refreshDiscovery() }, BACKGROUND_PROJECT_DISCOVERY_DELAY_MS)
+      schedules?.start()
+      connector = await createConnector({ ...options.connect, followups, collaboration: delegation.selection.retired,
+        origin: options.connect?.origin ?? process.env.STILLON_CONNECT_ORIGIN,
+        dataDir: store.dataDir, localSecret, targetOrigin: `http://${hostname === "::" ? "[::1]" : hostname === "0.0.0.0" ? "127.0.0.1" : hostname}:${actualPort}`,
+        name: () => appSettings.getSnapshot().machineName,
+        workspaces: () => [...store.state.projectsById.values()].filter(p => !p.deletedAt).map(p => ({ id: p.id, title: (p.sidebarTitle ?? p.title).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 256) || "Workspace" })) })
+      if (!shuttingDown) followups.schedule()
+    })()
+  }
+  if (!managedUpdate.paused) await startBackgroundWork()
 
   const idleHistory = !options.dataDir && managedUpdate.instance
     ? historyMaintenance(store, managedUpdate.instance, () =>
@@ -1114,7 +1211,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
         pendingServerOperations.size > 1 || providerCliUpdates.busy)
     : undefined
   const historyTimer = idleHistory && setInterval(() => {
-    if (maintainingHistory || shuttingDown || pendingServerOperations.size) return
+    if (maintainingHistory || shuttingDown || managedUpdate.paused || pendingServerOperations.size) return
     maintainingHistory = true
     // A missing or inconsistent record defers optional maintenance. Tracking
     // the operation prevents the updater pausing the service during a write.
@@ -1142,6 +1239,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       discoveryAbortController.abort()
       serverOperationAbortController.abort()
       forceDiscoveryRefreshPending = false
+      await backgroundStart?.catch(() => {})
       await connector?.stop()
       await followups.stop()
       await previewBrowser.close()

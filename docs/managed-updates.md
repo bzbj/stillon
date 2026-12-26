@@ -89,7 +89,9 @@ computer from the one running the browser.
 The browser checks GitHub release metadata when the workspace opens and daily
 while visible. A newer stable version adds a link to the official download page in the
 sidebar and About. Full notes load on request. The web app never downloads
-packages or schedules installations.
+desktop installers or schedules installations. A desktop with the optional
+[signed interface channel](web-ui-updates.md) can prepare compatible UI changes
+on demand without involving the service controller.
 
 Existing approved transactions remain with the controller. Use the desktop
 installer to refresh the pinned controller and runtime together.
@@ -134,6 +136,11 @@ transaction and rechecks current files.
 
 ## Transaction boundary
 
+The sequence below describes the managed source channel. For desktop installers,
+see [profile compatibility and recovery](desktop-distribution.md#profile-compatibility-and-recovery).
+Compatible desktop upgrades switch programs in place with respect to the user
+profile. A changed data format still requires a verified migration path.
+
 1. Save a binary-capable Git patch against the current release tag and additional
    source/configuration files. Clone into a new managed release directory.
 2. Fetch the exact official release tag, apply customizations without forcing
@@ -161,8 +168,9 @@ During a switch, losing that lease causes the stable controller to pause the
 application. A restarted controller treats an unfinished switch as rollback, not as
 permission to retry new code against potentially migrated data.
 
-The public health response identifies the managed instance but **does not
-contain its shutdown credential**. A separate random secret is stored in
+The public health response identifies the managed instance. An `updateReady`
+value of `false` indicates that the application is still gated. The response
+never contains the shutdown credential. A separate random secret is stored in
 private controller state and passed only to that child. Recovery identifies
 an orphaned child by its persisted random command-line identity; it does not
 kill a process merely because it occupies the configured port.

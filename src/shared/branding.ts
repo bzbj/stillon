@@ -31,7 +31,8 @@ export const RELEASE_EDITION_DESCRIPTIONS: Record<ReleaseEdition, string> = {
   Collie: "A graceful herder: perceptive, organized, and careful with complex tasks.",
   Border: "A Border Collie: intensely smart, responsive, and built for advanced work.",
 }
-export const RUNTIME_PROFILE_ENV_VAR = "STILLON_RUNTIME_PROFILE"
+import { getRuntimeEnv, getRuntimeProfile, type RuntimeEnv } from "./runtime-profile"
+export { getRuntimeProfile, RUNTIME_PROFILE_ENV_VAR, type RuntimeProfile } from "./runtime-profile"
 // Read version from package.json — JSON import works in both Bun and Vite
 import pkg from "../../package.json"
 export const APP_VERSION = pkg.version
@@ -39,24 +40,6 @@ export const SDK_CLIENT_APP = `stillon/${pkg.version}`
 export const LOG_PREFIX = "[stillon]"
 // Keep the filesystem default stable even when the user-facing wordmark changes.
 export const DEFAULT_NEW_PROJECT_ROOT = "~/StillOn"
-
-export type RuntimeProfile = "dev" | "prod"
-
-type RuntimeEnv = Record<string, string | undefined> | undefined
-
-function getRuntimeEnv(): RuntimeEnv {
-  const candidate = globalThis as typeof globalThis & {
-    process?: {
-      env?: Record<string, string | undefined>
-    }
-  }
-  return candidate.process?.env
-}
-
-export function getRuntimeProfile(env: RuntimeEnv = getRuntimeEnv()): RuntimeProfile {
-  const runtimeProfile = env?.[RUNTIME_PROFILE_ENV_VAR]
-  return runtimeProfile?.trim().toLowerCase() === "dev" ? "dev" : "prod"
-}
 
 export function getDataRootName(env: RuntimeEnv = getRuntimeEnv()) {
   return getRuntimeProfile(env) === "dev" ? DEV_DATA_ROOT_NAME : DATA_ROOT_NAME

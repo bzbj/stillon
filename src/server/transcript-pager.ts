@@ -192,6 +192,7 @@ export class TranscriptPager {
     revision: string,
     cursor: string,
     limit: number,
+    maxSerializedBytes?: number,
   ): Promise<TranscriptPageReadResult> {
     const normalizedLimit = normalizePageLimit(limit)
     if (normalizedLimit === 0) {
@@ -245,6 +246,7 @@ export class TranscriptPager {
         snapshotEnd: payload.e,
         limit: normalizedLimit,
         bytesRead: payload.n,
+        maxSerializedBytes,
       })
     } finally {
       await handle.close()

@@ -16,7 +16,7 @@ export async function handleWorkspaceSharing(request: Request, ingress: Ingress,
   const snapshot = async (refresh:boolean) => {
     const result = await connector.workspaceSharing({operation:"list"},refresh)
     return {...result,workspaces:result.workspaces.map(w => ({...w,members:w.members.map(m =>
-      ({...m,teamAt:team.allows(host,w.workspaceId,m.id)}))}))}
+      ({...m,teamAt:team.allows(host,w.workspaceId,m.id),collaboration:team.full(host,w.workspaceId,m.id)}))}))}
   }
   try {
     if (request.method === "GET") return json({ mode: "owner", configured: true, ...await snapshot( new URL(request.url).searchParams.get("refresh") === "1") })
@@ -31,7 +31,8 @@ export async function handleWorkspaceSharing(request: Request, ingress: Ingress,
       const member = view.workspaces.find(w => w.workspaceId === project.id)?.members.find(m => m.id === input.memberId)
       if (!member || member.status !== "joined" || connector.status().hostId !== host) return json({error:"MEMBER_UNAVAILABLE"},409)
       if (input.enabled && member.canDelegate !== true) return json({error:"DELEGATION_UNAVAILABLE"},403)
-      team.set(host,project.id,member.id,input.enabled)
+      team.set(host,project.id,member.id,input.enabled,input.collaboration === true)
+      member.collaboration = team.full(host,project.id,member.id)
       member.teamAt = input.enabled
       return json({mode:"owner", configured:true,...view})
     }

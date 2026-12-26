@@ -17,7 +17,7 @@ import {
   buildResolvedTranscriptRows,
   foldWorkRows,
   StillOnTranscriptRow,
-  type ResolvedTranscriptRow,
+  type VisibleTranscriptRow,
   useStableResolvedRows,
 } from "../StillOnTranscript"
 import type { StillOnState } from "../useStillOnState"
@@ -27,7 +27,7 @@ import {
 } from "./utils"
 
 interface ChatTranscriptViewportProps {
-  showWorkspaceReplies?:boolean
+  workspaceInbox?: Parameters<typeof useWorkspaceReplies>[0]
   projectId?: string | null
   activeChatId: string | null
   outputTarget?: string
@@ -109,7 +109,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   activeChatId,
   outputTarget, outputNavigationKey,
   listRef,
-  messages:originalMessages, showWorkspaceReplies,
+  messages:originalMessages, workspaceInbox,
   queuedMessages,
   transcriptPaddingBottom,
   localPath,
@@ -142,7 +142,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
   platform = "darwin",
   headerOffsetPx = CHAT_NAVBAR_OFFSET_PX,
 }: ChatTranscriptViewportProps) {
-  const {items:messages,deliveries,origins}=useWorkspaceReplies(showWorkspaceReplies?activeChatId:null,originalMessages,isProcessing)
+  const {items:messages,deliveries,origins}=useWorkspaceReplies(workspaceInbox,originalMessages)
   const previousRowCountRef = useRef(0)
   const historyAutoLoadGateRef = useRef<HistoryAutoLoadGate>({
     previousScrollTop: null,
@@ -220,7 +220,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
           }
     ))
     if (next) {
-      const row = resolvedRows.find((candidate) => candidate.id === groupId)
+      const row = resolvedRows.find((candidate) => candidate.kind === "tool-group" && candidate.expansionKey === groupId)
       if (row?.kind === "tool-group") {
         const toolIds = row.messages
           .filter((message) => message.kind === "tool_summary")
@@ -333,12 +333,11 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
     [asyncQuestionResponses],
   )
 
-  const renderItem = useCallback(({ item }: { item: ResolvedTranscriptRow }) => (
+  const renderItem = useCallback(({ item }: { item: VisibleTranscriptRow }) => (
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px] pb-5" data-transcript-row-id={item.id}>
-      {item.kind === "single" && item.message.kind === "user_prompt" && <DelegationOrigin origin={origins.get(item.message.id)} />}
+      {item.kind === "single" && item.message.kind === "user_prompt" && <DelegationOrigin origin={origins.get(item.message.id)} sharedAgentTask={item.message.sharedAgentTask} />}
       {deliveries.has(item.id) ? <WorkspaceReply key={item.id} chat={activeChatId!} item={deliveries.get(item.id)!}/> : <StillOnTranscriptRow
         row={item}
-        toolGroupExpanded={item.kind !== "single" ? (toolGroupExpanded[item.id] ?? false) : undefined}
         onToolGroupExpandedChange={handleToolGroupExpandedChange}
         asyncQuestionResponses={asyncQuestionResponseByKey}
         asyncQuestionsReadOnly={asyncQuestionsReadOnly}
@@ -347,9 +346,9 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
         onExitPlanModeConfirm={onExitPlanModeConfirm}
       />}
     </div>
-  ), [activeChatId,deliveries,origins,handleToolGroupExpandedChange, asyncQuestionResponseByKey, asyncQuestionsReadOnly, onAskUserQuestionSubmit, onAnswerAsyncQuestion, onExitPlanModeConfirm, toolGroupExpanded])
+  ), [activeChatId,deliveries,origins,handleToolGroupExpandedChange, asyncQuestionResponseByKey, asyncQuestionsReadOnly, onAskUserQuestionSubmit, onAnswerAsyncQuestion, onExitPlanModeConfirm])
 
-  const rowState = useMemo(() => ({toolGroupExpanded, deliveries, origins}), [toolGroupExpanded, deliveries, origins])
+  const rowState = useMemo(() => ({deliveries, origins}), [deliveries, origins])
   const listHeader = (
     <div data-stillon-part="chat-column" className="mx-auto w-full max-w-[800px]" style={{ paddingTop: `${headerOffsetPx}px` }}>
       {isHistoryLoading ? (
@@ -418,7 +417,7 @@ export const ChatTranscriptViewport = memo(function ChatTranscriptViewport({
         projectId={projectId}
         localPath={localPath}
       >
-        <LegendList<ResolvedTranscriptRow>
+        <LegendList<VisibleTranscriptRow>
           ref={listRef}
           data={resolvedRows}
           extraData={rowState}
@@ -574,6 +573,6 @@ function RemoteFileContextMenuContent({
   )
 }
 
-function keyExtractor(item: ResolvedTranscriptRow) {
+function keyExtractor(item: VisibleTranscriptRow) {
   return item.id
 }

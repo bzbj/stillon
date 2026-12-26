@@ -16,9 +16,11 @@ export function createManagedAppControl(options: {
   busy: () => boolean | string[]
   chatStatuses: () => ReadonlyMap<string, StillOnStatus>
   maintenanceBusy?: () => boolean
+  onResume?: () => void
   shutdown: (interruptWork: boolean) => Promise<void>
 }) {
   let paused = Boolean(options.instance && options.secret && options.verifying)
+  let stopping = false
   return {
     get paused() { return paused },
     get instance() { return options.instance && options.secret ? options.instance : undefined },
@@ -45,10 +47,16 @@ export function createManagedAppControl(options: {
         const reasons = blockers()
         return reasons.length ? Response.json({ busy: true, reasons }, { status: 409 }) : Response.json({ busy: false })
       }
-      if (pathname === "/_stillon/update/resume") { paused = false; return Response.json({ ok: true }) }
+      if (pathname === "/_stillon/update/resume") {
+        if (stopping) return new Response(null, { status: 409 })
+        if (paused) { paused = false; options.onResume?.() }
+        return Response.json({ ok: true })
+      }
       if (pathname !== "/_stillon/update/pause") return new Response(null, { status: 404 })
       const reasons = blockers()
       if (reasons.length) return Response.json({ reasons, error: "Active work must finish before updating." }, { status: 409 })
+      if (stopping) return Response.json({ ok: true })
+      stopping = true
       paused = true
       // Respond before closing the listener, so the controller can verify consent.
       setTimeout(() => { void options.shutdown(interruptWork) }, 0)

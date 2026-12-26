@@ -55,6 +55,7 @@ export interface PreparedPackage {
 
 export async function preparePackage(deployment: UpdateDeployment, state: UpdateState, effects = { download: mirroredDownload, probe: probeRuntime }) {
   const expected = { platform: deployment.platform, architecture: deployment.architecture }
+  const tag = releaseTag(state.targetTag)
   const previous = await verifyBundle(state.oldRuntime, expected)
   if (!newerRelease(state.targetTag, previous.version)) throw new Error("The requested release must be newer than the active version.")
   const launchDigest = sha256(JSON.stringify(deployment.launch) + (deployment.launch.environmentFile
@@ -77,7 +78,7 @@ export async function preparePackage(deployment: UpdateDeployment, state: Update
   }
   if (!reused) {
     if (state.requirePrepared) throw new Error("The prepared update is no longer valid. Download the installer from https://stillon.cc/setup/.")
-    const base = `${RELEASE_BASE}/${releaseTag(state.targetTag)}`
+    const base = `${RELEASE_BASE}/${tag}`
     const network = await updateNetwork()
     const metadata = JSON.parse(new TextDecoder().decode(await effects.download(`${base}/${RELEASE_FILE}`, 1024 * 1024, network)))
     const artifact = selectArtifact(metadata, state.targetTag, expected)

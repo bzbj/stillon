@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test"
 import os from "node:os"
 import path from "node:path"
-import { mkdtemp, rm, readdir, mkdir, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, readdir, mkdir, writeFile, symlink } from "node:fs/promises"
 import { onlinePreflight, preflight } from "./storage-preflight"
 import type { UpdateDeployment } from "../updater/model"
 
@@ -33,4 +33,18 @@ test("online updates reserve both the backup and staged recovery on a shared dri
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test("compatible installs do not even enumerate the profile, while moves and migrations still inspect it", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "program only "))
+  try {
+    const dataRoot = path.join(root, "profile")
+    await mkdir(dataRoot)
+    await symlink(root, path.join(dataRoot, "must-not-follow"), "junction")
+    const deployment = { root, dataRoot } as UpdateDeployment
+    await preflight(deployment, 1, undefined, true)
+    await expect(preflight(deployment, 1, undefined)).rejects.toThrow("data location")
+    await expect(preflight(deployment, 1, root, true)).rejects.toThrow("data location")
+    await expect(preflight(deployment, Number.MAX_SAFE_INTEGER, undefined, true)).rejects.toThrow("Free at least")
+  } finally { await rm(root, { recursive: true, force: true }) }
 })

@@ -1,6 +1,9 @@
 import path from "node:path"
 import { runServiceCommand } from "../service"
+import type { UpdateState } from "../updater/model"
 import { json } from "../updater/files"
+import { workerActive } from "../updater/lease"
+import { DesktopIssue } from "./desktop-errors"
 import { TRANSITION_FILE, type DesktopTransition } from "./transition"
 
 export const DESKTOP_WAIT_MS = 15 * 60_000
@@ -8,7 +11,7 @@ export const DESKTOP_PROGRESS_PREFIX = "STILLON_DESKTOP_PROGRESS: "
 
 // Machine-readable milestones are independent of translations and durations.
 export function desktopStep(step: string) {
-  if (process.platform === "win32") console.log(`STILLON_DESKTOP_STEP: ${step}`)
+  console.log(`STILLON_DESKTOP_STEP: ${step}`)
 }
 
 export function desktopProgress(message: string) {
@@ -45,7 +48,12 @@ const steps: Record<string, string> = {
 
 export async function waitForDesktopTransition(root: string, options: {
   step?: (name: string) => void
-  read?: () => Promise<Pick<DesktopTransition, "phase" | "error"> & { id?: string }>
+  announceReady?: boolean
+  expectedId?: string
+  previousFailureAt?: string
+  resumeWorker?: () => Promise<void>
+  workerPresent?: () => Promise<boolean>
+  read?: () => Promise<Pick<DesktopTransition, "phase" | "error"> & { id?: string; updatedAt?: string; deferred?: boolean; reuseProfile?: boolean }>
   progress?: (message: string) => void
   now?: () => number
   sleep?: () => Promise<unknown>
@@ -55,24 +63,69 @@ export async function waitForDesktopTransition(root: string, options: {
   const deadline = now() + (options.timeoutMs ?? DESKTOP_WAIT_MS)
   const progress = options.progress ?? desktopProgress
   let previous = ""
+  let nextCheck = now() + 5_000
+  let missingSince: number | undefined
+  let woke = false
   while (true) {
     const state = await (options.read ?? (() => json<DesktopTransition>(path.join(root, TRANSITION_FILE))))()
-    if (state.phase === "rolled-back") options.step?.("rolled-back")
-    if (["failed", "rolled-back", "recovery-required"].includes(state.phase)) throw new Error(state.error ?? "Desktop migration needs recovery; your original installation and data have been kept.")
-    if (state.phase === "succeeded") { progress("StillOn is ready."); return }
-    let message = state.phase === "queued" ? "Waiting for the update worker..." : "Checking the update and preparing to switch..."
+    if (options.expectedId && state.id !== options.expectedId) throw new Error("The installation changed. Reopen StillOn to check the active version.")
+    const resuming = state.phase === "recovery-required" && options.previousFailureAt !== undefined && state.updatedAt === options.previousFailureAt
+    if (state.phase === "failed" && state.deferred) {
+      options.step?.("postponed")
+      progress("Upgrade postponed. StillOn is still running. Reopen the installer when you are ready.")
+      return "postponed"
+    }
+    if (!resuming && ["rolled-back", "recovery-required", "failed"].includes(state.phase)) options.step?.(state.phase)
+    if (!resuming && ["failed", "rolled-back", "recovery-required"].includes(state.phase)) throw new Error(state.error ?? "Desktop migration needs recovery; your original installation and data have been kept.")
+    if (state.phase === "succeeded") {
+      if (options.announceReady !== false) progress("StillOn is ready.")
+      return
+    }
+    let message = resuming ? "Retrying recovery of the previous installation..." : state.phase === "queued" ? "Waiting for the update worker..." : "Checking the update and preparing to switch..."
     if (state.phase === "switching" && state.id) {
-      const detail = await json<{ id: string; phase: string }>(path.join(root, "state.json")).catch(() => null)
+      const detail = await json<UpdateState>(path.join(root, "state.json")).catch(() => null)
       if (detail?.id === state.id && Object.hasOwn(steps, detail.phase)) {
         message = steps[detail.phase]
-        if (message !== previous) options.step?.(detail.phase)
+        let step: string = detail.phase
+        if (detail.phase === "waiting-for-idle" && detail.idleReason && /^[a-f0-9-]{36}$/.test(state.id)) {
+          step += " " + state.id
+          message = detail.idleReason === "conversation"
+            ? "Waiting for conversations with a spinner to finish. You can continue working or install later."
+            : detail.idleReason === "maintenance"
+            ? "Waiting for maintenance to finish. You can also install later."
+            : "Waiting for active work. Finish tasks and close embedded terminals, or install later."
+        } else if (detail.isolatedActivation && !detail.profileAccepted && ["starting", "verifying"].includes(detail.phase)) {
+          message = "Checking the new service with temporary data..."
+          step = "starting"
+        } else if (detail.profileAccepted && detail.phase === "starting") {
+          step = "verifying"
+          message = "Opening the verified app with your existing workspace..."
+        }
+        if (message !== previous) options.step?.(step)
       }
     }
     if (message !== previous) {
       progress(message)
       previous = message
     }
-    if (now() >= deadline) throw new Error("StillOn is still updating in the background. Reopen StillOn to check its progress; do not reinstall while the update is running.")
+    if (options.resumeWorker && options.expectedId && now() >= nextCheck) {
+      const active = await (options.workerPresent?.() ?? workerActive(root))
+      if (active) missingSince = undefined
+      else {
+        missingSince ??= now()
+        if (now() - missingSince >= 10_000) {
+          if (woke) throw new DesktopIssue("startup-blocked", "The installation worker did not respond. Check startup permissions and retry to resume the same installation.")
+          woke = true
+          missingSince = undefined
+          await options.resumeWorker()
+        }
+      }
+      nextCheck = now() + 2_500
+    }
+    if (now() >= deadline) {
+      options.step?.("in-progress")
+      throw new Error("StillOn is still updating in the background. Reopen StillOn to check its progress; do not reinstall while the update is running.")
+    }
     await (options.sleep ?? (() => Bun.sleep(250)))()
   }
 }

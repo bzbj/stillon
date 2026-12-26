@@ -6,11 +6,13 @@ import { useChatInputStore } from "../../stores/chatInputStore"
 import { NEW_CHAT_COMPOSER_ID, useChatPreferencesStore } from "../../stores/chatPreferencesStore"
 import {
   ChatInput,
+  PromptPredictionOverlay,
   createPendingComposerAttachment,
   getClipboardImageFiles,
   getUploadNetworkError,
   getUploadResponseError,
   isDesktopLikeInputDevice,
+  isPredictionSpace,
   trimTrailingPastedNewlines,
   uploadProjectAttachment,
   willExceedAttachmentLimit,
@@ -310,6 +312,30 @@ describe("isDesktopLikeInputDevice", () => {
   })
 })
 
+describe("PromptPredictionOverlay", () => {
+  test("desktop and touch show the same inert suggestion without a keyboard hint or button", () => {
+    const html = renderToStaticMarkup(createElement(PromptPredictionOverlay, { text: "整理成清单" }))
+    expect(html).not.toContain("Tab")
+    expect(html).toContain("pointer-events-none")
+    expect(html).toContain(">整理成清单</span>")
+    expect(html).not.toContain("<button")
+    expect(html).not.toContain("<kbd")
+    expect(html).not.toContain("填入")
+  })
+
+  test("soft keyboards can accept with a single typed space without a keydown", () => {
+    const typed = { inputType: "insertText", isComposing: false }
+    expect(isPredictionSpace(" ", typed)).toBe(true)
+    for (const value of ["", "  ", "x ", "清单", "\n", "\u3000"]) {
+      expect(isPredictionSpace(value, typed)).toBe(false)
+    }
+    expect(isPredictionSpace(" ", { ...typed, isComposing: true })).toBe(false)
+    for (const inputType of ["insertFromPaste", "insertFromDrop", "insertReplacementText", "insertCompositionText", "deleteContentBackward"]) {
+      expect(isPredictionSpace(" ", { ...typed, inputType })).toBe(false)
+    }
+  })
+})
+
 describe("ChatInput", () => {
   test("running Codex exposes labeled follow-up icons only when there is a draft", () => {
     const chatId = "follow-up-icons"
@@ -393,7 +419,8 @@ describe("ChatInput", () => {
 
     expect(html).toContain('aria-label="Add attachment"')
     expect(html).toContain('type="file"')
-    expect(html).toContain("absolute inset-0 cursor-pointer opacity-0")
+    expect(html).toMatch(/<label [^>]*aria-label="Add attachment"[^>]*overflow-hidden/)
+    expect(html).toContain("absolute inset-0 h-full w-full min-w-0 cursor-pointer opacity-0")
     expect(html).not.toContain('type="file" multiple="" class="hidden"')
   })
 })

@@ -1,5 +1,6 @@
 import { test, expect, spyOn } from "bun:test"
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises"
+import { persistProjectUpload } from "./uploads"
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from "node:fs/promises"
 import path from "node:path"
 import { tmpdir } from "node:os"
 import { createHash } from "node:crypto"
@@ -13,6 +14,27 @@ test("no default workspace instructions without an explicit target", () => {
   const files = delegationInstructions("source:workspace")
   expect(files).toContain("download_file")
   expect(files).not.toMatch(/sha-?256/i)
+})
+
+test("@ asks the source agent to compose the requested help for both owned and shared workspaces", () => {
+  const target = { hostId: "a".repeat(32), workspaceId: "reports", label: "Computer · Reports" }
+  const owned = delegationInstructions(undefined, target)
+  const shared = delegationInstructions(undefined, { ...target, shared: true })
+  for (const prompt of [owned, shared]) {
+    expect(prompt).toContain("instructions to you")
+    expect(prompt).toContain("Resolve references")
+    expect(prompt).toContain("self-contained")
+    expect(prompt).toContain("verbatim only")
+    expect(prompt).toContain("submit_task")
+    expect(prompt).not.toContain("approved exact text")
+  }
+  expect(shared).toContain("confirm your draft")
+  expect(shared).toContain("Stop on rejection")
+  expect(shared).toContain("get_task")
+  expect(shared).toContain("For async delivery")
+  expect(shared).not.toContain("without reconfirmation")
+  expect(owned).toContain("without reconfirmation")
+  expect(owned).toContain('followUp:"resume"')
 })
 
 test("owner tools delegate through two workspaces and verify a file without local setup", async () => {
@@ -80,6 +102,21 @@ test("owner tools delegate through two workspaces and verify a file without loca
         socket.onopen = () => resolve()
         socket.onerror = () => reject(Error("ws"))
       })
+    const b = await workspace("B"), c = await workspace("C")
+    const owner = (await app.store.createChat(a.id)).id
+    const endpoint = origin + "/api/chats/" + owner + "/workspace-dispatch"
+    const pick = {select:true,workspaceId:b.id,requestId:crypto.randomUUID(),label:"This computer · B",collaboration:"local"}
+    const choose = (body:object) => fetch(endpoint,{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify(body)})
+    expect((await choose({...pick, text:"must not send"})).status).toBe(409)
+    expect((await choose({...pick, model:"unused"})).status).toBe(409)
+    expect((await choose(pick)).ok).toBe(true)
+    expect((await choose(pick)).ok).toBe(true)
+    expect((await choose({...pick,requestId:crypto.randomUUID(),workspaceId:c.id,label:"This computer · C"})).status).toBe(409)
+    expect(finish).toHaveLength(0)
+    const upload = (fileName:string) => persistProjectUpload({
+      projectId:a.id,localPath:a.localPath,fileName,bytes:Buffer.from(fileName),
+    })
+    const quote = await upload("quote.csv"), memo = await upload("internal.txt")
     const accepted = new Promise<void>((resolve, reject) => {
       socket.onmessage = (e) => {
         const msg = JSON.parse(String(e.data))
@@ -91,12 +128,11 @@ test("owner tools delegate through two workspaces and verify a file without loca
         v: 1,
         id: "owner",
         type: "command",
-        command: { type: "chat.send", provider: "codex", projectId: a.id, content: "test" },
+        command: { type: "chat.send", provider: "codex", chatId: owner, content: "test",
+          attachments:[quote,memo], workspaceRequestId:pick.requestId },
       }),
     )
     await accepted
-    const b = await workspace("B"),
-      c = await workspace("C")
     async function rawCall(from: string, name: string, args: unknown = {}) {
       const config = env.get(path.join(root, from))!
       const response = await fetch(new URL("/call", config.STILLON_SCHEDULE_URL!), {
@@ -108,23 +144,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
       if (!response.ok) throw Error(data.error)
       return data
     }
-    async function call(from:string,name:string,args:unknown={}){
-      if(name!=="submit_task"||from!=="A")return rawCall(from,name,args)
-      const pending=rawCall(from,name,args)
-      const route=origin+"/api/chats/"+owner+"/workspace-dispatch"
-      for(let i=0;i<120;i++){
-        const state=await Promise.race([pending.then(()=>true,()=>true),Bun.sleep(5).then(()=>false)])
-        if(state)break
-        const {proposal}=await (await fetch(route)).json()
-        if(!proposal)continue
-        expect(proposal.text).toBe((args as {text:string}).text)
-        const confirm=()=>fetch(route,{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify({proposal:proposal.id,allow:true})})
-        expect((await confirm()).ok).toBe(true)
-        expect((await confirm()).status).toBe(409)
-        break
-      }
-      return pending
-    }
+    const call = rawCall
     const { Client } = await import("@modelcontextprotocol/sdk/client/index.js")
     const { StreamableHTTPClientTransport } = await import(
       "@modelcontextprotocol/sdk/client/streamableHttp.js"
@@ -139,10 +159,14 @@ test("owner tools delegate through two workspaces and verify a file without loca
     try {
       const names = (await client.listTools()).tools.map(t => t.name)
       expect(names).toContain("submit_task")
+      expect(names).not.toContain("answer_question")
       expect(await rawCall("A", "help")).toEqual(names)
       await expect(rawCall("A", "help", { tool: "unknown" })).rejects.toThrow("Tool unavailable")
       const prompt = turns.mock.calls[0]![0].content
-      expect(prompt).toBe("test")
+      expect(prompt).toStartWith("test\n<stillon-workspaces>")
+      expect(prompt).toContain("attachmentIds")
+      expect(prompt).toContain(quote.id)
+      expect(prompt).toContain(memo.id)
       expect(names).toContain("set_schedule")
       const help = Bun.spawn([process.execPath, path.resolve(import.meta.dir, "../../bin/stillon"), "schedule", "help", "submit_task"],
         { env: config, stdout: "pipe", stderr: "pipe", stdin: "ignore" })
@@ -161,28 +185,33 @@ test("owner tools delegate through two workspaces and verify a file without loca
         provider: "codex",
         requestId,
       })
-    expect((await call("A", "list_workspaces")).some((w: any) => w.id === c.id)).toBe(true)
-    const owner=app.store.listChatsByProject(a.id)[0]!.id
+    expect((await call("A", "list_workspaces")).map((w: any) => w.id)).toEqual([b.id])
     const inbox=origin+"/api/chats/"+owner+"/task-deliveries"
     const cards=async()=>await (await fetch(inbox)).json()
     const task = await call("A","submit_task",{workspaceId:b.id,text:"test",provider:"codex",requestId:crypto.randomUUID(),followUp:"notify"})
     expect(task.delivery).toBe("async")
     expect((await call("A", "get_task", { taskId: task.taskId })).state).toBe("running")
-    const [listed] = await call("A","list_conversations",{workspaceId:b.id})
+    const {conversations:[listed]} = await call("A","list_conversations",{workspaceId:b.id})
     expect(listed.runId).toBeTruthy()
     const selected = {workspaceId:b.id,conversationId:listed.id}
-    expect((await call("A","read_messages",selected)).messages.length).toBeGreaterThan(0)
-    await expect(call("A","read_messages",{...selected,workspaceId:c.id})).rejects.toThrow("NOT_FOUND")
+    const tool = {kind:"tool" as const,toolKind:"ask_user_question" as const,toolName:"AskUserQuestion",toolId:"private-prompt",
+      input:{questions:[{question:"Private question"}]}}
+    await app.store.appendMessage(listed.id, {kind:"tool_call",tool,_id:crypto.randomUUID(),createdAt:Date.now()})
+    await app.store.appendMessage(listed.id, {kind:"tool_result",toolId:tool.toolId,content:"Private answer",_id:crypto.randomUUID(),createdAt:Date.now()})
+    const history = await call("A","read_messages",selected)
+    expect(history.messages.length).toBeGreaterThan(0)
+    expect(JSON.stringify(history)).not.toContain("Private question")
+    expect(JSON.stringify(history)).not.toContain("Private answer")
+    await expect(call("A","read_messages",{...selected,workspaceId:c.id})).rejects.toThrow("user-selected")
     const {operationId} = await call("A","new_operation_id",{})
     await expect(call("A","cancel_run",{...selected,operationId,runId:"stale"})).rejects.toThrow("CONTROL_UNAVAILABLE")
     await expect(submit("B", c.id)).rejects.toThrow("Onward")
     await expect(call("B","list_workspaces")).rejects.toThrow("Onward")
-    const child = await submit("A", c.id)
-    await expect(submit("C", a.id)).rejects.toThrow("Onward")
-    await expect(call("C", "list_schedules")).rejects.toThrow()
-    await writeFile(path.join(root, "C", "report.md"), "result")
-    const { entries } = await call("A", "list_files", { workspaceId: c.id })
-    const file = { workspaceId: c.id, fileRef: entries[0].fileRef, name: "report.md" }
+    await expect(submit("A",c.id)).rejects.toThrow("user-selected")
+    await expect(call("A","list_files",{workspaceId:c.id})).rejects.toThrow("user-selected")
+    await writeFile(path.join(root, "B", "report.md"), "result")
+    const { entries } = await call("A", "list_files", { workspaceId: b.id })
+    const file = { workspaceId: b.id, fileRef: entries.find((e:any)=>e.name==="report.md").fileRef, name: "report.md" }
     await expect(call("A", "download_file", { ...file, sha256: "0".repeat(64) })).rejects.toThrow(
       "verification",
     )
@@ -190,13 +219,35 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect((await call("A", "download_file", { ...file, sha256 })).sha256).toBe(sha256)
     expect(await readFile(path.join(root, "A", "report.md"), "utf8")).toBe("result")
     await expect(call("A", "download_file", file)).rejects.toThrow()
-    const d = await workspace("D"),
-      e = await workspace("E")
-    await submit("A", d.id)
-    await expect(submit("D", e.id)).rejects.toThrow("Onward")
-    await submit("A", e.id)
-    const other = await workspace("other")
-    await expect(submit("A", other.id)).rejects.toThrow("concurrency")
+    const log = (await (await fetch(endpoint)).json()).activity
+    expect(log.map((a:any)=>a.summary)).toEqual(expect.arrayContaining(["Listed files","Read messages","Copied file · report.md"]))
+    expect(log.every((a:any)=>a.label==="This computer · B")).toBe(true)
+    expect(JSON.stringify(log)).not.toContain(file.fileRef)
+    const e = await workspace("E"), other = await workspace("other")
+    const independent = () => call("A","submit_task",{workspaceId:b.id,newConversation:true,text:"parallel",provider:"codex",requestId:crypto.randomUUID()})
+    // A text-only request must not consume (or publish) the uploads. Select
+    // just the quote for the next task, and never accept a path or another ID.
+    const selectedFile = { workspaceId:b.id, newConversation:true, text:"Check the quote",
+      provider:"codex", requestId:crypto.randomUUID(), attachmentIds:[quote.id] }
+    expect(task.attachments).toBeUndefined()
+    const received = path.join(b.localPath,".stillon","uploads")
+    expect(await readdir(received).catch(() => [])).toEqual([])
+    for (const attachmentIds of [[crypto.randomUUID()],[memo.absolutePath],[quote.id,quote.id]]) {
+      await expect(call("A","submit_task",{...selectedFile,attachmentIds})).rejects.toThrow()
+    }
+    const child = await call("A","submit_task",selectedFile)
+    expect(child.attachments).toEqual(["quote.csv"])
+    expect((await call("A","submit_task",selectedFile)).taskId).toBe(child.taskId)
+    await expect(call("A","submit_task",{...selectedFile,attachmentIds:[memo.id]})).rejects.toThrow()
+    expect(await readdir(received)).toEqual(["quote.csv"])
+    expect(await readFile(path.join(received,"quote.csv"),"utf8")).toBe("quote.csv")
+    expect((await cards()).find((card:any)=>card.taskId===child.taskId).files).toEqual(["quote.csv"])
+    await writeFile(memo.absolutePath,"changed")
+    await expect(call("A","submit_task",{...selectedFile,requestId:crypto.randomUUID(),
+      attachmentIds:[memo.id]})).rejects.toThrow("changed")
+    await independent()
+    await independent()
+    await expect(independent()).rejects.toThrow("concurrency")
     const command = (command: object) =>
       new Promise<void>((resolve, reject) => {
         const id = crypto.randomUUID()
@@ -207,9 +258,9 @@ test("owner tools delegate through two workspaces and verify a file without loca
         socket.send(JSON.stringify({ v: 1, id, type: "command", command }))
       })
     const status = (taskId: string, waitSeconds = 0) => call("A", "get_task", { taskId, waitSeconds })
-    await command({ type: "chat.cancel", chatId: app.store.listChatsByProject(c.id)[0]!.id })
+    await command({ type: "chat.cancel", chatId: (await status(child.taskId)).conversationUrl.split("/").at(-1) })
     expect((await call("A", "get_task", { taskId: child.taskId })).state).toBe("cancelled")
-    const chatId = app.store.listChatsByProject(b.id)[0]!.id
+    const chatId = listed.id
     const followUp = () => command({ type: "chat.send", chatId, content: "update" })
     const sourceInfo = async () => (await (await fetch(origin+"/api/chats/"+chatId+"/workspace-dispatch")).json()).origins
     expect(await sourceInfo()).toEqual([{message:expect.any(String),label:"A",url:"/chat/"+owner}])
@@ -228,7 +279,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     const completed = await status(task.taskId, 2)
     expect(completed.state).toBe("cancelled")
     for(let i=0;i<80 && (await cards()).find((c:any)=>c.taskId===task.taskId)?.delivery!=="received";i++)await Bun.sleep(20)
-    expect((await cards()).find((c:any)=>c.taskId===task.taskId)).toMatchObject({delivery:"received",mode:"notify",text:completed.text})
+    expect((await cards()).find((c:any)=>c.taskId===task.taskId)).toMatchObject({delivery:"received",mode:"interpret",text:completed.text})
     expect(completed.text).toBe("")
     expect(await sourceInfo()).toHaveLength(1)
     await expect(call("A","submit_task",{workspaceId:b.id,requestId:crypto.randomUUID(),
@@ -244,7 +295,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
       const deadline = Date.now() + 2000
       for (;;) {
         try {
-          return await submit("A", b.id, requestId)
+          return await call("A","submit_task",{workspaceId:b.id, newConversation:true, text:"test",provider:"codex",requestId})
         } catch (error) {
           if (!(error instanceof Error) || error.message !== "CONVERSATION_BUSY" || Date.now() >= deadline)
             throw error
@@ -264,19 +315,20 @@ test("owner tools delegate through two workspaces and verify a file without loca
     })
     expect((await status(separate.taskId)).conversationUrl).not.toBe(completed.conversationUrl)
     const links = await call("A","list_delegations",{})
-    expect(links.filter((l:any)=>l.workspaceId===b.id).map((l:any)=>l.turns)).toEqual([1,1,1])
+    expect(links.filter((l:any)=>l.workspaceId===b.id).map((l:any)=>l.turns)).toEqual([1,1,1,1,1,1])
     finish.at(-1)!()
     await status(separate.taskId,2)
     const historic = await app.store.createChat(b.id)
-    const direct = await call("A","submit_task",{workspaceId:b.id,conversationId:historic.id,requestId:crypto.randomUUID(),provider:"codex",text:"continue"})
-    expect((await status(direct.taskId)).conversationUrl.endsWith("/"+historic.id)).toBe(true)
-    const active = (await call("A","list_conversations",{workspaceId:b.id})).find((row:any)=>row.id===historic.id)
-    const stop = {workspaceId:b.id,conversationId:historic.id,runId:active.runId,...await call("A","new_operation_id",{})}
+    await expect(call("A","submit_task",{workspaceId:b.id,conversationId:historic.id,requestId:crypto.randomUUID(),provider:"codex",text:"continue"})).rejects.toThrow("delegated threads")
+    const direct = await independent()
+    const directChat = (await status(direct.taskId)).conversationUrl.split("/").at(-1)
+    const active = (await call("A","list_conversations",{workspaceId:b.id})).conversations.find((row:any)=>row.id===directChat)
+    const stop = {workspaceId:b.id,conversationId:directChat,runId:active.runId,...await call("A","new_operation_id",{})}
     expect((await call("A","cancel_run",stop)).status).toBe("cancelled")
     expect((await call("A","cancel_run",stop)).status).toBe("cancelled")
     expect((await status(direct.taskId,2)).state).toBe("cancelled")
-    const failure = await submit("A", other.id)
-    const failedChat = app.store.listChatsByProject(other.id)[0]!.id
+    const failure = await independent()
+    const failedChat = (await status(failure.taskId)).conversationUrl.split("/").at(-1)
     await command({ type: "chat.send", chatId: failedChat, content: "fail launch" })
     finish.at(-1)!()
     expect(await status(failure.taskId, 2)).toMatchObject({state:"cancelled",takenOver:true})
@@ -298,7 +350,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await expect(call("other", "list_workspaces")).rejects.toThrow("workspace access")
     const asyncTask=async()=>await call("A","submit_task",{workspaceId:b.id,newConversation:true,text:"review",provider:"codex",requestId:crypto.randomUUID(),followUp:"resume"})
     const cancelled=await asyncTask()
-    expect(cancelled.followUp).toBe("resume")
+    expect(cancelled.followUp).toBe("interpret")
     const stopResponse=await fetch(inbox,{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify({action:"stop",taskId:cancelled.taskId})})
     expect(stopResponse.status).toBe(200)
     finish.at(-1)!()
@@ -306,6 +358,14 @@ test("owner tools delegate through two workspaces and verify a file without loca
     const review=await asyncTask()
     finish.at(-1)!()
     await status(review.taskId,2)
+    for (const card of await cards()) {
+      if (card.canCancel && card.taskId !== review.taskId)
+        await fetch(inbox,{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify({action:"stop",taskId:card.taskId})})
+    }
+    expect((await choose({disconnect:pick.requestId})).ok).toBe(true)
+    expect((await choose(pick)).status).toBe(409)
+    await expect(call("A","list_files",{workspaceId:b.id})).rejects.toThrow("workspace access")
+    await expect(submit("A", b.id)).rejects.toThrow("workspace access")
     const before=finish.length
     finish[0]!()
     for(let i=0;i<100 && finish.length===before;i++)await Bun.sleep(20)
@@ -352,13 +412,18 @@ test("owner tools delegate through two workspaces and verify a file without loca
     const sessionRoute = origin+"/api/chats/"+session.id+"/workspace-dispatch"
     const grant = {...payload, session:true, provider:"codex", requestId:crypto.randomUUID(), text:"send the findings above"}
     const select = (body:object) => fetch(sessionRoute,{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify(body)})
+    const connection = async () => (await (await fetch(sessionRoute)).json()).connection
+    expect(await connection()).toBeUndefined()
     const baseline = finish.length
     expect((await select({...grant,label:"wrong"})).status).toBe(409)
     expect(await (await select(grant)).json()).toEqual({chatId:session.id})
     expect((await select(grant)).ok).toBe(true)
     expect((await select({...grant,text:"changed"})).status).toBe(409)
+    expect(await connection()).toEqual({requestId:grant.requestId,name:"C",machine:"This computer"})
+    expect((await select({disconnect:crypto.randomUUID()})).status).toBe(409)
     expect(finish.length).toBe(baseline+1)
-    expect(turns.mock.calls.at(-1)![0].content).toContain("send the findings above")
+    expect(turns.mock.calls.at(-1)![0].content).toStartWith(grant.text + "\n<stillon-workspaces>")
+    expect(turns.mock.calls.at(-1)![0].content).toContain(grant.label)
     expect(turns.mock.calls.at(-1)![0].content).toContain("self-contained")
     const sessionTask = {workspaceId:c.id,requestId:crypto.randomUUID(),text:"Save comparison and index it",followUp:"notify"}
     await expect(rawCall("A","submit_task",{...sessionTask,workspaceId:e.id})).rejects.toThrow()
@@ -375,7 +440,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     finish[baseline]!()
     await Bun.sleep(100)
     await command({type:"chat.send",chatId:session.id,content:"While waiting, another question",provider:"codex"})
-    expect(turns.mock.calls.at(-1)![0].content).toBe("While waiting, another question")
+    expect(turns.mock.calls.at(-1)![0].content).toStartWith("While waiting, another question\n<stillon-workspaces>")
     finish[baseline+1]!()
     await Bun.sleep(100)
     expect(finish.length).toBe(baseline+3)
@@ -392,7 +457,10 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await Bun.sleep(100)
     expect(finish.length).toBe(baseline+4)
     await command({type:"chat.send",chatId:session.id,content:"follow up",provider:"codex"})
-    expect(turns.mock.calls.at(-1)![0].content).toBe("follow up")
+    const followUpPrompt = turns.mock.calls.at(-1)![0].content
+    expect(followUpPrompt).toStartWith("follow up\n<stillon-workspaces>")
+    expect(followUpPrompt).toContain(c.id)
+    expect(followUpPrompt).toContain("without repeating @")
     expect((await rawCall("A","list_delegations",{includeContext:true})).grant.workspaceId).toBe(c.id)
     finish.at(-1)!()
     await Bun.sleep(50)
@@ -414,9 +482,23 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect(turns.mock.calls.at(-1)![0].content).toContain(e.id)
     finish.at(-1)!()
     await Bun.sleep(50)
+    expect((await select({disconnect:grant.requestId})).status).toBe(409)
+    expect(await connection()).toEqual({requestId:replacement.requestId,name:"E",machine:"This computer"})
+    expect((await select({disconnect:replacement.requestId})).ok).toBe(true)
+    expect((await select({disconnect:replacement.requestId})).ok).toBe(true)
+    expect((await select(grant)).ok).toBe(true)
+    expect((await select(replacement)).ok).toBe(true)
+    expect(await connection()).toBeUndefined()
+    await command({type:"chat.send",chatId:session.id,content:"local only",provider:"codex"})
+    expect(turns.mock.calls.at(-1)![0].content).toBe("local only")
+    expect((await rawCall("A","list_delegations",{includeContext:true})).grant).toBeUndefined()
+    finish.at(-1)!()
     const isolated = await app.store.createChat(a.id)
     await command({type:"chat.send",chatId:isolated.id,content:"@C",provider:"codex"})
     expect(turns.mock.calls.at(-1)![0].content).toBe("@C")
+    expect(await rawCall("A","list_workspaces")).toEqual([])
+    for (const name of ["list_files","read_messages","list_conversations","submit_task","download_file","get_task","cancel_run"])
+      await expect(rawCall("A",name,{workspaceId:c.id})).rejects.toThrow("workspace access")
     finish.at(-1)!()
   } finally {
     socket.close()

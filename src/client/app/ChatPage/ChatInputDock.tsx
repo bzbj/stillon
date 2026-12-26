@@ -6,6 +6,11 @@ import type { CodexTransport } from "../../../shared/types"
 
 interface ChatInputDockProps {
   onDispatch?: React.ComponentProps<typeof ChatInput>["onDispatch"]
+  workspaceConnection?: React.ComponentProps<typeof ChatInput>["workspaceConnection"]
+  workspaceName?: string
+  workspaceBusy: boolean
+  workspaceTasks: boolean
+  planMode?: boolean
   reconnecting: boolean
   statistics?: import("../../../shared/session-statistics").SessionStatistics | null
   inputRef: RefObject<HTMLDivElement | null>
@@ -14,6 +19,7 @@ interface ChatInputDockProps {
   chatInputElementRef: RefObject<HTMLTextAreaElement | null>
   activeChatId: string | null
   previousPrompt: string | null
+  promptPrediction?: StillOnState["promptPrediction"]
   hasSelectedProject: boolean
   runtimeStatus: string | null
   onSteerFirst?: () => void
@@ -37,6 +43,7 @@ export const ChatInputDock = memo(function ChatInputDock({
   chatInputElementRef,
   activeChatId,
   previousPrompt,
+  promptPrediction,
   hasSelectedProject,
   runtimeStatus,
   onSteerFirst, canCancel,
@@ -46,7 +53,7 @@ export const ChatInputDock = memo(function ChatInputDock({
   focusWhenReady,
   preferencesReady,
   availableProviders,
-  onSubmit, onDispatch,
+  onSubmit, onDispatch, workspaceConnection, workspaceName, workspaceBusy, workspaceTasks, planMode,
   onCancel,
 }: ChatInputDockProps) {
   return (
@@ -65,6 +72,11 @@ export const ChatInputDock = memo(function ChatInputDock({
           onLayoutChange={onLayoutChange}
           key={`input:${activeChatId ?? "new-chat"}`}
           onSubmit={onSubmit} onDispatch={onDispatch}
+          workspaceConnection={workspaceConnection}
+          workspaceName={workspaceName}
+          workspaceBusy={workspaceBusy}
+          workspaceTasks={workspaceTasks}
+          planMode={planMode}
           onCancel={onCancel}
           disabled={!hasSelectedProject || !preferencesReady}
           onSteerFirst={onSteerFirst}
@@ -77,6 +89,7 @@ export const ChatInputDock = memo(function ChatInputDock({
           preferencesReady={preferencesReady}
           availableProviders={availableProviders}
           previousPrompt={previousPrompt}
+          promptPrediction={promptPrediction}
         />
       </div>
     </div>

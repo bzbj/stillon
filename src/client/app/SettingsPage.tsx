@@ -12,6 +12,7 @@ import { normalizeQuickCommands } from "../../shared/quick-commands"
 import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { canOpenTranscriptFilesOnHost } from "../lib/transcriptLocalLinkPolicy"
 import { downloadText } from "../lib/download"
+import { loadedWebUI, useWebUIUpdate } from "../components/chat-ui/WebUIUpdate"
 import { AgentSetupPanel } from "./AgentSetupPanel"
 import { useCodexModelPolicyStore } from "../stores/codexModelPolicyStore"
 import { CodexModelPolicyPanel } from "./CodexModelPolicyPanel"
@@ -306,6 +307,7 @@ export function ChangelogSection({
   detectedTag?: string
   showNotes?: boolean
 }) {
+  const uiUpdate = useWebUIUpdate()
   const normalizedCurrentVersion = currentVersion.replace(/^v/i, "")
   const newerRelease = status === "success"
     ? getNewerStableRelease(releases, currentVersion)
@@ -402,10 +404,19 @@ export function ChangelogSection({
   }
   return (
     <div className="space-y-4">
+      {!uiUpdate.guest && loadedWebUI() && (
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">For interface changes, type <code>/update-ui</code> in a chat or check here.</p>
+            <Button variant="outline" size="sm" disabled={uiUpdate.checking} onClick={() => void uiUpdate.submit("en")}>{uiUpdate.action}</Button>
+          </div>
+          {uiUpdate.feedback}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           {tag && <strong className="text-foreground">StillOn {tag} is available. </strong>}
-          To update StillOn, run the installer on the computer hosting this workspace.
+          For desktop updates, run the installer on the computer hosting this workspace.
         </p>
         <a className={buttonVariants({ size: "sm" })} href={DOWNLOAD_PAGE} target="_blank" rel="noopener noreferrer">
           Download installer
@@ -1682,6 +1693,54 @@ function SharedWorkspaceSettingsPage() {
   </div>
 }
 
+export function PromptPredictionsSetting({ checked, disabled, onSave }: {
+  checked: boolean
+  disabled: boolean
+  onSave: (enabled: boolean) => Promise<unknown>
+}) {
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  async function toggle() {
+    setSaving(true)
+    setFailed(false)
+    try {
+      await onSave(!checked)
+    } catch {
+      setFailed(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex items-center justify-between gap-5 border-t border-border py-5 md:gap-8">
+      <div className="min-w-0 max-w-xl">
+        <div id="codex-predictions-label" className="text-sm font-medium">Composer predictions (Experimental)</div>
+        <p id="codex-predictions-description" className="mt-1 text-[13px] text-muted-foreground">
+          Codex App Server uses tokens to predict your next message, even if you ignore it.
+        </p>
+        {failed && <p role="alert" className="mt-1 text-xs text-destructive">Unable to save. Try again.</p>}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-labelledby="codex-predictions-label"
+        aria-describedby="codex-predictions-description"
+        aria-checked={checked}
+        disabled={disabled || saving}
+        className="flex size-11 shrink-0 items-center justify-center rounded-md disabled:opacity-50"
+        onClick={toggle}
+      >
+        <span className={cn("relative block h-[22px] w-[38px] rounded-full transition-colors",
+          checked ? "bg-primary" : "bg-slate-300 dark:bg-zinc-600")}>
+          <span className={cn("absolute left-[3px] top-[3px] size-4 rounded-full shadow-sm transition-transform",
+            checked ? "translate-x-4 bg-primary-foreground" : "bg-white")} />
+        </span>
+      </button>
+    </div>
+  )
+}
+
 function OwnerSettingsPage() {
   const navigate = useNavigate()
   const { sectionId } = useParams<{ sectionId: string }>()
@@ -2578,6 +2637,11 @@ function OwnerSettingsPage() {
                       />
                     </SettingsRow>
 
+                    <PromptPredictionsSetting
+                      checked={appSettings?.codexPromptPredictions === true}
+                      disabled={!appSettings || state.connectionStatus !== "connected"}
+                      onSave={codexPromptPredictions => handleWriteAppSettings({ codexPromptPredictions })}
+                    />
                     </div>
                     <details ref={engineDetails} className="border-t py-2">
                       <summary className="cursor-pointer py-3 text-sm font-medium">

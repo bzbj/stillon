@@ -86,6 +86,7 @@ export function processTranscriptMessages(entries: TranscriptEntry[], cache?: Tr
           content: entry.content,
           attachments: entry.attachments ?? [],
           steered: entry.steered,
+          ...(entry.sharedAgentTask === true ? { sharedAgentTask: true as const } : {}),
           scheduleSource: entry.scheduleSource,
         })
         break

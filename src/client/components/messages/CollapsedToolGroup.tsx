@@ -27,6 +27,8 @@ export function CollapsedToolGroup({ messages, isLoading, localPath, expanded, o
     <MetaRow className="w-full">
       <div className="flex flex-col w-full">
         <button
+          type="button"
+          aria-expanded={expanded}
           onClick={() => onExpandedChange(!expanded)}
           className={`group cursor-pointer grid grid-cols-[auto_1fr] items-center gap-1 text-sm ${!expanded && !showLoadingState ? "hover:opacity-60 transition-opacity" : ""}`}
         >

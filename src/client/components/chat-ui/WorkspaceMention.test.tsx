@@ -2,24 +2,23 @@ import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { WorkspaceMention } from "./WorkspaceMention"
 
-const target = { workspaceId: "w", name: "liukai", machine: "This computer" }
+const target = { name: "Finance", machine: "Office Mac", requestId: "active" }
+const noop = () => {}
 
-test("the workspace leads and the computer has a separate icon and label", () => {
-  const html = renderToStaticMarkup(<WorkspaceMention target={target} disabled={false} onRemove={() => {}} />)
-  expect(html).toContain('aria-label="Remove destination @liukai · This computer"')
-  expect(html).toContain("lucide-monitor")
-  expect(html).toContain(">@liukai<")
-  expect(html.indexOf(">@liukai<")).toBeLessThan(html.indexOf("<svg"))
-  expect(html.indexOf("<svg")).toBeLessThan(html.indexOf(">This computer<"))
-  expect(html).not.toContain("<small")
-  expect(html).not.toContain("Text only")
+test("the label names the selected collaborator and has a single disconnect action", () => {
+  const html = renderToStaticMarkup(<WorkspaceMention target={target} disabled={false} onRemove={noop} />)
+  expect(html).toContain(">Collaborate with<")
+  expect(html).toContain(">Finance<")
+  expect(html).toContain("Disconnect Finance · Office Mac")
+  expect(html.match(/<button/g)).toHaveLength(1)
+  expect(html).not.toContain("disabled=")
+  expect(html).not.toContain("on send")
 })
 
-test("long duplicate names stay accessible and removal is disabled during dispatch", () => {
-  const remote = { ...target, name: "研发".repeat(40), machine: "MacBook".repeat(12), disambiguator: "host-2" }
-  const html = renderToStaticMarkup(<WorkspaceMention target={remote} disabled onRemove={() => {}} />)
-  const label = `@${remote.name} · ${remote.machine} · host-2`
-  expect(html).toContain(`aria-label="Remove destination ${label}"`)
-  expect(html).toContain(`title="${label}`)
+test("long names are distinguished and rendered as text", () => {
+  const remote = { ...target, name: "Finance".repeat(40), disambiguator: "host-2", description: "<b>Click</b>" }
+  const html = renderToStaticMarkup(<WorkspaceMention target={remote} disabled onRemove={noop} />)
+  expect(html).toContain([remote.name, remote.machine, remote.disambiguator].join(" · "))
   expect(html).toContain("disabled=")
+  expect(html).not.toContain("<b>Click</b>")
 })

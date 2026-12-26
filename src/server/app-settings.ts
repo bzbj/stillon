@@ -49,6 +49,7 @@ interface AppSettingsFile {
   browserSettingsMigrated?: unknown
   machineName?: unknown
   theme?: unknown
+  codexPromptPredictions?: unknown
   codexFollowUp?: unknown
   chatSendShortcut?: unknown
   chatSoundPreference?: unknown
@@ -79,7 +80,6 @@ type AppSettingsState = AppSettingsSnapshot & { statisticsEpoch: string | null }
 
 interface NormalizedAppSettings {
   payload: AppSettingsState
-  warning: string | null
   shouldWrite: boolean
 }
 
@@ -223,6 +223,7 @@ function toFilePayload(state: AppSettingsState) {
     quickCommands: state.quickCommands,
     workspaceCollapsed: { ...state.workspaceCollapsed },
     workspaceCollapseVersions: { ...state.workspaceCollapseVersions },
+    codexPromptPredictions: state.codexPromptPredictions === true,
     codexFollowUp: state.codexFollowUp ?? "steer",
     chatSendShortcut: state.chatSendShortcut ?? "enter",
     chatSoundPreference: state.chatSoundPreference,
@@ -255,6 +256,7 @@ function toSnapshot(state: AppSettingsState): AppSettingsSnapshot {
     quickCommands: state.quickCommands,
     workspaceCollapsed: { ...state.workspaceCollapsed },
     workspaceCollapseVersions: { ...state.workspaceCollapseVersions },
+    codexPromptPredictions: state.codexPromptPredictions === true,
     codexFollowUp: state.codexFollowUp ?? "steer",
     chatSendShortcut: state.chatSendShortcut ?? "enter",
     chatSoundPreference: state.chatSoundPreference,
@@ -289,10 +291,6 @@ function normalizeAppSettings(
     : null
   const warnings: string[] = []
 
-  if (value !== undefined && value !== null && !source) {
-    warnings.push("Settings file must contain a JSON object")
-  }
-
   const hasLegacyAnalyticsSettings = Boolean(
     source && ("analyticsEnabled" in source || "analyticsUserId" in source)
   )
@@ -319,6 +317,7 @@ function normalizeAppSettings(
     quickCommands: migrateQuickCommandDefaults(source?.quickCommands),
     workspaceCollapsed: normalizeWorkspaceCollapsed(source?.workspaceCollapsed),
     workspaceCollapseVersions: normalizeWorkspaceCollapseVersions(source?.workspaceCollapseVersions, normalizeWorkspaceCollapsed(source?.workspaceCollapsed)),
+    codexPromptPredictions: source?.codexPromptPredictions === true,
     codexFollowUp: source?.codexFollowUp === "queue" ? "queue" : "steer",
     chatSendShortcut: source?.chatSendShortcut === "ctrl-enter" ? "ctrl-enter" : "enter",
     chatSoundPreference: normalizeChatSoundPreference(source?.chatSoundPreference),
@@ -349,7 +348,6 @@ function normalizeAppSettings(
 
   return {
     payload: state,
-    warning: state.warning,
     shouldWrite,
   }
 }
@@ -365,6 +363,7 @@ function toComparablePayload(source: AppSettingsFile) {
     quickCommands: source.quickCommands,
     workspaceCollapsed: source.workspaceCollapsed,
     workspaceCollapseVersions: source.workspaceCollapseVersions,
+    codexPromptPredictions: source.codexPromptPredictions === true,
     codexFollowUp: source.codexFollowUp,
     chatSendShortcut: source.chatSendShortcut,
     chatSoundPreference: source.chatSoundPreference,
@@ -436,30 +435,42 @@ function applyPatch(
   }, state.filePathDisplay, defaultMachineName).payload
 }
 
-export async function readAppSettingsSnapshot(filePath = getSettingsFilePath(profileHome())) {
+async function readSettingsBytes(filePath: string) {
   try {
-    const text = await readFile(filePath, "utf8")
-    if (!text.trim()) {
-      const normalized = normalizeAppSettings(undefined, filePath)
-      return {
-        ...toSnapshot(normalized.payload),
-        warning: "Settings file was empty. Using defaults.",
-      } satisfies AppSettingsSnapshot
-    }
-
-    return toSnapshot(normalizeAppSettings(JSON.parse(text), filePath).payload)
+    return await readFile(filePath)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
-      return toSnapshot(normalizeAppSettings(undefined, filePath).payload)
-    }
-    if (error instanceof SyntaxError) {
-      return {
-        ...toSnapshot(normalizeAppSettings(undefined, filePath).payload),
-        warning: "Settings file is invalid JSON. Using defaults.",
-      } satisfies AppSettingsSnapshot
-    }
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
     throw error
   }
+}
+
+async function readSettingsFile(filePath: string, defaultMachineName?: string) {
+  const bytes = await readSettingsBytes(filePath)
+  let value: unknown
+  let reason: string | undefined
+  if (bytes !== null) {
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+      if (!text.trim()) reason = "is empty"
+      else {
+        value = JSON.parse(text)
+        if (!value || typeof value !== "object" || Array.isArray(value)) reason = "must contain a JSON object"
+      }
+    } catch {
+      reason = "contains invalid JSON or UTF-8"
+    }
+  }
+  const normalized = normalizeAppSettings(reason ? undefined : value, filePath, defaultMachineName)
+  // An unreadable document must never be treated as a missing, first-run file.
+  const writeError = reason
+    ? `The settings file ${reason}. StillOn left it untouched and is using temporary defaults. To save changes, repair or rename settings.json on the computer running StillOn.`
+    : null
+  if (writeError) normalized.payload.warning = writeError
+  return { ...normalized, bytes, writeError }
+}
+
+export async function readAppSettingsSnapshot(filePath = getSettingsFilePath(profileHome())) {
+  return toSnapshot((await readSettingsFile(filePath)).payload)
 }
 
 export class AppSettingsManager {
@@ -506,8 +517,11 @@ export class AppSettingsManager {
 
   reload(options?: { persistNormalized?: boolean }): Promise<void> {
     const result = this.writeQueue.then(async () => {
-      const nextState = await this.readState(options)
-      this.setState(nextState)
+      const current = await this.readState()
+      if (!current.writeError && (current.externalViewChanged || (options?.persistNormalized && current.shouldWrite))) {
+        await this.save(current.payload, current.bytes)
+      }
+      this.setState(current.payload)
     })
     this.writeQueue = result.catch(() => {})
     return result
@@ -521,60 +535,56 @@ export class AppSettingsManager {
 
   private async persistPatch(patch: AppSettingsPatch) {
     if (patch.showSessionStatistics !== undefined && typeof patch.showSessionStatistics !== "boolean") throw new Error("Session statistics must be a boolean.")
+    if ("codexPromptPredictions" in patch && typeof patch.codexPromptPredictions !== "boolean") throw new Error("Composer predictions must be a boolean.")
     if (patch.codexFollowUp !== undefined && !["steer", "queue"].includes(patch.codexFollowUp)) throw new Error("Invalid Codex follow-up preference.")
     if (patch.chatSendShortcut !== undefined && patch.chatSendShortcut !== "enter" && patch.chatSendShortcut !== "ctrl-enter") throw new Error("Invalid chat send shortcut.")
+    // A watcher notification can be delayed or missed. Merge against the file on
+    // disk so an automatic patch cannot overwrite damage or a recent repair.
+    const current = await this.readState()
+    if (current.writeError) {
+      this.setState(current.payload)
+      throw new Error(current.writeError)
+    }
     const nextState = {
-      ...applyPatch(this.state, patch, this.defaultMachineName),
+      ...applyPatch(current.payload, patch, this.defaultMachineName),
       warning: null,
       filePathDisplay: formatDisplayPath(this.filePath),
     }
     await mkdir(path.dirname(this.filePath), { recursive: true })
-    const temporary = `${this.filePath}.${crypto.randomUUID()}.tmp`
-    try {
-      await writeFile(temporary, `${JSON.stringify(toFilePayload(nextState), null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
-      await rename(temporary, this.filePath)
-    } finally { await rm(temporary, { force: true }) }
+    await this.save(nextState, current.bytes)
     this.setState(nextState)
     return toSnapshot(nextState)
   }
 
-  private async readState(options?: { persistNormalized?: boolean }) {
-    const file = Bun.file(this.filePath)
-
-    try {
-      const text = await file.text()
-      const hasText = text.trim().length > 0
-      const normalized = normalizeAppSettings(hasText ? JSON.parse(text) : undefined, this.filePath, this.defaultMachineName)
-      let externalViewChanged = false
-      for (const [id, collapsed] of Object.entries(normalized.payload.workspaceCollapsed ?? {})) {
-        if (Object.hasOwn(this.state.workspaceCollapsed ?? {}, id)
-          && this.state.workspaceCollapsed?.[id] !== collapsed
-          && (normalized.payload.workspaceCollapseVersions?.[id] ?? 0) <= (this.state.workspaceCollapseVersions?.[id] ?? 0)) {
-          normalized.payload.workspaceCollapseVersions![id] = (this.state.workspaceCollapseVersions?.[id] ?? 0) + 1
-          externalViewChanged = true
-        }
-      }
-      if (externalViewChanged || (options?.persistNormalized && (!hasText || normalized.shouldWrite))) {
-        await writeFile(this.filePath, `${JSON.stringify(toFilePayload(normalized.payload), null, 2)}\n`, "utf8")
-      }
-      return {
-        ...normalized.payload,
-        warning: !hasText ? "Settings file was empty. Using defaults." : normalized.warning,
-      } satisfies AppSettingsState
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT" && !(error instanceof SyntaxError)) {
-        throw error
-      }
-
-      const normalized = normalizeAppSettings(undefined, this.filePath, this.defaultMachineName)
-      if (options?.persistNormalized) {
-        await writeFile(this.filePath, `${JSON.stringify(toFilePayload(normalized.payload), null, 2)}\n`, "utf8")
-      }
-      return {
-        ...normalized.payload,
-        warning: error instanceof SyntaxError ? "Settings file is invalid JSON. Using defaults." : null,
-      } satisfies AppSettingsState
+  private async save(state: AppSettingsState, original: Buffer | null) {
+    const content = `${JSON.stringify(toFilePayload(state), null, 2)}\n`
+    if (original === null) {
+      await writeFile(this.filePath, content, { flag: "wx", mode: 0o600 })
+      return
     }
+    const temporary = `${this.filePath}.${crypto.randomUUID()}.tmp`
+    try {
+      await writeFile(temporary, content, { flag: "wx", mode: 0o600 })
+      if (!(await readSettingsBytes(this.filePath))?.equals(original)) {
+        throw new Error("Settings changed on disk. Reload settings and try again.")
+      }
+      await rename(temporary, this.filePath)
+    } finally { await rm(temporary, { force: true }) }
+  }
+
+  private async readState() {
+    const current = await readSettingsFile(this.filePath, this.defaultMachineName)
+    const { payload } = current
+    let externalViewChanged = false
+    for (const [id, collapsed] of Object.entries(payload.workspaceCollapsed ?? {})) {
+      if (Object.hasOwn(this.state.workspaceCollapsed ?? {}, id)
+        && this.state.workspaceCollapsed?.[id] !== collapsed
+        && (payload.workspaceCollapseVersions?.[id] ?? 0) <= (this.state.workspaceCollapseVersions?.[id] ?? 0)) {
+        payload.workspaceCollapseVersions![id] = (this.state.workspaceCollapseVersions?.[id] ?? 0) + 1
+        externalViewChanged = true
+      }
+    }
+    return { ...current, externalViewChanged }
   }
 
   private setState(state: AppSettingsState) {

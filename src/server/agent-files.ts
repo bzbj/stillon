@@ -21,6 +21,7 @@ export async function agentFiles(
   projectId: string,
   caller: string,
   download: boolean,
+  page?: {offset:number;query?:string},
 ) {
   if (!store.getProject(projectId)) return reply({ error: "WORKSPACE_NOT_FOUND" }, 404)
   const sign = (payload: string) =>
@@ -55,8 +56,8 @@ export async function agentFiles(
   )
   target.searchParams.set("path", url.searchParams.get("path") ?? "")
   const response = await (outputs
-    ? handleProjectArtifacts(req, target, store)
-    : handleProjectTree(req, target, store))
+    ? handleProjectArtifacts(req, target, store, page)
+    : handleProjectTree(req, target, store, page))
   if (!response?.ok) return response ?? reply({ error: "UNAVAILABLE" }, 404)
   if (outputs) {
     const data: ProjectArtifactsResponse = await response.json()

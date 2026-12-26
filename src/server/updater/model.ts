@@ -39,7 +39,12 @@ export interface UpdateState {
   idleWaitStartedAt?: string
   idleDeadline?: string
   idleWaitError?: string
+  idleReason?: "conversation" | "maintenance" | "work"
+  deferred?: boolean
   reuseProfile?: boolean
+  /** Until this is accepted the new app may only run in a disposable home. */
+  isolatedActivation?: boolean
+  profileAccepted?: boolean
   backupBatch?: string
   backupReady?: boolean
   dataExisted?: boolean
@@ -48,6 +53,10 @@ export interface UpdateState {
 }
 
 export interface UpdateControl {
+  /** Explicit activation or verified repair. Survives a controller restart. */
+  attempt?: string
+  validationId?: string
+  pauseRequest?: string
   runtime: string
   paused: boolean
   interruptWork?: boolean
@@ -56,6 +65,10 @@ export interface UpdateControl {
 export interface UpdateLease { port: number; token: string }
 export interface UpdateRunnerStatus {
   supportsInterrupt?: boolean
+  validationId?: string
+  pauseRefused?: boolean
+  pauseRequest?: string
+  restart?: { attempt?: string; failures: number; after: number; blocked: boolean }
   runtime: string
   stopped: boolean
   instance: string
@@ -90,21 +103,7 @@ export function updateRoot(platform = process.platform, home = os.homedir(), loc
   return path.posix.join(home, "Library", "Application Support", "StillOn", "ManagedUpdates")
 }
 
-export function releaseTag(value: string) {
-  if (!/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?$/.test(value)) {
-    throw new Error("Choose a stable release tag such as v0.2.15.")
-  }
-  return `v${value.replace(/^v/, "")}`
-}
-
-export function newerRelease(target: string, current: string) {
-  const a = releaseTag(target).slice(1).split(".").map(Number)
-  const b = releaseTag(current).slice(1).split(".").map(Number)
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
-  }
-  return false
-}
+export { desktopTag, newerRelease, releaseTag } from "./version"
 
 export async function desktopTransitionPending(root: string) {
   const { exists, json } = await import("./files")

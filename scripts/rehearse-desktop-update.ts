@@ -11,12 +11,15 @@ import { worker } from "../src/server/updater/entry"
 import { atomicJson, json } from "../src/server/updater/files"
 import type { UpdateDeployment, UpdateState } from "../src/server/updater/model"
 import { prepareRuntimeTransport } from "../src/server/connect/transport"
+import { WEB_UI_CONFIG, readWebUIChannel } from "../src/server/distribution/web-ui-package"
 
 /** Real packaged app/controller, synthetic next release, disposable user data. */
 export async function rehearseDesktopUpdate(runtime: string, root: string, env: NodeJS.ProcessEnv) {
   const previous = await verifyBundle(runtime)
-  const parts = previous.version.split(".").map(Number)
-  parts[parts.length - 1]++
+  // A Beta must discover the final release of its own version.
+  const [base, beta] = previous.version.split("-beta.")
+  const parts = base.split(".").map(Number)
+  if (!beta) parts[parts.length - 1]++
   const version = parts.join(".")
   const candidate: RuntimeBundle = { ...previous, version, buildId: `${previous.buildId}-rehearsal`, files: { ...previous.files } }
   const files: Record<string, Uint8Array> = Object.create(null)
@@ -26,6 +29,11 @@ export async function rehearseDesktopUpdate(runtime: string, root: string, env: 
   files["package.json"] = new TextEncoder().encode(JSON.stringify(pkg, null, 2) + "\n")
   files["dist/client/index.html"] = new TextEncoder().encode(new TextDecoder().decode(files["dist/client/index.html"]) + `\n<!-- update rehearsal ${version} -->\n`)
   const changed = ["package.json", "dist/client/index.html"]
+  const webUI = await readWebUIChannel(runtime, previous)
+  if (webUI) {
+    files[WEB_UI_CONFIG] = new TextEncoder().encode(JSON.stringify({ ...webUI, target: version + "-" + candidate.revision }) + "\n")
+    changed.push(WEB_UI_CONFIG)
+  }
   for (const [suffix, compress] of [[".gz", gzipSync], [".br", brotliCompressSync]] as const) {
     const name = `dist/client/index.html${suffix}`
     if (files[name]) { files[name] = compress(files["dist/client/index.html"]); changed.push(name) }

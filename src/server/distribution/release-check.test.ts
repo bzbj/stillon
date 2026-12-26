@@ -35,3 +35,11 @@ test("bounded package downloads try the same version on both hosts", async () =>
   })
   expect(urls).toEqual(["https://stillon.cc/downloads/v1.2.3/stillon-release.json", url])
 })
+
+test("a Beta cannot enter the regular feed even when marked as a final release", async () => {
+  for (const [tag, prerelease, draft] of [["v0.9.8-beta.1", false, false], ["v0.9.8", true, false], ["v0.9.8", false, true]]) {
+    const get = async () => new TextEncoder().encode(JSON.stringify({ tag_name: tag, prerelease, draft,
+      assets: [{ name: "stillon-release.json" }, { name: `stillon-${tag}-darwin-arm64.tar.gz` }] }))
+    await expect(latestDesktopTag(status, get)).rejects.toThrow("No complete release")
+  }
+})

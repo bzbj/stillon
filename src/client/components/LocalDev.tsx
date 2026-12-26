@@ -421,6 +421,7 @@ export function LocalDev({
                 ref={chatInputRef}
                 reconnecting={requiresLiveConnection && connectionStatus !== "connected"}
                 onDispatch={onDispatch}
+                workspaceName={workspaceName}
                 onSubmit={(content, options) => onSend(content, options, selectedProject?.groupKey)}
                 disabled={!sidebarReady || !selectedProject || !preferencesReady || isStartingConversation}
                 projectId={selectedProject?.groupKey ?? null}

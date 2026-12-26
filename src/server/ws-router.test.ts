@@ -2192,3 +2192,77 @@ test("workspace schedules subscribe and update live for owners, and refuse guest
     expect(guest.data.subscriptions.size).toBe(0)
   } finally { router.handleClose(owner as never); router.handleClose(guest as never); router.dispose() }
 })
+
+test("workspace changes reach only the matching opted-in owner and contain no task data", () => {
+  const router = createWsRouter({
+    store: { state: createEmptyState() } as never,
+    agent: {} as never,
+    terminals: { onEvent: () => () => {} } as never,
+    keybindings: { getSnapshot: () => DEFAULT_KEYBINDINGS_SNAPSHOT, onChange: () => () => {} } as never,
+    refreshDiscovery: async () => [], getDiscoveredProjects: () => [], machineDisplayName: "Computer",
+  })
+  const clients = [new FakeWebSocket(), new FakeWebSocket(), new FakeWebSocket(), new FakeWebSocket()]
+  const [local, remote, guest, other] = clients as [FakeWebSocket, FakeWebSocket, FakeWebSocket, FakeWebSocket]
+  Object.assign(local.data, { canReadWorkspaceInbox: true })
+  Object.assign(remote.data, { canReadWorkspaceInbox: true, remoteOwnerId: "owner" })
+  Object.assign(guest.data, { canReadWorkspaceInbox: true, workspaceId: "shared" })
+  try {
+    for (const ws of clients) {
+      router.handleOpen(ws as never)
+      ws.data.subscriptions.set("watch", { type: "chat", chatId: "chat", workspaceEvents: 1 })
+      ws.data.subscriptions.set("other", { type: "chat", chatId: "other", workspaceEvents: 1 })
+      ws.data.subscriptions.set("older-client", { type: "chat", chatId: "chat" })
+    }
+    router.pushWorkspaceChange("chat")
+    const signal = { v: 1, id: "watch", type: "event", event: { type: "workspace.changed" } }
+    expect(local.sent).toEqual([signal])
+    expect(remote.sent).toEqual([signal])
+    expect(guest.sent).toEqual([])
+    expect(other.sent).toEqual([])
+    local.data.subscriptions.delete("watch")
+    remote.send = () => { throw Error("connection closed") }
+    expect(() => router.pushWorkspaceChange("chat")).not.toThrow()
+    expect(local.sent).toHaveLength(1)
+  } finally {
+    for (const ws of clients) router.handleClose(ws as never)
+    router.dispose()
+  }
+})
+
+test("Composer predictions stay with subscribed owners and never enter durable Connect receipts", async () => {
+  const state = createEmptyState()
+  state.projectsById.set("ws", { id: "ws", localPath: "/tmp/studio", title: "Studio", createdAt: 1, updatedAt: 1 })
+  let reads = 0
+  const router = createWsRouter({
+    store: { state } as never,
+    agent: { predictPrompt: async () => { reads++; return "Draft" } } as never,
+    terminals: { onEvent: () => () => {} } as never,
+    keybindings: { getSnapshot: () => DEFAULT_KEYBINDINGS_SNAPSHOT, onChange: () => () => {} } as never,
+    appSettings: { getSnapshot: () => ({ ...DEFAULT_APP_SETTINGS_SNAPSHOT, codexPromptPredictions: true }) },
+    refreshDiscovery: async () => [], getDiscoveredProjects: () => [], machineDisplayName: "Computer",
+  })
+  const ws = new FakeWebSocket()
+  router.handleOpen(ws as never)
+  const request = async (command: object = { type: "codex.predictPrompt", chatId: "chat", resultId: "id" }) => {
+    await router.handleMessage(ws as never, JSON.stringify({ v: 1, type: "command", id: "request", command }))
+    return ws.sent.at(-1)
+  }
+  try {
+    Object.assign(ws.data, { canManageSchedules: true })
+    expect(await request()).toMatchObject({ result: null })
+    ws.data.subscriptions.set("a", { type: "chat", chatId: "chat" })
+    expect(await request()).toMatchObject({ result: "Draft" })
+    Object.assign(ws.data, { remoteOwnerId: "host" })
+    // Ordinary remote operations require a durable receipt and would fail here.
+    expect(await request()).toMatchObject({ result: "Draft" })
+    const late = request()
+    ws.data.subscriptions.clear()
+    expect(await late).toMatchObject({ result: null })
+    Object.assign(ws.data, { canManageSchedules: false, workspaceId: "ws" })
+    ws.data.subscriptions.set("b", { type: "chat", chatId: "chat" })
+    expect(await request()).toMatchObject({ type: "error", message: "WORKSPACE_ONLY" })
+    expect(await request({ type: "settings.writeAppSettingsPatch", patch: { codexPromptPredictions: true } }))
+      .toMatchObject({ type: "error", message: "WORKSPACE_ONLY" })
+    expect(reads).toBe(3)
+  } finally { router.dispose() }
+})

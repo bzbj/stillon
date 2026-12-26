@@ -65,3 +65,65 @@ test("show only the current upgrade's backup and verification stages", async () 
     expect(messages.join(" ")).not.toContain("Restoring")
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+test("a newly awakened recovery ignores only the prior attempt's failure", async () => {
+  let reads = 0
+  await waitForDesktopTransition("unused", {
+    expectedId: "current", previousFailureAt: "t0",
+    read: async () => ++reads === 1
+      ? { id: "current", phase: "recovery-required", error: "old failure", updatedAt: "t0" }
+      : { id: "current", phase: "succeeded", updatedAt: "t1" },
+    sleep: async () => {}, progress: () => {},
+  })
+  expect(reads).toBe(2)
+  await expect(waitForDesktopTransition("unused", { expectedId: "current", previousFailureAt: "t0",
+    read: async () => ({ id: "current", phase: "recovery-required", error: "new failure", updatedAt: "t1" })
+  })).rejects.toThrow("new failure")
+})
+
+test("another transition's success cannot acknowledge this installation", async () => {
+  await expect(waitForDesktopTransition("unused", { expectedId: "requested",
+    read: async () => ({ id: "unrelated", phase: "succeeded" }), progress: () => {},
+  })).rejects.toThrow("changed")
+})
+
+test("an explicit install-later acknowledgement does not claim success and belongs to the waiting transaction", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises")
+  const root = await mkdtemp((await import("node:path")).join((await import("node:os")).tmpdir(), "desktop-later-"))
+  const id = crypto.randomUUID()
+  const milestones: string[] = []
+  const messages: string[] = []
+  let waiting = true
+  try {
+    await writeFile(root + "/state.json", JSON.stringify({ id, phase: "waiting-for-idle", idleReason: "conversation" }))
+    const result = await waitForDesktopTransition(root, {
+      expectedId: id, read: async () => waiting ? { id, phase: "switching" } : { id, phase: "failed", deferred: true },
+      step: name => milestones.push(name), progress: message => messages.push(message), sleep: async () => { waiting = false },
+    })
+    expect(result).toBe("postponed")
+    expect(milestones).toEqual(["waiting-for-idle " + id, "postponed"])
+    expect(messages[0]).toContain("spinner")
+    expect(messages[1]).toContain("postponed")
+    expect(messages.join(" ")).not.toContain("StillOn is ready")
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test("a lost worker can be woken once, while an active worker is left alone", async () => {
+  for (const mode of ["active", "recovered", "unavailable"]) {
+    let elapsed = 0, wakes = 0
+    const run = () => waitForDesktopTransition("unused", {
+      expectedId: "job",
+      now: () => elapsed,
+      sleep: async () => { elapsed += 2_500 },
+      progress: () => {},
+      workerPresent: async () => mode === "active" || (mode === "recovered" && wakes === 1),
+      resumeWorker: async () => { wakes++ },
+      read: async () => ({ id: "job", phase: elapsed >= 60_000 ? "succeeded" : "queued" }),
+    })
+    if (mode === "unavailable") {
+      await expect(run()).rejects.toThrow("did not respond")
+      expect(elapsed).toBeLessThan(35_000)
+    } else await run()
+    expect(wakes).toBe(mode === "active" ? 0 : 1)
+  }
+})

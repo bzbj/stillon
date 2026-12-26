@@ -24,3 +24,23 @@ export function controlCommand(input:z.infer<typeof controlInput>) {
   ) satisfies ControlCommand
 }
 type ControlCommand = Extract<ClientCommand,{type:"chat.cancel" | "chat.answerConversationQuestion"}>
+
+export const pageFields = {
+  query: z.string().trim().min(1).max(256).optional(),
+  offset: z.number().int().nonnegative().max(0x7fffffff).optional(),
+}
+export const messageFields = {
+  conversationId, before: z.string().min(1).max(512).optional(),
+  part: z.number().int().nonnegative().max(0x7fffffff).optional(),
+}
+export const fileFields = {
+  ...pageFields,
+  path: z.string().max(1024).optional(),
+  view: z.enum(["tree","outputs"]).optional(),
+}
+export const browseInput = z.discriminatedUnion("kind", [
+  z.object({kind:z.literal("conversations"), ...pageFields}).strict(),
+  z.object({kind:z.literal("messages"), ...messageFields}).strict(),
+  z.object({kind:z.literal("files"), ...fileFields}).strict(),
+  z.object({kind:z.literal("download"), fileRef:z.string().min(1).max(6144)}).strict(),
+])

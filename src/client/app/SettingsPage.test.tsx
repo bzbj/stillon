@@ -6,6 +6,7 @@ import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom"
 import { useWorkspaceSharingStore } from "../stores/workspaceSharingStore"
 import {
   SettingsPage,
+  PromptPredictionsSetting,
   EngineUsageLink,
   ChangelogSection,
   getOnboardingCompletedTaskCount,
@@ -711,6 +712,15 @@ describe("ChangelogSection", () => {
 })
 
 describe("stable release notices", () => {
+  test("a Beta sees its final release while newer Betas stay out of regular notices", () => {
+    const final = { ...SAMPLE_RELEASES[0], tag_name: "v0.9.8", prerelease: false, draft: false }
+    const beta = { ...final, tag_name: "v0.9.8-beta.10" }
+    expect(compareReleaseVersions(beta.tag_name, "0.9.8-beta.2")).toBe(1)
+    expect(getNewerStableRelease([beta], "0.9.7.2")).toBeNull()
+    expect(getNewerStableRelease([beta, final], "0.9.8-beta.2")).toEqual(final)
+    expect(getNewerStableRelease([beta, final], "0.9.8")).toBeNull()
+  })
+
   test("compares semantic versions without relying on release feed order", () => {
     expect(compareReleaseVersions("v0.10.0", "0.9.9")).toBe(1)
     expect(compareReleaseVersions("1.0.0-rc.1", "1.0.0")).toBe(-1)
@@ -733,6 +743,20 @@ test("release discovery compares four-part hotfix versions", () => {
 })
 
 
+test("the owner prediction switch shows the saved state and explains token use", () => {
+  const render = (checked: boolean, disabled = false) => renderToStaticMarkup(
+    <PromptPredictionsSetting checked={checked} disabled={disabled} onSave={async () => {}} />
+  )
+  const off = render(false)
+  expect(off).toContain("Composer predictions (Experimental)")
+  expect(off).toContain('role="switch"')
+  expect(off).toContain('aria-checked="false"')
+  expect(off).toContain('aria-describedby="codex-predictions-description"')
+  expect(off).toContain("uses tokens to predict your next message, even if you ignore it.")
+  expect(render(true)).toContain('aria-checked="true"')
+  expect(render(true, true)).toContain('disabled=""')
+})
+
 test("shared workspace settings expose Remote access without owner settings", () => {
   const initial = useWorkspaceSharingStore.getInitialState()
   const previous = initial.view
@@ -744,6 +768,7 @@ test("shared workspace settings expose Remote access without owner settings", ()
     expect(html).not.toContain("Appearance")
     expect(html).not.toContain("Sound settings")
     expect(html).not.toContain("Default Agent Engine")
+    expect(html).not.toContain("Composer predictions")
   } finally { initial.view = previous }
 })
 

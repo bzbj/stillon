@@ -53,6 +53,20 @@ export function verifyLease(token: string, key: string, now = Date.now()): Acces
     if (lease.v !== 1 || ![lease.id, lease.hostId, lease.sessionId, lease.parentId, lease.ownerId].every(v => typeof v === "string" && v.length > 0 && v.length < 256)
       || (lease.actorId !== undefined && (typeof lease.actorId !== "string" || !lease.actorId || lease.actorId.length > 256))
       || (lease.workspaceId !== undefined && (typeof lease.workspaceId !== "string" || !lease.workspaceId || lease.workspaceId.length > 256 || !lease.actorId))
+      || (lease.taskUpload !== undefined && (
+        !lease.workspaceId || lease.method!=="POST" || typeof lease.taskUpload!=="string" ||
+        !/^[a-f0-9]{64}$/.test(lease.taskUpload) ||
+        lease.path!=="/api/projects/"+encodeURIComponent(lease.workspaceId)+"/agent-task"
+      ))
+      || (lease.taskReplyMember !== undefined && (
+        !lease.workspaceId || lease.actorId === lease.ownerId || lease.method !== "GET"
+        || typeof lease.taskReplyMember !== "string" || !/^[a-f0-9]{32}$/.test(lease.taskReplyMember)
+        || typeof lease.path !== "string" || !["events","browse"].some(route =>
+          lease.path.startsWith("/api/projects/" + encodeURIComponent(lease.workspaceId!) + "/agent-read/" + route + "?"))
+      ))
+      || (lease.sharedTaskOperationId !== undefined && (!lease.workspaceId || lease.actorId === lease.ownerId ||
+        lease.path !== "/ws" || lease.method !== "GET" ||
+        typeof lease.sharedTaskOperationId !== "string" || !/^\d{13}-[\w-]{16,80}$/.test(lease.sharedTaskOperationId)))
       || (lease.fileSource !== undefined && (!lease.workspaceId || lease.actorId !== lease.ownerId ||
         lease.path !== "/ws" || typeof lease.fileSource !== "string" || !/^[a-f0-9]{32}:[a-zA-Z0-9_-]{1,256}$/.test(lease.fileSource)))
       || !Number.isSafeInteger(lease.generation) || !Number.isSafeInteger(lease.epoch)

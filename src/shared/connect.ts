@@ -71,6 +71,12 @@ export interface AccessLease {
   ownerId: string
   /** Signed origin of a same-owner workspace task (host:workspace). */
   fileSource?: string
+  /** Gateway-authorized shared task read, bound to the signed chat/run path. */
+  taskReplyMember?: string
+  /** Digest of an internal task submission, including its small attachments. */
+  taskUpload?: string
+  /** Binds a shared agent submission to one new-chat command. */
+  sharedTaskOperationId?: string
   actorId?: string
   workspaceId?: string
   epoch: number
@@ -82,7 +88,7 @@ export interface AccessLease {
 }
 
 export interface WorkspaceSharingSnapshot {
-  workspaces: { workspaceId: string; title: string; members: { id: string; email: string; status: "pending" | "joined"; canDelegate?: boolean; teamAt?: boolean; invitationUrl: string }[] }[]
+  workspaces: { workspaceId: string; title: string; members: { id: string; email: string; status: "pending" | "joined"; canDelegate?: boolean; teamAt?: boolean; collaboration?: boolean; invitationUrl: string }[] }[]
 }
 export interface SharedWorkspaceEntry {
   id: string; hostId: string; machineName: string; workspaceId: string; workspaceName: string; name: string;

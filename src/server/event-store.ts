@@ -1563,6 +1563,7 @@ export class EventStore {
       asyncQuestionSubmissionId: message.asyncQuestionSubmissionId,
       asyncQuestionKey: message.asyncQuestionKey,
       scheduleAccess: message.scheduleAccess,
+      workspaceRequestId: message.workspaceRequestId,
     }
     const event: QueuedMessageEvent = {
       v: STORE_VERSION,
@@ -1909,6 +1910,7 @@ export class EventStore {
     chatId: string,
     beforeCursor: string,
     limit: number,
+    maxSerializedBytes?: number,
   ): Promise<ChatHistoryPage> {
     this.requireChat(chatId)
     const revision = this.getTranscriptRevision(chatId)
@@ -1919,7 +1921,7 @@ export class EventStore {
     const legacyEntries = this.legacyMessagesByChatId.get(chatId)
     if (legacyEntries && beforeCursor.startsWith("idx:")) {
       const beforeIndex = decodeCursor(beforeCursor)
-      return this.getMessagesPageFromEntries(legacyEntries, limit, revision, beforeIndex)
+      return this.getMessagesPageFromEntries(legacyEntries, limit, revision, beforeIndex, maxSerializedBytes)
     }
     if (beforeCursor.startsWith("idx:")) {
       throw new HistoryCursorExpiredError()
@@ -1933,6 +1935,7 @@ export class EventStore {
       revision,
       beforeCursor,
       limit,
+      maxSerializedBytes,
     )
     logSendToStartingProfile("event_store.transcript_older_page", {
       chatId,

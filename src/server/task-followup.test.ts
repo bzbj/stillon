@@ -195,3 +195,43 @@ test("a lost reply cannot postpone a reconnect or cause a duplicate interpretati
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("native prompts stay at the worker, including legacy snapshots and manual answer attempts", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "native-prompt-"))
+  const events = new WorkspaceEvents(dir)
+  const store = {
+    getChat: () => ({ projectId: "dest" }), requireChat: () => ({ projectId: "dest" }),
+    getProject: () => true, getQueuedMessages: () => [],
+    async *iterateMessages() { throw Error("No native prompt lookup") },
+  } as unknown as EventStore
+  const prompt = { messageId: "popup", clarification: 1, questions: [{ title: "Private choice" }] }
+  const legacy = { chat: "b", state: "running", text: "", questions: [prompt] }
+  const calls: unknown[] = []
+  const follow = new TaskFollowups(events, store, {} as AgentCoordinator, async input => {
+    calls.push(input.operation)
+    return Response.json(legacy)
+  }, () => true)
+  try {
+    events.record("dest","b",{
+      _id:"popup",createdAt:2,kind:"tool_call",tool:{toolKind:"ask_user_question"},
+    } as Parameters<WorkspaceEvents["record"]>[2], "root")
+    expect(events.page("dest",0).events).toHaveLength(0)
+    expect(await follow.read("dest","b","root")).toEqual({ chat:"b",state:"running",text:"",questions:[] })
+    const taskId = "h:dest:" + crypto.randomUUID()
+    events.planDelegation("a","h:dest","req","new","worker")
+    follow.plan("a","req","interpret","turn")
+    events.recordDelegation("a","req",taskId,"/chat/b")
+    events.db.query("UPDATE follow_intent SET snapshot=?").run(JSON.stringify(legacy))
+    expect(follow.cards("a")[0]?.questions).toEqual([])
+    await expect(follow.control("a", { action:"answer",taskId,messageId:"popup",
+      values:["no"],operationId:Date.now()+"-"+crypto.randomUUID() })).rejects.toThrow("Question unavailable")
+    expect(calls).toEqual(["follow"])
+    const asyncItem = { ...prompt, async:true, messageId:"async" }
+    events.db.query("UPDATE follow_intent SET snapshot=?").run(JSON.stringify({...legacy,questions:[prompt,asyncItem]}))
+    expect(follow.cards("a")[0]?.questions.map(q => q.messageId)).toEqual(["async"])
+  } finally {
+    await follow.stop()
+    events.close()
+    rmSync(dir,{recursive:true,force:true})
+  }
+})
