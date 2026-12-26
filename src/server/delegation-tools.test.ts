@@ -44,10 +44,16 @@ test("owner tools delegate through two workspaces and verify a file without loca
     env.set(args.cwd, args.applicationEnvironment!)
     return "fixture"
   })
+  const launchStarted = Promise.withResolvers<void>()
+  const rejectLaunch = Promise.withResolvers<void>()
   const finish: (() => void)[] = []
   const turns = spyOn(CodexTransportManager.prototype, "startTurn").mockImplementation(
     async ({ content }): Promise<HarnessTurn> => {
-      if (content.startsWith("fail launch")) throw new Error("fixture launch failure")
+      if (content.startsWith("fail launch")) {
+        launchStarted.resolve()
+        await rejectLaunch.promise
+        throw new Error("fixture launch failure")
+      }
       const end = Promise.withResolvers<void>()
       const result = "turn-" + finish.length
       finish.push(() => end.resolve())
@@ -332,7 +338,15 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await command({ type: "chat.send", chatId: failedChat, content: "fail launch" })
     finish.at(-1)!()
     expect(await status(failure.taskId, 2)).toMatchObject({state:"cancelled",takenOver:true})
-    await Bun.sleep(100)
+    // Task cancellation can precede the takeover turn's launch. Test both
+    // states deterministically without assuming a fixed startup time.
+    await launchStarted.promise
+    try {
+      expect(await call("B", "list_workspaces")).toEqual([])
+      await expect(call("B", "list_files", { workspaceId: a.id })).rejects.toThrow("workspace access")
+    } finally {
+      rejectLaunch.resolve()
+    }
     await expect(call("B", "list_workspaces")).rejects.toThrow("workspace access")
     const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")
     await writeFile(path.join(root, "data", "agent-token"), token, { mode: 0o600 })
@@ -502,6 +516,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     finish.at(-1)!()
   } finally {
     socket.close()
+    rejectLaunch.resolve()
     await app.stop()
     sessions.mockRestore()
     turns.mockRestore()
