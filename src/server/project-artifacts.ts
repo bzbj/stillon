@@ -100,7 +100,7 @@ async function inspect(root: string, relative: string, ignored: ReturnType<typeo
     }
   }
 }
-export async function handleProjectArtifacts(req: Request, url: URL, store: EventStore) {
+export async function handleProjectArtifacts(req: Request, url: URL, store: EventStore, page?: {offset:number;query?:string}) {
   const match = /^\/api\/projects\/([^/]+)\/artifacts$/.exec(url.pathname)
   if (!match) return
   const respond = (body: ProjectArtifactsResponse | { error: string }, status = 200, extra?: Record<string, string>) => {
@@ -115,7 +115,7 @@ export async function handleProjectArtifacts(req: Request, url: URL, store: Even
   const project = store.getProject(id)
   if (!project || project.deletedAt) return respond({ error: "Workspace not found" }, 404)
   const raw = url.searchParams.get("limit")
-  const limit = raw && /^\d+$/.test(raw) ? Math.max(1, Math.min(Number(raw), MAX_ARTIFACT_LIMIT)) : DEFAULT_ARTIFACT_LIMIT
+  const limit = page ? 30 : raw && /^\d+$/.test(raw) ? Math.max(1, Math.min(Number(raw), MAX_ARTIFACT_LIMIT)) : DEFAULT_ARTIFACT_LIMIT
   if (req.method === "HEAD") return respond({ items: [], partial: false })
   const chatId = url.searchParams.get("chatId")
   if (chatId !== null && store.getChat(chatId)?.projectId !== id) return respond({ error: "Conversation not found" }, 404)
@@ -137,10 +137,11 @@ export async function handleProjectArtifacts(req: Request, url: URL, store: Even
       }
     } catch { partial = true }
   }
-  const offset = Math.max(0, Math.floor(Number(url.searchParams.get("offset")) || 0))
+  const offset = page?.offset ?? Math.max(0, Math.floor(Number(url.searchParams.get("offset")) || 0))
   const root = await realpath(project.localPath).catch(() => null)
   const ignored = root && createIgnoreFilter(root)
-  const groups = [...byPath].map(([relative, rows]) => ({
+  const query = page?.query?.toLowerCase()
+  const groups = [...byPath].filter(([file]) => !query || path.basename(file).toLowerCase().includes(query)).map(([relative, rows]) => ({
     relative, rows: rows.sort((a, b) => b.deliveredAt - a.deliveredAt),
   })).sort((a, b) => b.rows[0]!.deliveredAt - a.rows[0]!.deliveredAt || a.relative.localeCompare(b.relative))
   const items: ProjectArtifact[] = []

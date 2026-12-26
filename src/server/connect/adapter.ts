@@ -72,6 +72,7 @@ export function startRemoteAdapter(options: {
       headers.set(REMOTE_HEADER, options.localSecret)
       headers.set(REMOTE_OWNER_HEADER, lease.ownerId)
       headers.delete(REMOTE_TASK_UPLOAD_HEADER)
+      headers.delete(REMOTE_TASK_REPLY_MEMBER_HEADER)
       if (lease.taskUpload) headers.set(REMOTE_TASK_UPLOAD_HEADER, lease.taskUpload)
       if (lease.taskReplyMember) headers.set(REMOTE_TASK_REPLY_MEMBER_HEADER, lease.taskReplyMember)
       if (lease.sharedTaskOperationId) headers.set(REMOTE_TASK_HEADER, lease.sharedTaskOperationId)

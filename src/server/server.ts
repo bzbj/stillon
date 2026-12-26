@@ -8,6 +8,8 @@ import { localAgent } from "./local-agent"
 import { agentFiles } from "./agent-files"
 import { WorkspaceEvents } from "./workspace-events"
 import { normalizeQuickCommands } from "../shared/quick-commands"
+import { browseInput } from "./conversation-api"
+import { browseWorkspace, conversationSummary } from "./workspace-browse"
 import { teamAt } from "./team-at"
 import { handleWorkspaceSharing } from "./workspace-sharing"
 import { workspaceHttpAllowed } from "./workspace-access"
@@ -792,9 +794,9 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
                 ingress.workspaceId!==workspace || !digest || managedUpdate.paused) return new Response(null,{status:403})
             const shared=ingress.actorId!==ingress.ownerId
             return receiveWorkspaceTask(req,digest,workspace,remoteOperationOwner(ingress),shared,
-              (member,epoch)=>connector?.status().hostId===host &&
+              (member,epoch,resume)=>connector?.status().hostId===host &&
                 Number(req.headers.get(REMOTE_EXPIRY_HEADER))>Date.now() && !managedUpdate.paused &&
-                (!shared || (!!member && team.epoch(host,workspace,member)===epoch)),store,agent,remoteOperations)
+                (!shared || (!!member && team.epoch(host,workspace,member)===epoch && (!resume || team.full(host,workspace,member)))),store,agent,remoteOperations)
           }
           const agentFile = /^\/api\/projects\/([^/]+)\/agent-(files|download)$/.exec(url.pathname)
           if (agentFile && req.method==="GET") {
@@ -805,7 +807,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
           if (url.pathname === "/api/workspace-catalog" && req.method === "GET") {
             return Response.json(workspaceCatalog(store).map(w=>({...w,taskUploads:1})), { headers: { "Cache-Control": "no-store" } })
           }
-          const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets|events|introduction)$/.exec(url.pathname)
+          const workspaceRead = /^\/api\/projects\/([^/]+)\/agent-read\/(conversations|messages|presets|events|introduction|browse)$/.exec(url.pathname)
           if (workspaceRead && req.method === "GET") {
             const projectId = decodeURIComponent(workspaceRead[1]!)
             const project = store.getProject(projectId)
@@ -816,7 +818,28 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               const host = connector?.status().hostId
               const allowed = host && member && ingress.kind === "remote" && ingress.workspaceId === projectId &&
                 ingress.actorId !== ingress.ownerId && team.allows(host,projectId,member)
-              return response({...catalogEntry(project), taskUploads:1, ...(allowed ? {teamAt:1, teamDelivery:1, consentEpoch:team.epoch(host,projectId,member)} : {})})
+              return response({...catalogEntry(project), taskUploads:1, browse:1,
+                ...(allowed && team.full(host,projectId,member) ? {teamBrowse:1} : {}), ...(allowed ? {teamAt:1, teamDelivery:1, consentEpoch:team.epoch(host,projectId,member)} : {})})
+            }
+            if (workspaceRead[2] === "browse") {
+              if (ingress.kind !== "remote" || !ingress.actorId || ingress.workspaceId !== projectId)
+                return new Response(null,{status:403})
+              const host = connector?.status().hostId
+              const member = req.headers.get(REMOTE_TASK_REPLY_MEMBER_HEADER)
+              const epoch = url.searchParams.get("epoch")
+              const grant = url.searchParams.get("grant")
+              const valid = () => host && connector?.status().hostId === host && !req.signal.aborted &&
+                (ingress.actorId === ingress.ownerId || (member && team.full(host,projectId,member) &&
+                  team.epoch(host,projectId,member) === epoch))
+              if (!valid() || !grant) return new Response(null,{status:403})
+              let input
+              try { input = browseInput.parse(JSON.parse(url.searchParams.get("input") ?? "")) }
+              catch { return new Response(null,{status:400}) }
+              const result = await browseWorkspace(req,input,projectId,store,agent,previewFiles,
+                JSON.stringify([host,ingress.ownerId,ingress.actorId,member,epoch,grant]))
+              if (valid()) return result
+              await result.body?.cancel()
+              return new Response(null,{status:403})
             }
             if (workspaceRead[2] === "events") {
               const taskRun = url.searchParams.get("taskRun")
@@ -838,9 +861,14 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               }
               const raw = url.searchParams.get("after")
               if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) return new Response(null,{status:400})
-              return response({...workspaceEvents.page(projectId,raw === null ? null : Number(raw)),taskDelivery:1,taskUploads:1})
+              return response({...workspaceEvents.page(projectId,raw === null ? null : Number(raw)),taskDelivery:1,taskUploads:1,browse:1})
             }
             if (workspaceRead[2] === "conversations") {
+              const id = url.searchParams.get("chat")
+              if (id !== null) {
+                const match = conversationSummary(store,agent,projectId,id)
+                return response(match ? [match] : [])
+              }
               return response(store.listChatsByProject(projectId).map(({ id, title, provider, updatedAt }) =>
                 ({ id, title, provider, updatedAt, runId:agent.getActiveRunId(id) })))
             }
@@ -849,7 +877,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               return response({ global: presets.global, workspace: presets.workspaces[projectId] ?? [] })
             }
             const chat = store.getChat(url.searchParams.get("chat") ?? "")
-            if (!chat || chat.projectId !== projectId) return new Response(null, { status: 404 })
+            if (!chat || chat.archivedAt || chat.projectId !== projectId) return new Response(null, { status: 404 })
             const before = url.searchParams.get("before")
             return response(before ? await store.getMessagesPageBefore(chat.id, before, 20)
               : await store.getRecentMessagesPage(chat.id, 20, 256 * 1024))

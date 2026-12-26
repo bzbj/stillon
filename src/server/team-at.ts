@@ -9,6 +9,11 @@ export function teamAt(db: Database) {
   // The separate table preserves older clients' three-column INSERT on downgrade.
   db.exec(`CREATE TABLE IF NOT EXISTS team_at_epoch(
     host TEXT, workspace TEXT, member TEXT, epoch TEXT NOT NULL, PRIMARY KEY(host,workspace,member));
+    CREATE TABLE IF NOT EXISTS team_collaboration(
+      host TEXT, workspace TEXT, member TEXT, epoch TEXT NOT NULL, PRIMARY KEY(host,workspace,member));
+    CREATE TRIGGER IF NOT EXISTS team_collaboration_reset AFTER DELETE ON team_at BEGIN
+      DELETE FROM team_collaboration WHERE host=OLD.host AND workspace=OLD.workspace AND member=OLD.member;
+    END;
     CREATE TRIGGER IF NOT EXISTS team_at_reset AFTER DELETE ON team_at BEGIN
       DELETE FROM team_at_epoch WHERE host=OLD.host AND workspace=OLD.workspace AND member=OLD.member;
     END`)
@@ -25,9 +30,19 @@ export function teamAt(db: Database) {
     allows(host: string, workspace: string, member: string) {
       return !!db.query("SELECT 1 FROM team_at WHERE host=? AND workspace=? AND member=?").get(host,workspace,member)
     },
-    set(host: string, workspace: string, member: string, enabled: boolean) {
+    full(host: string, workspace: string, member: string) {
+      const epoch = this.epoch(host,workspace,member)
+      return !!epoch && !!db.query("SELECT 1 FROM team_collaboration WHERE host=? AND workspace=? AND member=? AND epoch=?")
+        .get(host,workspace,member,epoch)
+    },
+    set(host: string, workspace: string, member: string, enabled: boolean, full = false) {
       if (enabled) {
-        db.query("INSERT OR IGNORE INTO team_at VALUES(?,?,?)").run(host,workspace,member)
+        db.transaction(() => {
+          db.query("INSERT OR IGNORE INTO team_at VALUES(?,?,?)").run(host,workspace,member)
+          // A pre-upgrade row or legacy enable request grants tasks only.
+          if (full) db.query("INSERT OR REPLACE INTO team_collaboration VALUES(?,?,?,?)")
+            .run(host,workspace,member,this.epoch(host,workspace,member)!)
+        })()
         return
       }
       db.transaction(() => {

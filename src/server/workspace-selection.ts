@@ -47,7 +47,7 @@ export const selection = z.object({
 
 type Row = {
   target: string; label: string; request: string; description: string | null
-  scope: string | null; expires: number | null; device: string | null
+  browse: number | null; scope: string | null; expires: number | null; device: string | null
 }
 export type TargetInfo = {shared: boolean; taskUploads?:boolean; teamDelivery?: boolean; description?: string; collaboration?: string}
 type Proposal = { view: WorkspaceProposal; valid: () => boolean; settle: (allow: boolean) => void }
@@ -78,6 +78,7 @@ export class WorkspaceSelection {
       if (!columns.some(c => c.name === name))
         db.exec(`ALTER TABLE workspace_grant ADD COLUMN ${name} ${name === "expires" ? "INTEGER" : "TEXT"}`)
     }
+    if (!columns.some(c => c.name === "browse")) db.exec("ALTER TABLE workspace_grant ADD COLUMN browse INTEGER")
     db.exec(`CREATE TABLE IF NOT EXISTS workspace_file_turn(
       parent TEXT,request TEXT,fingerprint TEXT,PRIMARY KEY(parent,request));
       CREATE INDEX IF NOT EXISTS active_workspace_scope ON workspace_grant(scope) WHERE source IS NOT NULL;
@@ -90,7 +91,7 @@ export class WorkspaceSelection {
     const source = this.store.requireChat(chat)
     if (source.archivedAt) return
     const row = this.events.db.query<Row,[string,string]>(
-      "SELECT target,label,request,description,scope,expires,device FROM workspace_grant WHERE parent=? AND source=? ORDER BY rowid DESC LIMIT 1"
+      "SELECT target,label,request,description,scope,expires,device,browse FROM workspace_grant WHERE parent=? AND source=? ORDER BY rowid DESC LIMIT 1"
     ).get(chat,source.projectId)
     if (!row) return
     if ((row.expires !== null && row.expires <= Date.now()) || (row.device && this.device() !== row.device)) {
@@ -163,7 +164,7 @@ export class WorkspaceSelection {
     const shared = row.target.startsWith("team:")
     const [hostId,workspaceId] = (shared ? row.target.slice(5) : row.target).split(":")
     return {...(shared ? {shared:true} : {}),workspaceId:workspaceId!, ...(hostId ? {hostId} : {}), label:row.label,
-      ...(row.description ? {description:row.description} : {}), ...(row.expires ? {authorizedUntil:row.expires} : {})}
+      ...(row.browse === 1 ? {browse:true} : {}), ...(row.description ? {description:row.description} : {}), ...(row.expires ? {authorizedUntil:row.expires} : {})}
   }
 
   recent(projectId: string) {

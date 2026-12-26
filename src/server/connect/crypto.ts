@@ -61,7 +61,8 @@ export function verifyLease(token: string, key: string, now = Date.now()): Acces
       || (lease.taskReplyMember !== undefined && (
         !lease.workspaceId || lease.actorId === lease.ownerId || lease.method !== "GET"
         || typeof lease.taskReplyMember !== "string" || !/^[a-f0-9]{32}$/.test(lease.taskReplyMember)
-        || typeof lease.path !== "string" || !lease.path.startsWith("/api/projects/" + encodeURIComponent(lease.workspaceId) + "/agent-read/events?")
+        || typeof lease.path !== "string" || !["events","browse"].some(route =>
+          lease.path.startsWith("/api/projects/" + encodeURIComponent(lease.workspaceId!) + "/agent-read/" + route + "?"))
       ))
       || (lease.sharedTaskOperationId !== undefined && (!lease.workspaceId || lease.actorId === lease.ownerId ||
         lease.path !== "/ws" || lease.method !== "GET" ||

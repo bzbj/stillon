@@ -11,6 +11,7 @@ export type WorkspaceGrant = {
   hostId?: string
   workspaceId: string
   label: string
+  browse?: boolean
   description?: string
   shared?: boolean
   authorizedUntil?: number

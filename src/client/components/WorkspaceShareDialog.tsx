@@ -20,6 +20,10 @@ export function WorkspaceShareDialog({ workspaceId, title, open, onOpenChange }:
     catch (e) { setError(e instanceof Error ? e.message : "Unable to update sharing.") }
     finally { setBusy(false) }
   }
+  function allowCollaboration(memberId: string) {
+    if (window.confirm("Allow this member’s agent to read conversations, browse and download files, and send or continue tasks with attachments? Tasks use this computer’s agent permissions and quota. Only allow trusted members."))
+      void action({operation:"teamAt",workspaceId,memberId,enabled:true,collaboration:true})
+  }
   function invite(event: FormEvent) { event.preventDefault(); void action({ operation: "invite", workspaceId, email: email.trim() }) }
   async function copy(id: string, url: string) {
     try { await navigator.clipboard.writeText(url); setCopied(id) }
@@ -31,12 +35,19 @@ export function WorkspaceShareDialog({ workspaceId, title, open, onOpenChange }:
       {view?.configured === false ? <div className="space-y-3"><p className="text-sm text-muted-foreground">Link this computer to your email to invite people.</p><a href="/settings/remote" className="text-sm underline">Open Remote access settings →</a></div> : <>
         <form onSubmit={invite} className="flex gap-2"><Input aria-label="Invite email address" type="email" required maxLength={254} placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} disabled={busy || !view} /><Button type="submit" disabled={busy || !view || !email.trim()}>{busy ? <LoaderCircle className="size-4 animate-spin" /> : "Invite"}</Button></form>
         <div className="space-y-1" aria-label="Invited people">{members.length ? members.map(member => <div key={member.id} className="flex items-center gap-2 rounded-lg border p-3"><div className="min-w-0 flex-1"><p className="truncate text-sm" title={member.email}>{member.email}</p><p className="mt-1 text-xs text-muted-foreground">{member.status === "joined" ? "Joined" : "Pending acceptance"}</p>
-          {member.status === "joined" && (member.canDelegate === true || member.teamAt === true) && <label className="text-xs">
-            <input type="checkbox" disabled={busy} checked={!!member.teamAt} onChange={e => {
-              const enabled = e.target.checked
-              if (!enabled || window.confirm("Allow this member to start new @ tasks automatically using this computer’s agent permissions and quota? Only enable for trusted members in an isolated environment.")) void action({operation:"teamAt",workspaceId,memberId:member.id,enabled})
-            }}/> Allow @ tasks
-          </label>}</div><Button variant="ghost" size="icon" title="Copy invitation link" aria-label={`Copy invitation for ${member.email}`} onClick={() => void copy(member.id, member.invitationUrl)}>{copied === member.id ? <Check className="size-4" /> : <Copy className="size-4" />}</Button><Button variant="ghost" size="sm" disabled={busy} onClick={() => void action({ operation: "remove", workspaceId, memberId: member.id })}>{member.status === "joined" ? "Remove" : "Revoke"}</Button></div>) : <p className="py-5 text-center text-sm text-muted-foreground">Only you have access. Invite someone to work together.</p>}</div>
+          {member.status === "joined" && (member.canDelegate || member.teamAt) && <div className="mt-1 text-xs">
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" disabled={busy} checked={!!member.teamAt} onChange={e => {
+                if (e.target.checked) allowCollaboration(member.id)
+                else void action({operation:"teamAt",workspaceId,memberId:member.id,enabled:false})
+              }}/>
+              {member.teamAt && !member.collaboration ? "Allow @ tasks only" : "Allow @ collaboration"}
+            </label>
+            {member.teamAt && !member.collaboration && member.canDelegate &&
+              <button className="mt-1 underline" type="button" disabled={busy} onClick={() => allowCollaboration(member.id)}>
+                Enable full collaboration
+              </button>}
+          </div>}</div><Button variant="ghost" size="icon" title="Copy invitation link" aria-label={`Copy invitation for ${member.email}`} onClick={() => void copy(member.id, member.invitationUrl)}>{copied === member.id ? <Check className="size-4" /> : <Copy className="size-4" />}</Button><Button variant="ghost" size="sm" disabled={busy} onClick={() => void action({ operation: "remove", workspaceId, memberId: member.id })}>{member.status === "joined" ? "Remove" : "Revoke"}</Button></div>) : <p className="py-5 text-center text-sm text-muted-foreground">Only you have access. Invite someone to work together.</p>}</div>
         {members.length ? <div className="border-t pt-4"><Button variant="outline" disabled={busy} className="text-destructive" onClick={() => void action({ operation: "stop", workspaceId })}>Stop sharing</Button><p className="mt-2 text-xs text-muted-foreground">Remove everyone's access. Conversations and files stay here.</p></div> : null}
       </>}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}

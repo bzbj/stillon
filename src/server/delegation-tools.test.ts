@@ -191,7 +191,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     const task = await call("A","submit_task",{workspaceId:b.id,text:"test",provider:"codex",requestId:crypto.randomUUID(),followUp:"notify"})
     expect(task.delivery).toBe("async")
     expect((await call("A", "get_task", { taskId: task.taskId })).state).toBe("running")
-    const [listed] = await call("A","list_conversations",{workspaceId:b.id})
+    const {conversations:[listed]} = await call("A","list_conversations",{workspaceId:b.id})
     expect(listed.runId).toBeTruthy()
     const selected = {workspaceId:b.id,conversationId:listed.id}
     const tool = {kind:"tool" as const,toolKind:"ask_user_question" as const,toolName:"AskUserQuestion",toolId:"private-prompt",
@@ -322,7 +322,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await expect(call("A","submit_task",{workspaceId:b.id,conversationId:historic.id,requestId:crypto.randomUUID(),provider:"codex",text:"continue"})).rejects.toThrow("delegated threads")
     const direct = await independent()
     const directChat = (await status(direct.taskId)).conversationUrl.split("/").at(-1)
-    const active = (await call("A","list_conversations",{workspaceId:b.id})).find((row:any)=>row.id===directChat)
+    const active = (await call("A","list_conversations",{workspaceId:b.id})).conversations.find((row:any)=>row.id===directChat)
     const stop = {workspaceId:b.id,conversationId:directChat,runId:active.runId,...await call("A","new_operation_id",{})}
     expect((await call("A","cancel_run",stop)).status).toBe("cancelled")
     expect((await call("A","cancel_run",stop)).status).toBe("cancelled")
