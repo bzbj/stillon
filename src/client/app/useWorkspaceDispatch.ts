@@ -1,37 +1,12 @@
 import { useLayoutEffect, useRef } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import type { AgentPermissionMode, ModelOptions, ChatAttachment } from "../../shared/types"
 import type { WorkspaceTarget } from "../../shared/workspace-target"
 import { useChatInputStore } from "../stores/chatInputStore"
 import { NEW_CHAT_COMPOSER_ID, useChatPreferencesStore } from "../stores/chatPreferencesStore"
 import { updateWorkspaceReplies } from "./workspaceInbox"
 import type { StillOnState } from "./useStillOnState"
 
-type FileMessage = {
-  text: string; provider: string; model: string; permissionMode: AgentPermissionMode
-  modelOptions: ModelOptions; attachments: ChatAttachment[]
-}
-export type WorkspaceDispatch = (action:
-  | { target: WorkspaceTarget; requestId: string }
-  | { resume: string; requestId: string; message: FileMessage }
-) => Promise<void>
-
-function payload(action: Parameters<WorkspaceDispatch>[0]) {
-  const { requestId } = action
-  if ("target" in action) {
-    const { target } = action
-    return {
-      select: true, requestId, collaboration: target.collaboration, hostId: target.hostId,
-      workspaceId: target.workspaceId,
-      label: [target.machine,target.name,target.disambiguator].filter(Boolean).join(" · "),
-    }
-  }
-  const { attachments, ...settings } = action.message
-  const uploads = attachments.map(({id,displayName,kind,mimeType,size,uploadDigest,relativePath})=>({
-    id,displayName,kind,mimeType,size,uploadDigest,storedName:relativePath.split("/").at(-1)
-  }))
-  return { session:true, ...settings, requestId, uploads, shareFiles:true, resume:action.resume }
-}
+export type WorkspaceDispatch = (action: { target: WorkspaceTarget; requestId: string }) => Promise<void>
 
 export function useWorkspaceDispatch(
   socket: StillOnState["socket"],
@@ -50,7 +25,7 @@ export function useWorkspaceDispatch(
 
   if (!projectId) return undefined
   return async action => {
-    const { requestId } = action
+    const { requestId, target } = action
     const source = active.current
     let parent = chatId
     if (!parent) {
@@ -65,7 +40,11 @@ export function useWorkspaceDispatch(
     const response = await fetch("/api/chats/" + encodeURIComponent(parent) + "/workspace-dispatch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload(action)),
+      body: JSON.stringify({
+        select: true, requestId, collaboration: target.collaboration, hostId: target.hostId,
+        workspaceId: target.workspaceId,
+        label: [target.machine,target.name,target.disambiguator].filter(Boolean).join(" · "),
+      }),
     }).catch(error => {
       if (chatId) updateWorkspaceReplies(chatId)
       throw error

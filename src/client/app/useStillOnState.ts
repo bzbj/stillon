@@ -686,7 +686,7 @@ export function getActiveChatSnapshot(chatSnapshot: ChatSnapshot | null, activeC
 }
 
 /** Every web send names its full agent settings; the device only fills gaps for remote (MCP) callers. */
-export interface SendOptions { steer?: boolean; provider: AgentProvider; model: string; modelOptions: ModelOptions; permissionMode: AgentPermissionMode; attachments?: ChatAttachment[] }
+export interface SendOptions { workspaceRequestId?: string; steer?: boolean; provider: AgentProvider; model: string; modelOptions: ModelOptions; permissionMode: AgentPermissionMode; attachments?: ChatAttachment[] }
 
 export interface StillOnState {
   statistics?: import("../../shared/session-statistics").SessionStatistics | null
@@ -1771,6 +1771,7 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
           steer: options.steer,
           expectedRunId: options.steer ? runtime?.runId : undefined,
           type: "message.enqueue",
+          workspaceRequestId: options.workspaceRequestId,
           chatId: activeChatId,
           content,
           attachments,
@@ -1856,6 +1857,7 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
 
       const result = await deliverMessage<{ chatId?: string; queued?: boolean }>(socket, {
         type: "chat.send",
+        workspaceRequestId: options.workspaceRequestId,
         chatId: activeChatId ?? undefined,
         projectId: activeChatId ? undefined : projectId ?? undefined,
         clientTraceId,

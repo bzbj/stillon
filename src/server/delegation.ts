@@ -1,7 +1,7 @@
 export class DelegationBusyError extends Error {}
 export interface Delegation {
   ownerSession?: boolean
-  workspaceFiles?: { grant:string; attachments:import("../shared/types").ChatAttachment[]; task?:string; accepted?:boolean }
+  workspaceFiles?: { grant:string; attachments:import("../shared/types").ChatAttachment[] }
   chain: string[]
   root: string
   pending: { count: number }

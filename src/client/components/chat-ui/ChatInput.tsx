@@ -3,7 +3,7 @@ import type { WorkspaceDispatch } from "../../app/useWorkspaceDispatch"
 import { WorkspaceMention } from "./WorkspaceMention"
 import { useWebUIUpdate, webUICommand } from "./WebUIUpdate"
 import { WorkspacePicker } from "./WorkspacePicker"
-import { WORKSPACE_FILE_LIMIT, type WorkspaceConnection, type WorkspaceTarget } from "../../../shared/workspace-target"
+import type { WorkspaceConnection, WorkspaceTarget } from "../../../shared/workspace-target"
 import { useAppSettingsStore } from "../../stores/appSettingsStore"
 import type { SendOptions } from "../../app/useStillOnState"
 import { isChatSendKey } from "../../lib/chatSendShortcut"
@@ -840,13 +840,6 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const mention = workspaceConnection
   const chatBusy = !!workspaceBusy || !!canCancel
   const canChoose = !!onDispatch && !!projectId && !mention && !planMode && !chatBusy && !hasPendingUploads
-  const [fileChoice,setFileChoice]=useState("")
-  const fileKey=JSON.stringify([projectId,chatId,mention?.requestId,attachments.map(a=>a.id)])
-  const totalBytes=uploadedAttachments.reduce((n,a)=>n+a.size,0)
-  const fileLimit=totalBytes>WORKSPACE_FILE_LIMIT
-  const canShare=!!mention?.authorizedUntil && !isAddonProvider(selectedProvider)
-  const shareFiles=!!onDispatch && !!mention && attachments.length>0 && fileChoice===fileKey
-  useEffect(()=>setFileChoice(""),[fileKey])
   const [dispatching,setDispatching]=useState(false)
   const [dispatchError,setDispatchError]=useState("")
   const dispatchId=useRef<{key:string; id:string}|undefined>(undefined)
@@ -953,43 +946,6 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
       await uiUpdate.submit(updateCommand)
       return
     }
-    if (shareFiles) {
-      if (!onDispatch || !mention || !value.trim()) {
-        setDispatchError("Describe what you want your agent to do with these files.")
-        return
-      }
-      if (planMode || chatBusy) {
-        setDispatchError(chatBusy ? "Wait for this chat and its queue to finish." : "Leave plan mode to share files.")
-        return
-      }
-      if (shareFiles && (fileLimit || !canShare)) {
-        setDispatchError("Check the file limit and wait until the conversation is idle.")
-        return
-      }
-      const options = {
-        text: value.trim(), attachments: uploadedAttachments,
-        provider:selectedProvider, model:providerPrefs.model, permissionMode:providerPrefs.permissionMode,
-        modelOptions:{[selectedProvider]:providerPrefs.modelOptions},
-      }
-      const key=JSON.stringify([projectId,chatId,fileKey,value,options])
-      if(dispatchId.current?.key!==key)dispatchId.current={key,id:crypto.randomUUID()}
-      const request = dispatchId.current
-      setDispatching(true)
-      setDispatchError("")
-      try{
-        await onDispatch({resume: mention.requestId, requestId: request.id, message: options})
-        if(dispatchId.current!==request)return
-        dispatchId.current=undefined
-        setDispatching(false)
-        setFileChoice("")
-        clearAttachments()
-        if (draftId) clearAttachmentDrafts(draftId)
-        setValue("")
-        if (draftId) clearDraft(draftId)
-      }catch(e){if(dispatchId.current===request)setDispatchError(e instanceof Error?e.message:"Unable to send.")}
-      finally{if(dispatchId.current===request)setDispatching(false)}
-      return
-    }
     if (!chatId) newChatSubmittingRef.current = true
 
     const nextValue = value
@@ -1012,6 +968,7 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
       modelOptions,
       permissionMode: providerPrefs.permissionMode,
       attachments: attachmentsForSubmit,
+      workspaceRequestId: attachmentsForSubmit.length && mention?.authorizedUntil ? mention.requestId : undefined,
     }
     // Existing conversations clear immediately for optimistic transcript/queue display.
     // A new conversation keeps its composer intact until the parent navigates away.
@@ -1328,21 +1285,6 @@ const ChatInputInner = forwardRef<ChatInputHandle, Props>(function ChatInput({
             choose={target => void chooseWorkspace(target)} />}
           {onDispatch && mention && <WorkspaceMention target={mention} disabled={dispatching}
             onRemove={() => void removeMention()} />}
-          {onDispatch && mention && attachments.length>0 && <div className="px-4 py-1 text-sm">
-            {canShare && !fileLimit && uploadedAttachments.every(a=>!!a.uploadDigest) ?
-              <label className="flex cursor-pointer items-start gap-2 break-words">
-                <input type="checkbox" checked={shareFiles} disabled={dispatching||hasBlockingUploads||chatBusy||planMode}
-                  className="mt-1 shrink-0" onChange={e=>{setFileChoice(e.target.checked?fileKey:"");setDispatchError("")}}/>
-                <span className="min-w-0 [overflow-wrap:anywhere]">Include {attachments.length===1?"this file":"these "+attachments.length+" files"} with the first task to {mention.name} this turn
-                  <span className="block text-xs text-muted-foreground">
-                    {chatBusy ? "Wait for this chat to finish to share files." : shareFiles ?
-                      "The workspace keeps a copy. Members may see it." : "Files stay here. Your agent can still share relevant text."}
-                  </span>
-                </span>
-              </label>
-              : <span className="text-muted-foreground">{!canShare?"Text only. File sharing needs a compatible workspace and 30-day access.":
-                fileLimit?"Files stay here. Workspace transfers allow up to 10 MiB total.":"Files stay here. Reattach the files to share them."}</span>}
-          </div>}
           {dispatchError && <p role="alert" className="px-4 text-sm text-destructive">{dispatchError}</p>}
           {uiUpdate.feedback}
           <div data-stillon-part="composer" className={cn("flex items-end max-w-[840px] mx-auto border bg-background border-border rounded-[29px] pr-1.5",

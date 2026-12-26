@@ -126,10 +126,12 @@ the entry has no dedicated operation. Browser columns assume owner access.
   file grants remain limited to their named source. Shared targets allow
   only new tasks and their own results. An unknown optional capability
   version disables that feature without invalidating other targets.
-- **Task attachments.** The owner can select uploaded files in the local or
-  Connect composer for an idle turn with active 30-day access.
-  Up to 50 files totaling 10 MiB can accompany the first submission of this
-  turn. The agent cannot choose a path or add another file through its tool.
+- **Task attachments.** An owner message on loopback or Connect binds uploads
+  to the active session selection. The source agent chooses a subset by
+  `attachmentIds` separately on each `submit_task`. Omission sends text only.
+  Up to 50 files totaling 10 MiB can accompany each task. Only unchanged
+  uploads from this turn qualify. Paths, foreign IDs and duplicate IDs fail.
+  A queued upload cannot follow a changed selection.
   The receiving workspace gets new copies and its members may see them.
   No action is required at rest. Remote delivery needs compatible endpoints
   and the gateway. A modified file, expired permission or incompatible target

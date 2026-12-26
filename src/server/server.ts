@@ -302,6 +302,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   let schedules: ScheduleService | undefined
   const agent = new AgentCoordinator({
     workspaceGrant: chat => delegation.selection.grant(chat),
+    workspaceSession: chat => delegation.selection.session(chat)?.request,
     workspaceReplyContext: async chatId => {
       const text = followups.context(chatId)
       if (!text) return ""

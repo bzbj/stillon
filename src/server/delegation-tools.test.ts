@@ -1,5 +1,6 @@
 import { test, expect, spyOn } from "bun:test"
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises"
+import { persistProjectUpload } from "./uploads"
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from "node:fs/promises"
 import path from "node:path"
 import { tmpdir } from "node:os"
 import { createHash } from "node:crypto"
@@ -112,6 +113,10 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect((await choose(pick)).ok).toBe(true)
     expect((await choose({...pick,requestId:crypto.randomUUID(),workspaceId:c.id,label:"This computer · C"})).status).toBe(409)
     expect(finish).toHaveLength(0)
+    const upload = (fileName:string) => persistProjectUpload({
+      projectId:a.id,localPath:a.localPath,fileName,bytes:Buffer.from(fileName),
+    })
+    const quote = await upload("quote.csv"), memo = await upload("internal.txt")
     const accepted = new Promise<void>((resolve, reject) => {
       socket.onmessage = (e) => {
         const msg = JSON.parse(String(e.data))
@@ -123,7 +128,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
         v: 1,
         id: "owner",
         type: "command",
-        command: { type: "chat.send", provider: "codex", chatId: owner, content: "test" },
+        command: { type: "chat.send", provider: "codex", chatId: owner, content: "test",
+          attachments:[quote,memo], workspaceRequestId:pick.requestId },
       }),
     )
     await accepted
@@ -153,10 +159,14 @@ test("owner tools delegate through two workspaces and verify a file without loca
     try {
       const names = (await client.listTools()).tools.map(t => t.name)
       expect(names).toContain("submit_task")
+      expect(names).not.toContain("answer_question")
       expect(await rawCall("A", "help")).toEqual(names)
       await expect(rawCall("A", "help", { tool: "unknown" })).rejects.toThrow("Tool unavailable")
       const prompt = turns.mock.calls[0]![0].content
       expect(prompt).toStartWith("test\n<stillon-workspaces>")
+      expect(prompt).toContain("attachmentIds")
+      expect(prompt).toContain(quote.id)
+      expect(prompt).toContain(memo.id)
       expect(names).toContain("set_schedule")
       const help = Bun.spawn([process.execPath, path.resolve(import.meta.dir, "../../bin/stillon"), "schedule", "help", "submit_task"],
         { env: config, stdout: "pipe", stderr: "pipe", stdin: "ignore" })
@@ -208,7 +218,26 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect(JSON.stringify(log)).not.toContain(file.fileRef)
     const e = await workspace("E"), other = await workspace("other")
     const independent = () => call("A","submit_task",{workspaceId:b.id,newConversation:true,text:"parallel",provider:"codex",requestId:crypto.randomUUID()})
-    const child = await independent()
+    // A text-only request must not consume (or publish) the uploads. Select
+    // just the quote for the next task, and never accept a path or another ID.
+    const selectedFile = { workspaceId:b.id, newConversation:true, text:"Check the quote",
+      provider:"codex", requestId:crypto.randomUUID(), attachmentIds:[quote.id] }
+    expect(task.attachments).toBeUndefined()
+    const received = path.join(b.localPath,".stillon","uploads")
+    expect(await readdir(received).catch(() => [])).toEqual([])
+    for (const attachmentIds of [[crypto.randomUUID()],[memo.absolutePath],[quote.id,quote.id]]) {
+      await expect(call("A","submit_task",{...selectedFile,attachmentIds})).rejects.toThrow()
+    }
+    const child = await call("A","submit_task",selectedFile)
+    expect(child.attachments).toEqual(["quote.csv"])
+    expect((await call("A","submit_task",selectedFile)).taskId).toBe(child.taskId)
+    await expect(call("A","submit_task",{...selectedFile,attachmentIds:[memo.id]})).rejects.toThrow()
+    expect(await readdir(received)).toEqual(["quote.csv"])
+    expect(await readFile(path.join(received,"quote.csv"),"utf8")).toBe("quote.csv")
+    expect((await cards()).find((card:any)=>card.taskId===child.taskId).files).toEqual(["quote.csv"])
+    await writeFile(memo.absolutePath,"changed")
+    await expect(call("A","submit_task",{...selectedFile,requestId:crypto.randomUUID(),
+      attachmentIds:[memo.id]})).rejects.toThrow("changed")
     await independent()
     await independent()
     await expect(independent()).rejects.toThrow("concurrency")

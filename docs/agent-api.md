@@ -49,10 +49,11 @@ separate task card shows the request, status and any reply. Native blocking prom
 clarifications through ordinary messages. Only asynchronous questions can
 appear on the task card. **Stop reply** interrupts the source chat. **Details → Stop task** asks
 the worker to stop only that task. Disconnecting does not recall existing work.
-To let a collaborator receive files, attach them and check the option below
-the workspace name for this message. Up to 10 MiB combined may travel with the first
-task this turn. If no task is submitted, no files leave the source. The option
-resets on the next message or a change of attachments or destination.
+When you attach files in an authorized conversation, the source agent decides
+which copies each task needs. It can send text alone, or specify current
+`attachmentIds` on the built-in `submit_task` tool (up to 50 files and 10 MiB
+per task). The receipt lists the files sent. Members of a shared workspace
+may see delivered copies. Disconnecting prevents new transfers.
 Shared targets require separate permission
 to delegate. Within a 30-day authorization the agent can send relevant text
 without asking again. Legacy shared selections still require confirmation
@@ -245,7 +246,7 @@ on the granted host. Transcripts can contain sensitive messages and tool output.
 | read_messages | GET /messages | workspaceId, conversationId and optional before from olderCursor |
 | submit_task | POST /tasks | workspaceId, conversationId, requestId and text |
 | cancel_run | POST /control | workspaceId, conversationId, operationId and current runId |
-| answer_question | POST /control | workspaceId, conversationId, operationId, messageId and ordered string values |
+| — | POST /control | workspaceId, conversationId, operationId, messageId and ordered string values |
 
 Choose the exact conversation by its id. Ask the user when several chats match.
 Archived and deleted chats are omitted. Read messages in pages of up to 20.

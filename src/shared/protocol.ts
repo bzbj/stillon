@@ -203,6 +203,7 @@ export type ClientCommand =
   | { type: "chat.markRead"; chatId: string }
   | {
       type: "chat.send"
+      workspaceRequestId?: string
       requireIdle?: boolean
       chatId?: string
       projectId?: string
@@ -238,6 +239,7 @@ export type ClientCommand =
     }
   | {
       type: "message.enqueue"
+      workspaceRequestId?: string
       expectedRunId?: string | null
       steer?: boolean
       chatId: string

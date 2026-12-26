@@ -165,6 +165,8 @@ export type StandaloneTranscriptExportCommandResult =
 export interface QueuedChatMessage {
   /** Server-authored grant; never read from a browser command. */
   scheduleAccess?: boolean
+  /** Restricts the attachments to the selection visible at send time. */
+  workspaceRequestId?: string
   id: string
   content: string
   attachments: ChatAttachment[]

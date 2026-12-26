@@ -1563,6 +1563,7 @@ export class EventStore {
       asyncQuestionSubmissionId: message.asyncQuestionSubmissionId,
       asyncQuestionKey: message.asyncQuestionKey,
       scheduleAccess: message.scheduleAccess,
+      workspaceRequestId: message.workspaceRequestId,
     }
     const event: QueuedMessageEvent = {
       v: STORE_VERSION,
