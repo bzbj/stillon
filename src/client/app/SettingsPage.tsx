@@ -1,4 +1,4 @@
-import { getNewerStableRelease, DOWNLOAD_PAGE, useNewerRelease, compareReleaseVersions } from "./releaseNotice"
+import { getNewerStableRelease, DOWNLOAD_PAGE, UPGRADE_PROMPT, useNewerRelease, compareReleaseVersions } from "./releaseNotice"
 export { compareReleaseVersions, getNewerStableRelease, normalizeReleaseVersion } from "./releaseNotice"
 import { UsageIcon } from "./UsageIcon"
 import { StorageSettings } from "./StorageSettings"
@@ -12,6 +12,7 @@ import { normalizeQuickCommands } from "../../shared/quick-commands"
 import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { canOpenTranscriptFilesOnHost } from "../lib/transcriptLocalLinkPolicy"
 import { downloadText } from "../lib/download"
+import { copyTextToClipboard } from "../lib/clipboard"
 import { loadedWebUI, useWebUIUpdate } from "../components/chat-ui/WebUIUpdate"
 import { AgentSetupPanel } from "./AgentSetupPanel"
 import { useCodexModelPolicyStore } from "../stores/codexModelPolicyStore"
@@ -290,6 +291,65 @@ export function formatPublishedDate(value: string | null) {
   }).format(parsed)
 }
 
+function DesktopUpgrade({ tag }: { tag?: string }) {
+  const [copied, setCopied] = useState<boolean | null>(null)
+  const installer = (
+    <a
+      className={buttonVariants({ size: "sm", variant: tag ? "outline" : "default", className: "gap-1.5" })}
+      href={DOWNLOAD_PAGE}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Download installer <ExternalLink className="h-3.5 w-3.5" />
+    </a>
+  )
+
+  if (!tag) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">For desktop updates, run the installer on the computer hosting this workspace.</p>
+        {installer}
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-3 rounded-xl border border-border p-4 text-sm">
+      <div className="space-y-1">
+        <p className="font-medium">StillOn {tag} is available.</p>
+        <p className="text-muted-foreground">
+          We recommend using Codex. On the computer hosting this workspace, open Codex outside StillOn and paste the prompt.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          className="gap-1.5"
+          aria-live="polite"
+          onClick={async () => setCopied(await copyTextToClipboard(UPGRADE_PROMPT))}
+        >
+          {copied ? <CheckCircle2 className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          {copied ? "Prompt copied" : "Copy upgrade prompt"}
+        </Button>
+        {installer}
+      </div>
+      {copied === false && (
+        <div className="space-y-2">
+          <p role="status">Couldn’t access the clipboard. Copy the prompt below.</p>
+          <Textarea
+            aria-label="Upgrade prompt"
+            className="h-40 sm:h-24"
+            readOnly
+            value={UPGRADE_PROMPT}
+            onFocus={event => event.currentTarget.select()}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ChangelogSection({
   status,
   releases,
@@ -413,15 +473,7 @@ export function ChangelogSection({
           {uiUpdate.feedback}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {tag && <strong className="text-foreground">StillOn {tag} is available. </strong>}
-          For desktop updates, run the installer on the computer hosting this workspace.
-        </p>
-        <a className={buttonVariants({ size: "sm" })} href={DOWNLOAD_PAGE} target="_blank" rel="noopener noreferrer">
-          Download installer
-        </a>
-      </div>
+      <DesktopUpgrade key={tag} tag={tag} />
       {status === "loading" ? (
         <div className="flex min-h-[180px] items-center justify-center rounded-2xl border border-border bg-card/40 px-6 py-8 text-sm text-muted-foreground">
           <div className="flex items-center gap-3">
@@ -2851,7 +2903,7 @@ function OwnerSettingsPage() {
                   <>
 
 
-                    <div className="flex items-center justify-between gap-4 border-t border-border py-5">
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border py-5">
                       <div><div className="text-sm font-medium">App Version</div><p className="mt-1 text-[13px] text-muted-foreground">{RELEASE_EDITION} Version {appVersion}</p></div>
                       <SettingsHeaderButton onClick={retryChangelog} disabled={changelogStatus === "loading"} icon={<RefreshCw className={cn("h-4 w-4", changelogStatus === "loading" && "animate-spin")} />}>{changelogStatus === "idle" ? "View release notes" : "Refresh release notes"}</SettingsHeaderButton>
                     </div>

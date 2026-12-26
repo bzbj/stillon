@@ -83,15 +83,16 @@ background service. Windows Settings -> Apps -> StillOn -> Uninstall stops the
 owned services before removing the desktop files. Active agent/terminal work must
 finish first. User data is preserved on both platforms.
 
-Open Settings → About StillOn → **Download installer** to visit
-[the official download page](https://stillon.cc/setup/). Run the installer on
-the computer hosting the workspace. When using Connect, that may be a different
-computer from the one running the browser.
-
 The browser checks GitHub release metadata when the workspace opens and daily
-while visible. A newer stable version adds a link to the official download page in the
-sidebar and About. Full notes load on request. The web app never downloads
-packages or schedules installations.
+while visible. If a newer stable release is available, the sidebar notice opens
+**Settings → About StillOn**. Choose **Copy upgrade prompt** and paste it into
+a separate Codex session outside StillOn on the computer hosting the workspace.
+With Connect, that computer may be different from the one running the browser.
+If copying fails, select the displayed [upgrade prompt](../UPGRADE.md) manually.
+
+**Download installer** always opens [the official download page](https://stillon.cc/setup/)
+for manual installation on the host. Full notes load on request. The web app
+never downloads desktop installers or schedules installations.
 
 For a Beta, use its installer directly. The sequence for one release is
 `0.9.8-beta.1`, `0.9.8-beta.2`, then `0.9.8`. The final release upgrades

@@ -107,7 +107,7 @@ try {
     const page = pages[index]!
     await page.goto(entries[index]!.origin + "/")
     const notice = page.getByRole("link", { name: /StillOn v9.0.0 available/ })
-    assert.equal(await notice.getAttribute("href"), "https://stillon.cc/setup/")
+    assert.equal(await notice.getAttribute("href"), "/settings/about")
     await page.getByRole("button", { name: "Sample workspace options" }).click()
     await page.getByRole("menuitem", { name: "Workspace Settings" }).click()
     const dialog = page.getByRole("dialog", { name: "Workspace Settings" })
@@ -267,14 +267,38 @@ try {
     await editName(p, "Fixture " + entries[i]!.name)
     await p.getByRole("button", { name: "Save name", exact: true }).click()
     await p.getByText(/^Saved as /).waitFor()
-    await settings(p, i, "about")
+    stage = entries[i]!.name + ": desktop upgrade prompt"
+    await p.goto(entries[i]!.origin + "/")
+    await p.getByRole("link", { name: /StillOn v9.0.0 available/ }).click()
+    await p.waitForURL("**/settings/about")
     assert.equal(await p.getByText("Managed updates", { exact: true }).count(), 0)
     await p.getByText("StillOn v9.0.0 is available.").waitFor()
     assert.equal(await p.getByRole("link", { name: "Download installer" }).getAttribute("href"), "https://stillon.cc/setup/")
     assert.equal(await p.getByRole("button", { name: "Check for Updates", exact: true }).count(), 0)
+    const prompt = (await Bun.file("UPGRADE.md").text()).split("```text")[1]?.split("```")[0]?.trim()
+    assert.ok(prompt)
+    const copy = p.getByRole("button", { name: "Copy upgrade prompt", exact: true })
+    await copy.waitFor()
+    await p.screenshot({ path: path.join(output, entries[i]!.name + "-upgrade.png") })
+    await p.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+        writeText: async (text: string) => { document.body.dataset.copied = text },
+      } })
+      Object.defineProperty(document, "execCommand", { configurable: true, value: () => false })
+    })
+    await copy.click()
+    await p.getByText("Prompt copied", { exact: true }).waitFor()
+    assert.equal(await p.evaluate(() => document.body.dataset.copied), prompt)
+    await p.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined })
+    })
+    await p.getByRole("button", { name: "Prompt copied" }).click()
+    const manual = p.getByRole("textbox", { name: "Upgrade prompt" })
+    assert.equal(await manual.inputValue(), prompt)
+    assert.equal(await manual.isEditable(), false)
     await p.getByRole("button", { name: "View release notes" }).click()
     await p.getByText("StillOn v9.0.0 is available.").waitFor()
-    assert.equal(await p.getByRole("button", { name: /Prepare|Update when idle|Copy update prompt/ }).count(), 0)
+    assert.equal(await p.getByRole("button", { name: /Prepare|Update when idle/ }).count(), 0)
     await p.getByText("Previous releases", { exact: true }).click()
     await p.getByText("Older fixture notes", { exact: true }).waitFor()
     await settings(p, i, "remote")
@@ -323,7 +347,7 @@ try {
     await settings(p, i, "quick-commands")
     assert.equal(await p.getByRole("button", { name: "Global Actions", exact: true }).getAttribute("aria-pressed"), "true")
     await p.screenshot({ path: path.join(output, entries[i]!.name + ".png"), fullPage: true })
-    checks.push(entries[i]!.name + ": original controls, navigation, onboarding, provider tabs, installer link, on-demand notes and saves")
+    checks.push(entries[i]!.name + ": original controls, navigation, onboarding, provider tabs, upgrade prompt, clipboard fallback, installer link, on-demand notes and saves")
   }
   assert.deepEqual(webUpdates, [])
   if (pages.length > 1) {
@@ -457,6 +481,7 @@ try {
         await p.locator("summary").filter({ hasText: "This computer" }).click()
         await p.getByText("Advanced settings", { exact: true }).waitFor()
       }
+      if (section === "about") await p.getByRole("button", { name: "Copy upgrade prompt" }).waitFor()
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
       await p.screenshot({ path: path.join(output, entries[i]!.name + "-" + section + "-mobile.png") })
     }

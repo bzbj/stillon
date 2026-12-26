@@ -1,5 +1,5 @@
 import { SDK_CLIENT_APP } from "../../shared/branding"
-import { DOWNLOAD_PAGE, useNewerRelease } from "./releaseNotice"
+import { useNewerRelease } from "./releaseNotice"
 import { UsagePopover } from "./UsagePopover"
 import { ComputerSwitcher } from "./ComputerSwitcher"
 import { SIDEBAR_INITIAL_CHAT_LIMIT, SIDEBAR_MORE_CHAT_LIMIT, SIDEBAR_MAX_CHAT_LIMIT } from "../../shared/sidebar-view"
@@ -15,7 +15,7 @@ import { useAppSettingsStore } from "../stores/appSettingsStore"
 import { QuickCommandsEditor } from "../components/QuickCommandsEditor"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { X, Menu, Search, PanelLeftClose, PanelLeftOpen, SquarePen, Settings } from "lucide-react"
-import { useLocation, useNavigate } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useOptionalAppearance } from "../hooks/useAppearance"
 import { Button } from "../components/ui/button"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog"
@@ -685,10 +685,10 @@ function StillOnSidebarImpl({
         </div> : null}
         <div className="border-t border-border p-2">
           {releaseTag && !isSettingsActive && (
-            <a href={DOWNLOAD_PAGE} target="_blank" rel="noopener noreferrer"
+            <Link to="/settings/about" onClick={onClose}
               className="block rounded-lg px-3 py-2 text-xs text-logo hover:bg-muted">
-              StillOn {releaseTag} available · Download installer ↗
-            </a>
+              StillOn {releaseTag} available · View update
+            </Link>
           )}
           <div className="flex items-center gap-1">
             <button type="button" aria-current={isSettingsActive ? "page" : undefined}

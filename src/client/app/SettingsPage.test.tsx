@@ -662,7 +662,17 @@ describe("ChangelogSection", () => {
     expect(html).not.toContain(">Update<")
   })
 
-  test("recommends the installer for a newer stable release", () => {
+  test("offers the upgrade prompt before opening release notes", () => {
+    const html = renderToStaticMarkup(
+      <ChangelogSection status="idle" detectedTag="v0.9.8" releases={[]} error={null} onRetry={() => {}} currentVersion="0.9.8-beta.1" />
+    )
+    expect(html).toContain("StillOn v0.9.8 is available.")
+    expect(html).toContain("Copy upgrade prompt")
+    expect(html).toContain("open Codex outside StillOn")
+    expect(html).toContain("Download installer")
+  })
+
+  test("recommends Codex and keeps the installer for a newer stable release", () => {
     const html = renderToStaticMarkup(
       <ChangelogSection
         status="success"
@@ -684,7 +694,7 @@ describe("ChangelogSection", () => {
 
     expect(html).toContain("StillOn v0.8.2 is available.")
     expect(html).toContain('href="https://stillon.cc/setup/"')
-    expect(html).not.toContain("Copy update prompt")
+    expect(html).toContain("Copy upgrade prompt")
     expect(html).not.toContain("Update when idle")
   })
 
@@ -693,6 +703,7 @@ describe("ChangelogSection", () => {
       const html = renderToStaticMarkup(<ChangelogSection status={status} releases={[]} error={null} onRetry={() => {}} currentVersion="0.8.1" />)
       expect(html).toContain('href="https://stillon.cc/setup/"')
       expect(html).not.toContain("is available.")
+      expect(html).not.toContain("Copy upgrade prompt")
     }
   })
 
@@ -708,6 +719,7 @@ describe("ChangelogSection", () => {
     )
 
     expect(html).not.toContain("is available.")
+    expect(html).not.toContain("Copy upgrade prompt")
   })
 })
 
