@@ -79,7 +79,7 @@ static partial class Launcher {
     }
   }
 
-  sealed class Checklist : Control {
+  sealed partial class Checklist : Control {
     static readonly Dictionary<string,string> labels = new Dictionary<string,string> {
       {"check","Check this installation"}, {"profile","Back up existing data"},
       {"copy","Copy StillOn files"}, {"files","Verify copied files"}, {"prepare","Prepare background services"},
@@ -109,8 +109,8 @@ static partial class Launcher {
       StepTime.Restart();
       string names;
       switch (plan) {
-        case "upgrade": names = "check copy files prepare pausing backing-up starting verifying browser"; break;
-        case "resume": names = "check pausing backing-up starting verifying browser"; break;
+        case "upgrade": names = "check copy files prepare pausing starting verifying browser"; break;
+        case "resume": names = "check pausing starting verifying browser"; break;
         case "restore": names = "check profile copy files prepare starting verifying browser"; break;
         case "install": names = "check copy files prepare starting verifying browser"; break;
         case "staged": names = "check prepare starting verifying browser"; break;
@@ -134,8 +134,8 @@ static partial class Launcher {
       if (RefreshActions != null) RefreshActions();
       if (Waiting.HasValue) { StepTime.Restart(); return; }
       if (step.StartsWith("plan ")) { Plan(step.Substring(5)); return; }
-      if (step == "direct" || step == "reuse") {
-        rows = Array.FindAll(rows, key => step == "direct" ? key != "copy" && key != "files" : key != "backing-up");
+      if (step == "direct") {
+        rows = Array.FindAll(rows, key => key != "copy" && key != "files");
         UpdateView();
         return;
       }
@@ -148,6 +148,14 @@ static partial class Launcher {
       }
       if (Recovering) return;
       int index = Array.IndexOf(rows, step);
+      // A migration may need a snapshot. Only show it when the worker starts one.
+      if (step == "backing-up" && index < 0) {
+        index = Array.IndexOf(rows, "starting");
+        if (index <= current) return;
+        var stages = new List<string>(rows);
+        stages.Insert(index, step);
+        rows = stages.ToArray();
+      }
       if (index <= current) return;
       current = index;
       StepTime.Restart();
@@ -629,7 +637,7 @@ static partial class Launcher {
       string prompt = migration
         ? "Allow several minutes for a backup and service restart. Large backups may take longer. A trusted source checkout may need Git and a local build. Local code changes will stay in the old checkout."
         : upgrade
-        ? "StillOn " + activeVersion + " to " + targetVersion + ". Compatible upgrades keep your data in place. A migration may need a backup."
+        ? "StillOn " + activeVersion + " to " + targetVersion + ". Your chats and settings stay in place. StillOn makes a backup only when needed."
         : "StillOn starts at sign-in and runs in the background. Your workspace will open in your browser. You can set up Codex or connect Claude Code there.";
       prompt += admin
         ? "\n\nRunning as administrator. Setup checks the signed-in account’s permissions before switching services."

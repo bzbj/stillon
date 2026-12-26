@@ -148,14 +148,23 @@ available after migration. Future updates use the package channel.
 
 ### Profile compatibility and recovery
 
-The package inventory seals `runtime/profile-contract.json`. A program-only
-upgrade requires compatible data formats, a newer build, the same platform,
-architecture and Bun version, and matching data writer, dependency and Connect
-configuration hashes. The reviewed legacy bridge covers specific 0.9.6 and
-0.9.7 revisions. It verifies the startup changes as well. Check both LF and
-CRLF inputs when revisiting that bridge. A format change requires a new
-contract and migration review. Test each supported pair by writing and
-reading conversations in both directions, including after rollback.
+The installer decides whether to reuse the profile from the two verified
+program inventories before inspecting user data. A program-only upgrade
+requires a newer build, matching platform, architecture, Bun version, lockfile,
+entry points and Connect configuration, and a compatible
+`runtime/profile-contract.json`. Changes to prompts, model transports and the
+web interface alone do not trigger a backup. Both programs still undergo
+full file verification.
+
+Track new profile writers in [profile-contract.ts](../src/server/distribution/profile-contract.ts).
+Changes to startup or storage code require explicit review. The 0.9.8 review
+covers the 0.9.6 and 0.9.7 desktop writers and macOS 0.9.8 Beta 1. Their
+successors add optional fields, tables and nullable columns. Older clients can
+still read and append using the original columns. The check compares the
+ordered list of paths and both sets of file hashes as a unit. Check LF and
+CRLF inputs separately. If the old program cannot safely read and append,
+change the format contract and keep snapshot recovery. Test upgrades and
+rollback with conversations, settings, SQLite records and attachments.
 
 For a release expected to keep data in place, run `bun scripts/verify-desktop.ts`
 with `STILLON_EXPECT_PROFILE_REUSE_FROM` set to the previous release's extracted

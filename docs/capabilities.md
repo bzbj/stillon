@@ -302,6 +302,11 @@ If copying fails, select the displayed [upgrade prompt](../UPGRADE.md) manually.
 for manual installation on the host. Full notes load on request. The web app
 never downloads desktop installers or schedules installations.
 
+Only the desktop installer can switch the installed program. On a verified
+compatible upgrade it reuses the current profile without scanning or copying
+it. The same host decision applies to local and Connect sessions. Neither
+browser entry can skip a required [migration backup](desktop-distribution.md#profile-compatibility-and-recovery).
+
 A local installer can upgrade a historical four-part build to a newer Beta,
 advance between numbered Betas, or install the final release of the same
 version. For example, `0.9.7.2 < 0.9.8-beta.2 < 0.9.8-beta.10 < 0.9.8`.
