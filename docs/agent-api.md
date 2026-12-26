@@ -69,9 +69,31 @@ of each draft within 45 seconds. A delegated turn cannot delegate onward.
    the optional expected hash before publishing it in the calling workspace
    root. Existing files are never replaced.
 
+### Read only what a task needs
+
+The built-in tools use the same paging rules for local, owned remote and
+fully authorized shared workspaces. A selection loads no messages or files.
+
+- `list_conversations` returns up to 10 unarchived chats in `conversations`,
+  most recently active first. Set `query` for a case-insensitive title match.
+- `read_messages` takes a known `conversationId` directly. It returns a page
+  of 10 messages subject to a 64 KiB budget and tool boundaries. Pass
+  `olderCursor` as `before` to go back. When a single entry or tool pair
+  exceeds the budget, concatenate `messagesJsonPart` values in order using
+  `nextPart` as `part` on the same page until null, then parse the JSON array.
+- `list_files` returns up to 30 entries in the specified directory or
+  outputs view. Use `query` to match filenames. Only `download_file` transfers
+  contents. For both list tools pass `nextOffset` as `offset` for the next
+  page. Restart after changes to the directory or sort order.
+- For a known task use `get_task` directly. The executor resolves its own
+  result so unrelated transcript pages stay on the destination.
+
 ### Follow-ups
 
-Each shared task starts a new chat. With compatible devices and Connect,
+Shared tasks start a new chat by default. With full collaboration, specify
+`continueTaskId` for an earlier task delegated from this chat to the same
+workspace. An arbitrary conversation ID cannot be used to send a prompt.
+With compatible devices and Connect,
 it returns to the original chat automatically. Follow the delivery mode in
 the receipt. For `manual` delivery on older installations, use `get_task`.
 
@@ -94,8 +116,9 @@ For an owned remote selection, `list_workspaces({"scope":"connected"})`
 returns only the selected destination. The owner picker loads one computer at a time.
 Up to five recent choices can be selected directly. A shortcut rechecks
 the target and its scope without restoring a previous grant.
-Shared selections permit task submission and result lookup
-only. Include `hostId` and
+A task-only selection permits new tasks and their results. After the owner
+enables **Allow @ collaboration**, select the workspace again to use history,
+files and thread continuation. Include `hostId` and
 `workspaceId` in remote submissions, listings and downloads. For manual tracking, poll with the
 entire returned task ID in the original chat. The conversation link opens on
 the target. Downloads land in the initiating workspace. Use updated hosts

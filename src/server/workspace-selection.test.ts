@@ -154,7 +154,8 @@ test("opening the picker only lists computers, every catalog and resolution is h
     expect(calls).toEqual([{operation:"computers",chat:"picker"}])
     expect((await picker.targets(hostId,valid)).targets[0]?.name).toBe("Design")
     expect(await picker.resolve("chat",{hostId,workspaceId:"w"},valid)).toBe("Office · Design")
-    expect(calls.slice(1)).toEqual(Array(2).fill({operation:"catalog",chat:"picker",hostId}))
+    expect(calls.slice(1)).toEqual([{operation:"catalog",chat:"picker",hostId},
+      {operation:"catalog",chat:"picker",hostId,workspaceId:"w"}])
     wrongHost = true
     await expect(picker.targets(hostId,valid)).rejects.toThrow("Unexpected computer")
   } finally {

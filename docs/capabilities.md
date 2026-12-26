@@ -109,8 +109,8 @@ the entry has no dedicated operation. Browser columns assume owner access.
   the target on each submission and rejects unrelated conversations.
   Legacy shared selections still require per-task confirmation. The older
   combined selection and message format remains available for older clients.
-  Each shared task starts
-  a new conversation. Compatible shared and owned targets both support async
+  Each shared task starts a new conversation unless the source explicitly
+  continues one of its own delegated tasks under full collaboration. Compatible shared and owned targets both support async
   delivery. With an active grant and async delivery, completion
   queues one read-only interpretation in the original chat,
   with the remote result collapsed inline. Expired or uncertain deliveries
@@ -131,9 +131,21 @@ the entry has no dedicated operation. Browser columns assume owner access.
   empty and cross-workspace reads, control, downloads and submissions fail.
   The current chat retains its own history. Guests, schedules, planning turns
   and delegated children cannot borrow the owner's selection. Separate source
-  file grants remain limited to their named source. Shared targets allow
-  only new tasks and their own results. An unknown optional capability
+  file grants remain limited to their named source. Existing shared approvals
+  continue to allow only new tasks and their own results. An unknown optional capability
   version disables that feature without invalidating other targets.
+- **Full workspace collaboration.** The sharing owner can enable this
+  per accepted member on loopback or authenticated Connect. Existing
+  task-only approvals require an explicit upgrade. Users reselect the
+  workspace for a new session. Only that source chat and destination may
+  list active chats, page messages, list and download files, send a new
+  task with optional uploads, inspect its result or continue a prior
+  delegation. No arbitrary chat writes, provider overrides on shares,
+  or shared run controls are added. Reads do not renew the grant.
+  The receiver verifies live consent before returning a page. Revocation,
+  re-invitation, a new consent epoch, expiry and policy loss block reads.
+  Use a compatible gateway and hosts. Unsupported reads fail closed.
+  See [paging and search](agent-api.md#read-only-what-a-task-needs).
 - **Task attachments.** An owner message on loopback or Connect binds uploads
   to the active session selection. The source agent chooses a subset by
   `attachmentIds` separately on each `submit_task`. Omission sends text only.

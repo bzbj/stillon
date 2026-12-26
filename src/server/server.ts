@@ -4,7 +4,7 @@ import { browserSocket, directRequest } from "./storage-access"
 import { storageHandler } from "./storage"
 import { catalogEntry, workspaceCatalog } from "./workspace-description"
 import { DelegationTools } from "./delegation-tools"
-import { localAgent } from "./local-agent"
+import { localAgent, taskText } from "./local-agent"
 import { agentFiles } from "./agent-files"
 import { WorkspaceEvents } from "./workspace-events"
 import { normalizeQuickCommands } from "../shared/quick-commands"
@@ -818,7 +818,10 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               const host = connector?.status().hostId
               const allowed = host && member && ingress.kind === "remote" && ingress.workspaceId === projectId &&
                 ingress.actorId !== ingress.ownerId && team.allows(host,projectId,member)
-              return response({...catalogEntry(project), taskUploads:1, browse:1,
+              const entry = catalogEntry(project)
+              const duplicate = url.searchParams.has("checkName") && workspaceCatalog(store)
+                .some(other => other.id !== projectId && other.title === entry.title)
+              return response({...entry, ...(duplicate ? {duplicate:true} : {}), taskUploads:1, browse:1,
                 ...(allowed && team.full(host,projectId,member) ? {teamBrowse:1} : {}), ...(allowed ? {teamAt:1, teamDelivery:1, consentEpoch:team.epoch(host,projectId,member)} : {})})
             }
             if (workspaceRead[2] === "browse") {
@@ -857,7 +860,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
                   return response(snapshot)
                 }
                 const pending = store.getQueuedMessages(chat).map(message => message.id)
-                return response({progress: workspaceEvents.progress(projectId,chat,taskRun,pending)})
+                const progress = workspaceEvents.progress(projectId,chat,taskRun,pending)
+                if (url.searchParams.get("result") === "1" && progress.last?.type.startsWith("run.")) {
+                  const text = await taskText(store,chat,progress.last,progress.answer)
+                  if (store.getChat(chat)?.projectId !== projectId) return new Response(null,{status:404})
+                  return response({progress,text})
+                }
+                return response({progress})
               }
               const raw = url.searchParams.get("after")
               if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) return new Response(null,{status:400})

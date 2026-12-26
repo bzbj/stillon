@@ -15,6 +15,7 @@ const v1 = z.literal(1).optional().catch(undefined)
 const entry = z.object({
   collaboration: scopeKey.optional(),
   taskUploads: v1,
+  duplicate: z.literal(true).optional().catch(undefined),
   workspaceId: workspace,
   workspaceName: z.string(),
   description: z.string().optional(),
@@ -209,7 +210,7 @@ export class WorkspaceSelection {
     return data
   }
 
-  async targets(hostId: string | undefined, valid: () => boolean) {
+  async targets(hostId: string | undefined, valid: () => boolean, workspaceId?: string) {
     const targets: WorkspaceTarget[] = []
     let partial = false
     if (hostId === undefined) {
@@ -224,7 +225,7 @@ export class WorkspaceSelection {
       }
     } else {
       machine.shape.hostId.parse(hostId)
-      const response = await this.remote({ operation: "catalog", hostId, chat: "picker" }, valid)
+      const response = await this.remote({ operation: "catalog", hostId, chat: "picker", ...(workspaceId ? { workspaceId } : {}) }, valid)
       if (!response.ok) throw Error("Connect unavailable")
       const data = catalog.parse(await response.json())
       if (!valid() || [...data.computers, ...data.sharedWorkspaces].some(item => item.hostId !== hostId))
@@ -238,6 +239,7 @@ export class WorkspaceSelection {
             collaboration: w.collaboration, taskUploads:w.taskUploads===1,
             workspaceId: w.workspaceId,
             name: w.workspaceName,
+            ...(w.duplicate ? {disambiguator:targetKey({hostId:h.hostId,workspaceId:w.workspaceId})} : {}),
             description: w.description,
             unavailable: !h.online || data.textDelivery !== 1,
           })
@@ -250,6 +252,7 @@ export class WorkspaceSelection {
           collaboration: w.collaboration, taskUploads:w.taskUploads===1,
           workspaceId: w.workspaceId,
           name: w.workspaceName,
+          ...(w.duplicate ? {disambiguator:targetKey(w)} : {}),
           description: w.description,
           shared: true,
           teamDelivery: w.teamDelivery === 1,
@@ -271,7 +274,7 @@ export class WorkspaceSelection {
   }
 
   async resolve(parent: string, input: { hostId?: string; workspaceId: string }, valid: () => boolean, selected?: TargetInfo) {
-    const { targets } = await this.targets(input.hostId, valid)
+    const { targets } = await this.targets(input.hostId, valid, input.workspaceId)
     const matches = targets.filter((t) => targetKey(t) === targetKey(input))
     const target = matches[0]
     if (

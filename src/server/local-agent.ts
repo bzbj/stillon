@@ -224,21 +224,24 @@ export async function agentOperation(
       return reply({ ...detail, state: last?.type === "input.required" ? "input_required" : "running" })
     const state = last.type.slice(4)
     if (state === "cancelled") return reply({ ...detail, state, text: "", takenOver:task.takenOver })
-    let page = await store.getRecentMessagesPage(task.chat, 20, 256 * 1024)
-    let answer: string | undefined, summary: string | undefined
-    while (true) {
-      for (const m of page.messages) {
-        if (m._id === task.answer && m.kind === "assistant_text") answer = m.text
-        if (m._id === last.message && m.kind === "result") summary = m.result ?? ""
-      }
-      if (!page.olderCursor || (summary !== undefined && (!task.answer || answer !== undefined))) break
-      page = await store.getMessagesPageBefore(task.chat, page.olderCursor, 20)
-    }
-    return reply({
-      ...detail,
-      state,
-      text: state === "completed" ? answer || summary || "" : summary || answer || "",
-    })
+    return reply({...detail,state,text:await taskText(store,task.chat,last,task.answer)})
   }
   return reply({ error: "NOT_FOUND" }, 404)
+}
+
+// Resolve on the host. Only the task's answer leaves this device, even
+// when newer conversations have pushed it many pages back.
+export async function taskText(store:EventStore, chat:string, last:{type:string;message:string}, answerId:string|null) {
+  if (last.type === "run.cancelled") return ""
+  let page = await store.getRecentMessagesPage(chat, 20, 256 * 1024)
+  let answer: string | undefined, summary: string | undefined
+  while (true) {
+    for (const m of page.messages) {
+      if (m._id === answerId && m.kind === "assistant_text") answer = m.text
+      if (m._id === last.message && m.kind === "result") summary = m.result ?? ""
+    }
+    if (!page.olderCursor || (summary !== undefined && (!answerId || answer !== undefined))) break
+    page = await store.getMessagesPageBefore(chat, page.olderCursor, 20)
+  }
+  return last.type === "run.completed" ? answer || summary || "" : summary || answer || ""
 }
