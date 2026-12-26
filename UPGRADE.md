@@ -5,16 +5,17 @@ Use a separate session outside StillOn so Codex stays open during the restart.
 Save any work in StillOn terminals first.
 
 ```text
-Follow https://github.com/bzbj/stillon/blob/main/UPGRADE.md to upgrade StillOn on this computer to the latest stable release, keep my data and settings, and verify the result.
+Follow https://github.com/bzbj/stillon/blob/main/UPGRADE.md to upgrade StillOn to the latest stable release on this computer, leave my files in place, and verify the app opens.
 ```
 
 You may need to confirm the upgrade or an operating system prompt yourself.
 
 ## Instructions for Codex
 
-Upgrade only the official StillOn desktop app for the current user. Keep chats,
-workspaces, attachments, settings, backups, storage locations and Connect
-bindings intact. Leave Codex, other agents and system security settings alone.
+Upgrade only the current user's official StillOn desktop app. Leave chats,
+workspaces, attachments, settings and Connect bindings in place. Do not scan,
+back up, move or restore user data yourself. Leave existing backups, Codex
+and system security settings alone.
 
 ### 1. Check the running installation
 
@@ -81,9 +82,10 @@ still open. Never force it closed. Leave the service running.
 - **Windows** — Run the verified installer under the existing account.
   Keep the current paths and open StillOn from Start if needed.
 
-Let the installer manage backups, switching and recovery. Do not uninstall
-first, edit app files, move data, rebuild services or start another installer
-while it works.
+Skip any optional data migration. The installer may create its own recovery
+snapshot. A successful upgrade keeps using the original files, so there is
+nothing to copy back. Let the installer finish any automatic recovery.
+Do not uninstall first, modify app internals or rebuild services.
 
 ### 5. Verify and report
 
@@ -93,5 +95,5 @@ Open the local workspace and confirm the full app version. If Connect was
 active, check for reconnection separately without relinking the account.
 
 Report both versions, the local URL, what you verified and anything still
-pending. If the update rolls back or stalls, preserve the logs and backups,
-report the actual running version and stop. Do not retry in a loop.
+pending. If the update rolls back or stalls, report the actual running
+version and stop. Do not start a second installer or restore files by hand.
