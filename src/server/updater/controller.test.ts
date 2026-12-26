@@ -128,15 +128,30 @@ await new UpdateEngine(d,effects).execute();
 
 test.skipIf(!supported)("a managed bind failure reports EADDRINUSE and preserves per-instance stderr", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "stillon-bind-failure-"))
-  const blocker = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("occupied", { status: 503 }) })
+  // Model a separate program owning the port. In-process HTTP listeners can
+  // keep accepted sockets alive on Windows even after stop(true) resolves.
+  const blocker = Bun.spawn([process.execPath, "--no-env-file", "-e", `
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("occupied", { status: 503 }) })
+    await Bun.write("port.tmp", String(server.port))
+    await require("node:fs/promises").rename("port.tmp", "port")
+    setTimeout(() => process.exit(1), 30_000)
+  `], { cwd: root, stdin: "ignore", stdout: "ignore", stderr: "inherit" })
+  async function releasePort() {
+    if (blocker.exitCode === null && blocker.signalCode == null) blocker.kill()
+    await blocker.exited
+  }
   let controller: ReturnType<typeof Bun.spawn> | undefined
   try {
+    const portFile = path.join(root, "port")
+    await waitFor(() => exists(portFile), 5_000)
+    const port = Number(await Bun.file(portFile).text())
+    expect(port).toBeGreaterThan(0)
     const runtime = path.join(root, "runtime")
     await writeRuntime(runtime, "1.0.0")
     const config: UpdateDeployment = { schema: 1, ...updateTarget(), root, controller: entry,
-      dataRoot: path.join(root, "home", ".stillon"), port: blocker.port!,
+      dataRoot: path.join(root, "home", ".stillon"), port,
       launch: { executable: process.execPath, workingDirectory: runtime, homeDirectory: path.join(root, "home"), pathEnvironment: process.env.PATH ?? "",
-        args: [path.join(runtime, "bin", "stillon"), "--port", String(blocker.port), "--strict-port", "--no-open"] } }
+        args: [path.join(runtime, "bin", "stillon"), "--port", String(port), "--strict-port", "--no-open"] } }
     await atomicJson(path.join(root, "deployment.json"), config)
     await atomicJson(path.join(root, "control.json"), { runtime, paused: false })
     controller = Bun.spawn([process.execPath, entry, "serve", root], { stdout: "ignore", stderr: "ignore" })
@@ -154,10 +169,10 @@ test.skipIf(!supported)("a managed bind failure reports EADDRINUSE and preserves
     expect((await json<UpdateRunnerStatus>(path.join(root, "runner.json"))).instance).toBe(blocked.instance)
     expect(controller.exitCode).toBeNull()
     expect(await Bun.file(exit.stderrLog).text()).toContain("EADDRINUSE")
-    const occupied = await localFetch(`http://127.0.0.1:${blocker.port}/`)
+    const occupied = await localFetch(`http://127.0.0.1:${port}/`)
     expect(occupied.status).toBe(503)
     expect(await occupied.text()).toBe("occupied")
-    await blocker.stop(true)
+    await releasePort()
     // Only signal an explicit retry after the test listener releases the port.
     // A premature attempt would consume the retry and block the supervisor again.
     await waitFor(async () => {
@@ -186,7 +201,7 @@ test.skipIf(!supported)("a managed bind failure reports EADDRINUSE and preserves
       await waitFor(async () => (await json<UpdateRunnerStatus>(path.join(root, "runner.json"))).stopped).catch(() => {})
       controller.kill(); await controller.exited
     }
-    await blocker.stop(true)
+    await releasePort()
     await rm(root, { recursive: true, force: true })
   }
 }, 30_000)
