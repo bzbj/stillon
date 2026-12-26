@@ -1,4 +1,5 @@
 /** Explicit, local OS lifecycle rehearsal. Registers only two uniquely named temporary tasks. */
+import { waitForLogs } from "../src/server/distribution/windows-transition"
 import { checkTaskAccess } from "../src/server/updater/windows-task-access"
 import { randomUUID } from "node:crypto"
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
@@ -20,7 +21,9 @@ import { checkSetupReadiness, realSetupEffects, type SetupState } from "../src/s
 export { createManagedAppControl } from "../src/server/updater/app-control"
 
 interface Scope { app: string; updater: string }
-function scopedRunner(scope: Scope): ServiceCommandRunner {
+export function scopedRunner(
+  scope: Scope, fixture: Pick<UpdateDeployment, "root" | "launch">, execute: ServiceCommandRunner = runServiceCommand,
+): ServiceCommandRunner {
   const pattern = /^StillOn\.Rehearsal\.[0-9a-f-]{36}\.(App|Updater)$/
   if (!pattern.test(scope.app) || !pattern.test(scope.updater)) throw new Error("Invalid isolated task names")
   return async (command, args, options) => {
@@ -30,7 +33,24 @@ function scopedRunner(scope: Scope): ServiceCommandRunner {
       if (index < 0 || ![scope.app, scope.updater].includes(mapped)) throw new Error("Refusing a task outside the rehearsal scope")
       args = args.map((value, i) => i === index + 1 ? mapped : value)
     } else if (command.toLowerCase() === "powershell.exe") {
-      // Only accept the exact read-only production probe. Redirect it to
+      // After suspending the verified task, setup and rollback wait for the
+      // service logs to close. Rebuild that probe with the fixture's own paths.
+      if (options?.env) {
+        if (fixture.launch.localAppDataDirectory !== path.join(fixture.root, "local"))
+          throw new Error("Unexpected rehearsal log directory")
+        let result: Awaited<ReturnType<ServiceCommandRunner>> | undefined
+        await waitForLogs(async (probe, expected, trusted) => {
+          if (command !== probe || JSON.stringify(args) !== JSON.stringify(expected) ||
+              options.env?.STILLON_OUT_PROBE !== trusted?.env?.STILLON_OUT_PROBE ||
+              options.env?.STILLON_ERR_PROBE !== trusted?.env?.STILLON_ERR_PROBE)
+            throw new Error("Unexpected rehearsal log probe")
+          result = await execute(probe, expected, trusted)
+          return result
+        }, fixture.launch)
+        if (!result) throw new Error("Missing rehearsal log probe")
+        return result
+      }
+      // Only accept the exact read-only task permission probe. Redirect it to
       // the same isolated application task as the schtasks calls above.
       let scoped: string[] | undefined
       await checkTaskAccess(async (probe, expected) => {
@@ -46,7 +66,7 @@ function scopedRunner(scope: Scope): ServiceCommandRunner {
       if (!scoped) throw new Error("Unrecognized permission probe")
       args = scoped
     } else if (command.toLowerCase() !== "whoami.exe") throw new Error("Unexpected native service command")
-    return runServiceCommand(command, args, options)
+    return execute(command, args, options)
   }
 }
 
@@ -72,7 +92,7 @@ await new Promise(resolve=>process.once('SIGTERM',resolve));await server.stop(tr
 
 async function runFixtureWorker(root: string) {
   const deployment = await json<UpdateDeployment>(path.join(root, "deployment.json"))
-  const run = scopedRunner(await json<Scope>(path.join(root, "scope.json")))
+  const run = scopedRunner(await json<Scope>(path.join(root, "scope.json")), { root, launch: deployment.launch })
   const update = realUpdateEffects(deployment)
   update.prepare = async () => {} // Fixture releases are prepared before queueing; Git/build is rehearsed separately.
   const verify = update.verify
@@ -103,7 +123,6 @@ async function rehearse() {
   const root = await mkdtemp(path.join(os.tmpdir(), "stillon-native-rehearsal-"))
   const id = randomUUID()
   const scope: Scope = { app: `StillOn.Rehearsal.${id}.App`, updater: `StillOn.Rehearsal.${id}.Updater` }
-  const run = scopedRunner(scope)
   await atomicJson(path.join(root, "scope.json"), scope)
   console.log(`Rehearsal artifacts: ${root}`)
   const controller = path.join(root, "controller.js")
@@ -116,6 +135,7 @@ async function rehearse() {
   const deployment: UpdateDeployment = { schema: 1, ...updateTarget(), root, controller, port, dataRoot: path.join(home, ".stillon"),
     launch: { executable: process.execPath, workingDirectory: runtime, homeDirectory: home, localAppDataDirectory: path.join(root, "local"),
       pathEnvironment: process.env.PATH ?? "", args: [path.join(runtime, "bin", "stillon"), "--port", String(port), "--no-open", "--strict-port"] } }
+  const run = scopedRunner(scope, deployment)
   await fixtureRuntime(runtime, "1.0.0", controller)
   await mkdir(deployment.dataRoot, { recursive: true })
   await writeFile(path.join(deployment.dataRoot, "history.json"), "original")
