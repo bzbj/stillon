@@ -20,9 +20,11 @@ this command. Missing or expired limits appear as unavailable.
 
 Connect lists the signed-in user's computers and accepted shares as navigation
 targets. Selecting a destination enters its own login flow. Each shared
-workspace keeps a separate origin and conversation list. Guests with no
-other destination see only the connection indicator. A failed list request
-keeps the portal reachable. Local navigation requires no Connect requests.
+workspace keeps a separate origin and conversation list. Guests use the same
+sidebar button. Connect renders their choices inside an isolated portal frame
+only while the menu is open. The Shared with me link works even if the menu
+cannot load or the gateway predates this feature. Local navigation requires
+no Connect requests.
 
 ## Choose an entry
 
@@ -65,9 +67,10 @@ the entry has no dedicated operation. Browser columns assume owner access.
 - **WebUI.** Owner access permits viewing delegation links in the source chat.
   The destination checks access again on open. A shared browser session is
   limited to its workspace and cannot inspect the owner's delegation list.
-  Guests return to Shared with me on the account portal to choose another
-  authorized workspace. Neither the sidebar nor settings load destination
-  lists in a guest session. Local and remote owners retain their switcher.
+  The guest session cannot read any destination list. The account portal
+  checks the signed-in session and current membership before displaying
+  navigation links. Only sizing and close events cross the frame boundary.
+  Choosing a destination starts its own login without forwarding chat data.
   Opening @ leaves all computers collapsed, including This computer.
   Recent workspaces offers up to five distinct shortcuts across machines
   in reverse selection order. This history lives on the source computer.
