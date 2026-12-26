@@ -3,7 +3,7 @@ import { defaultQuickCommands } from "../shared/quick-commands"
 import legacyWorkspacePresets from "./test-fixtures/legacy-workspace-presets.json"
 import { defaultAppearance } from "../shared/appearance"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import path from "node:path"
 import { AppSettingsManager, readAppSettingsSnapshot } from "./app-settings"
@@ -152,6 +152,77 @@ function expectedSettingsSnapshot(filePath: string, overrides: Partial<AppSettin
     },
   }
 }
+
+describe("damaged settings", () => {
+  for (const [name, bytes] of [
+    ["truncated JSON", Buffer.from('{"machineName":"Private name",')],
+    ["empty file", Buffer.alloc(0)],
+    ["whitespace", Buffer.from("  \r\n")],
+    ["null", Buffer.from("null")],
+    ["array", Buffer.from("[]")],
+    ["primitive", Buffer.from('"text"')],
+    ["invalid UTF-8", Buffer.concat([Buffer.from('{"machineName":"'), Buffer.of(0xff), Buffer.from('"}')])],
+  ] as const) {
+    test(`keeps the original ${name} through restart, migration and attempted saves`, async () => {
+      const filePath = await createTempFilePath()
+      await writeFile(filePath, bytes)
+      for (let start = 0; start < 2; start++) {
+        const manager = new AppSettingsManager(filePath, { defaultMachineName: "Fallback" })
+        try {
+          await manager.initialize()
+          expect(await readFile(filePath)).toEqual(bytes)
+          const snapshot = manager.getSnapshot()
+          expect(snapshot.machineName).toBe("Fallback")
+          expect(snapshot.warning).toContain("repair or rename")
+          expect(snapshot.warning).not.toContain("Private name")
+          expect((await readAppSettingsSnapshot(filePath)).warning).toBe(snapshot.warning)
+          const results = await Promise.allSettled([
+            manager.writePatch({ browserSettingsMigrated: true }),
+            manager.writePatch({ theme: "dark" }),
+          ])
+          for (const result of results) {
+            expect(result.status).toBe("rejected")
+            if (result.status === "rejected") expect(result.reason.message).toBe(snapshot.warning)
+          }
+          await manager.reload({ persistNormalized: true })
+          expect(manager.getSnapshot()).toEqual(snapshot)
+          expect(await readFile(filePath)).toEqual(bytes)
+        } finally { manager.dispose() }
+      }
+    })
+  }
+
+  test("checks disk before saving even without a watcher and picks up a repair immediately", async () => {
+    const filePath = await createTempFilePath()
+    const manager = new AppSettingsManager(filePath)
+    await manager.initialize()
+    manager.dispose()
+    const broken = '{"theme":'
+    await writeFile(filePath, broken)
+    await expect(manager.writePatch({ theme: "dark" })).rejects.toThrow("repair or rename")
+    expect(await readFile(filePath, "utf8")).toBe(broken)
+    expect(manager.getSnapshot().warning).toContain("invalid JSON")
+
+    await writeFile(filePath, JSON.stringify({ machineName: "Recovered", theme: "light" }))
+    const saved = await manager.writePatch({ codexFollowUp: "queue" })
+    expect(saved).toMatchObject({ machineName: "Recovered", theme: "light", codexFollowUp: "queue", warning: null })
+    await manager.reload()
+    expect((await readAppSettingsSnapshot(filePath))).toEqual(saved)
+  })
+
+  test("allows fresh settings after the user moves the damaged original aside", async () => {
+    const filePath = await createTempFilePath()
+    await writeFile(filePath, "{")
+    const manager = new AppSettingsManager(filePath)
+    try {
+      await manager.initialize()
+      await rename(filePath, filePath + ".old")
+      await manager.writePatch({ theme: "dark" })
+      expect(await readFile(filePath + ".old", "utf8")).toBe("{")
+      expect(await readAppSettingsSnapshot(filePath)).toMatchObject({ theme: "dark", warning: null })
+    } finally { manager.dispose() }
+  })
+})
 
 describe("readAppSettingsSnapshot", () => {
   test("returns defaults when the file does not exist", async () => {

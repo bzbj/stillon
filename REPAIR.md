@@ -48,6 +48,7 @@ with its original drive letter. Do not create a replacement profile.
 | Setup, upgrade or rollback is in progress | Wait and check the same operation again. A closed window or timeout alone does not mean it failed. |
 | A previous installation was interrupted | Check the recorded version and recovery state. If no worker is active and recovery keeps the same version, reopen the installed launcher once. Leave any approval to the user. Stop if the version could change or records conflict. |
 | Local access works but Connect is offline | Check **Settings → Remote access**. Allow time to reconnect. If StillOn reports a missing helper, show the user **Repair Connect component**. Keep their account linked. |
+| StillOn says it is using temporary defaults | Settings changes are paused to protect the original `settings.json`. Report the warning without displaying the contents of the file. Leave the file in place. Let the user decide whether to repair it or rename it to start fresh. |
 | The workspace opens but the agent won't reply | Check the selected engine's status in **Settings → Agent Engines**. Report any sign-in or availability issue without changing providers or sending a message. |
 
 If a fix would interrupt active work, change permissions or require a

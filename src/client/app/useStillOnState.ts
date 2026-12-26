@@ -1137,13 +1137,13 @@ export function useStillOnState(activeChatId: string | null, cacheScope: string 
 
   useEffect(() => {
     if (connectionStatus !== "connected") return
-    if (appSettings?.browserSettingsMigrated !== false) return
+    if (appSettings?.browserSettingsMigrated !== false || appSettings.warning) return
     const patch = readLegacyBrowserSettingsPatch()
     if (!patch) return
     void handleWriteAppSettings(patch)
       .then(clearLegacyBrowserSettings)
       .catch(() => undefined)
-  }, [appSettings?.browserSettingsMigrated, connectionStatus, handleWriteAppSettings])
+  }, [appSettings?.browserSettingsMigrated, appSettings?.warning, connectionStatus, handleWriteAppSettings])
 
   useEffect(() => {
     if (connectionStatus !== "connected" || isSharedWorkspaceBrowser()) return
