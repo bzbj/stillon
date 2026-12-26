@@ -1,6 +1,3 @@
-import { clarifyTask } from "./task-clarification"
-import type { TaskQuestion } from "../shared/task-followup"
-import type { CodexExecManager } from "./codex-exec"
 import { geminiAttachments } from "./gemini-media"
 import { checkDestination, DelegationBusyError, type Delegation } from "./delegation"
 import type { Schedule, ScheduleRun, ScheduleRunState } from "../shared/schedules"
@@ -85,7 +82,6 @@ const CLAUDE_TOOLSET = [
 ] as const
 
 interface PendingToolRequest {
-  clarification?: boolean
   responding?: boolean
   toolUseId: string
   tool: NormalizedToolCall & { toolKind: "ask_user_question" | "exit_plan_mode" }
@@ -171,7 +167,13 @@ interface CodexManager {
     permissionMode?: CodexPermissionMode | "read-only"
     onToolRequest: (request: HarnessToolRequest) => Promise<unknown>
   }): Promise<HarnessTurn>
-  generateStructured: CodexExecManager["generateStructured"]
+  generateStructured(args: {
+    cwd: string
+    prompt: string
+    model?: string
+    effort?: CodexReasoningEffort
+    serviceTier?: "fast"
+  }): Promise<string | null>
   stopSession(chatId: string): void | Promise<void>
   stopAll(): void | Promise<void>
   /** True only when the transport can append input to a running turn. */
@@ -794,7 +796,7 @@ export async function startClaudeSession(args: {
       }
     }
 
-    const result = await args.onToolRequest({ tool, clarification: tool.toolKind === "ask_user_question" })
+    const result = await args.onToolRequest({ tool })
 
     if (tool.toolKind === "ask_user_question") {
       const record = result && typeof result === "object" ? result as Record<string, unknown> : {}
@@ -1108,19 +1110,6 @@ export class AgentCoordinator {
   restrictScheduleAccess(chatId: string) {
     this.scheduleAccess.delete(chatId)
     this.workspaceAccess.delete(chatId)
-  }
-
-  isTaskClarification(chatId: string, toolId: string) {
-    const pending = this.activeTurns.get(chatId)?.pendingTool
-    return pending?.toolUseId === toolId && pending.clarification === true && !pending.responding
-  }
-
-  async clarifyDelivery(chatId: string, request: string, item: TaskQuestion) {
-    const chat = this.store.requireChat(chatId)
-    if (chat.archivedAt || chat.pendingForkSessionToken || chat.planMode || this.control(chatId).paused ||
-        (chat.provider !== "codex" && chat.provider !== "claude")) return null
-    const settings = this.getProviderSettings(chat.provider,this.resolveSendDefaults({chatId,provider:chat.provider}))
-    return clarifyTask(request,item,chat.provider,settings.model,this.codexManager,this.getEnvironment())
   }
 
   // A completion is data for the original thread, never a fresh owner command.
@@ -1854,7 +1843,6 @@ export class AgentCoordinator {
             this.emitStateChange(args.chatId)
           }
           const pending: PendingToolRequest = {
-            clarification: request.clarification,
             toolUseId: request.tool.toolId,
             tool: request.tool,
             resolve: value => {
@@ -1863,7 +1851,6 @@ export class AgentCoordinator {
             },
           }
           active.pendingTool = pending
-          this.onAnswerChange?.(args.chatId)
           request.signal?.addEventListener("abort", revoke, { once: true })
           active.status = "waiting_for_user"
           this.emitStateChange(args.chatId)
@@ -3066,15 +3053,13 @@ export class AgentCoordinator {
     })
   }
 
-  async answerConversationQuestion(command:Extract<ClientCommand,{type:"chat.answerConversationQuestion"}>,submissionId:string, autoValid?:()=>boolean) {
+  async answerConversationQuestion(command:Extract<ClientCommand,{type:"chat.answerConversationQuestion"}>,submissionId:string) {
     const {chatId,messageId,values}=command
     if (!Array.isArray(values) || !values.length || values.length>32 || values.some(v=>typeof v!=="string" || !v.trim() || v.length>4000)) {
       throw new Error("Provide an answer for each question.")
     }
     for await (const entry of this.store.iterateMessages(chatId)) {
       if (entry._id!==messageId) continue
-      if (autoValid && (entry.kind!=="tool_call" || !this.isTaskClarification(chatId,entry.tool.toolId) || !autoValid()))
-        throw Error("Question unavailable")
       if (entry.kind==="assistant_text" && entry.asyncQuestion) {
         const response=await this.answerAsyncQuestion({type:"chat.answerAsyncQuestion",chatId,submissionId,
           questionKey:asyncQuestionKey(entry.asyncQuestion),answers:values.map((value,index)=>({index,value}))})

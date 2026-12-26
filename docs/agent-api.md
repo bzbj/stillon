@@ -45,9 +45,9 @@ reading messages and retrieving a document.
 
 Your message instructs the source agent. It resolves references in the current
 chat and writes a self-contained request for the selected collaborator. A
-separate task card shows the request, status and any reply. For an active @
-session, the source agent can resolve routine blocking questions on the task.
-Expand **Details** to read its answers. **Stop reply** interrupts the source chat. **Details → Stop task** asks
+separate task card shows the request, status and any reply. Native blocking prompts stay with the executing agent. Exchange
+clarifications through ordinary messages. Only asynchronous questions can
+appear on the task card. **Stop reply** interrupts the source chat. **Details → Stop task** asks
 the worker to stop only that task. Disconnecting does not recall existing work.
 To let a collaborator receive files, attach them and check the option below
 the workspace name for this message. Up to 10 MiB combined may travel with the first
@@ -113,15 +113,9 @@ the built-in `submit_task` tool. External HTTP grants keep their existing contra
 
 - With `delivery: "async"`, retain the full task ID, report submission and end
   the current turn. The host collects the result without a waiting model.
-  Updates and any unresolved questions appear inline in the source chat.
+  Updates and asynchronous questions appear inline in the source chat.
   A finished run alone cannot establish that a deployment or file is correct.
 - For an active @ selection the host returns `interpret` for async delivery.
-  With compatible hosts, a blocking clarification can use one temporary
-  Codex or Claude model call on the source device. The input is limited to
-  the task already sent and the pending questions. An approval, secret input,
-  external form, ordinary message or final reply cannot trigger it. If a safe
-  answer is unavailable, the existing manual controls remain available.
-  Cancel auto-review to stop further automatic answers and the final review.
   Once idle, the source agent reads the task and result and answers in the
   original conversation. Expand details there to inspect the worker reply.
   This consumes a model turn. The review has no delegation privileges.

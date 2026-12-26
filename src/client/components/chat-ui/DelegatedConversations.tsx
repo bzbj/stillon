@@ -65,7 +65,6 @@ function statusOf(card: TaskCard) {
   if (card.delivery === "manual") return "Check original task"
   if (card.delivery === "offline") return "Waiting to reconnect"
   if (card.delivery === "check" && card.state !== "completed") return "Check original task"
-  if (card.clarifying) return "Answering question"
   if (card.questions.length) return "Needs your answer"
   if (card.state === "cancelled") return "Task stopped"
   if (card.state === "failed") return "Task failed"
@@ -305,12 +304,6 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
               {!!card.files?.length && (
                 <p className="text-sm [overflow-wrap:anywhere]">Sent to {recipient} · {card.files.join(", ")}</p>
               )}
-              {card.clarifications?.map(({question,answer},i) => (
-                <div key={i}>
-                  <div className="text-xs font-medium text-muted-foreground">Answered by your agent</div>
-                  <p>{question}</p><p className="whitespace-pre-wrap">{answer}</p>
-                </div>
-              ))}
               {card.text && (
                 <div>
                   <div className="text-xs font-medium text-muted-foreground">Workspace reply</div>
@@ -348,7 +341,7 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
           {card.delivery === "check" && card.state === "completed" && (
             <p className="text-xs text-muted-foreground">Automatic review unavailable</p>
           )}
-          {card.delivery === "waiting" && !card.takenOver && !stopping && !card.clarifying &&
+          {card.delivery === "waiting" && !card.takenOver && !stopping &&
             card.questions.map((q) => (
               <div className="mt-2 border-t pt-2" key={q.messageId}>
                 {answered.includes(q.messageId) ? <p role="status">Answer sent</p> : (

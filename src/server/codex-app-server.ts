@@ -1438,7 +1438,6 @@ export class CodexAppServerManager {
       const questions = toAskUserQuestionItems(request.params)
       const toolId = request.params.itemId + "-" + crypto.randomUUID()
       const toolRequest: HarnessToolRequest = {
-        clarification: request.params.questions.every(q => q.isSecret === false),
         tool: {
           kind: "tool",
           toolKind: "ask_user_question",

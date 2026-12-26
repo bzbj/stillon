@@ -227,7 +227,6 @@ export class WorkspaceEvents {
     if (entry.hidden) return
     let type: string
     if (entry.kind === "assistant_text") type = entry.asyncQuestion ? "input.required" : "message.created"
-    else if (entry.kind === "tool_call" && entry.tool.toolKind === "ask_user_question") type = "input.required"
     else if (entry.kind === "interrupted") type = "run.cancelled"
     else if (entry.kind === "result") type = "run." + ({success:"completed",error:"failed",cancelled:"cancelled"} as const)[entry.subtype]
     else if (entry.kind === "user_prompt") type = "message.received"

@@ -461,7 +461,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     await command({type:"chat.send",chatId:isolated.id,content:"@C",provider:"codex"})
     expect(turns.mock.calls.at(-1)![0].content).toBe("@C")
     expect(await rawCall("A","list_workspaces")).toEqual([])
-    for (const name of ["list_files","read_messages","list_conversations","submit_task","download_file","get_task","cancel_run","answer_question"])
+    for (const name of ["list_files","read_messages","list_conversations","submit_task","download_file","get_task","cancel_run"])
       await expect(rawCall("A",name,{workspaceId:c.id})).rejects.toThrow("workspace access")
     finish.at(-1)!()
   } finally {

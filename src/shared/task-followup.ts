@@ -7,7 +7,7 @@ export type TaskDelivery = {
   notices: (TaskNotice | TaskRevision)[]
   recorded: TaskRevision[]
 }
-export type TaskQuestion = { clarification?: 1; messageId: string; questions: { title: string; options?: string[] | null }[] }
+export type TaskQuestion = { async?: boolean; messageId: string; questions: { title: string; options?: string[] | null }[] }
 export type TaskSnapshot = {
   shared?: boolean
   chat: string
@@ -30,7 +30,5 @@ export type TaskCard = TaskSnapshot & {
   label: string
   delivery: string
   mode: string
-  clarifying?: boolean
-  clarifications?: { question: string; answer: string }[]
   canCancel: boolean
 }

@@ -354,8 +354,8 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
     }
     workspaceEvents.record(workspace, chat, entry, run)
     if(entry.kind==="assistant_text" && entry.asyncQuestion)followups.question(chat,asyncQuestionKey(entry.asyncQuestion),entry._id)
-    if(entry.kind==="result" || entry.kind==="interrupted" || entry.kind==="tool_result" ||
-        (entry.kind==="assistant_text" && entry.asyncQuestion) || (entry.kind==="tool_call" && entry.tool.toolKind==="ask_user_question"))
+    if(entry.kind==="result" || entry.kind==="interrupted" ||
+        (entry.kind==="assistant_text" && entry.asyncQuestion))
       followups.changed(chat)
   }
   try {
@@ -374,7 +374,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
   followups=new TaskFollowups(workspaceEvents,store,agent,(payload,valid)=>{
     if(!connector)throw Error("Connect unavailable")
     return connector.workspaceOperation(payload,valid)
-  },()=>!shuttingDown && !managedUpdate.paused,chat=>delegation.selection.session(chat)?.request)
+  },()=>!shuttingDown && !managedUpdate.paused)
   const delegation = new DelegationTools(agent, store, workspaceEvents, previewFiles, remoteOperations, () => actualPort,
     (payload,valid,transfer) => {
       if (!connector) throw new Error("Connect unavailable")

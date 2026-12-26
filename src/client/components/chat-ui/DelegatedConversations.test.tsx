@@ -64,20 +64,6 @@ test("the answer and stop controls stay on the correct task, separate from auto-
   expect(actions).not.toContain('aria-pressed="true"')
 })
 
-test("a blocking clarification stays in the task and the source answer appears in Details", () => {
-  const card: TaskCard = { ...task, state:"running", delivery:"waiting", clarifying:true,
-    questions:[{messageId:"q", clarification:1, questions:[{title:"Which format?"}]}] }
-  const html = renderToStaticMarkup(<WorkspaceReply chat="source" item={{card}} />)
-  expect(html).toContain("Answering question")
-  expect(html).not.toContain("Send answer")
-  expect(html).not.toContain("Needs your answer")
-  const completed = {...task, clarifications:[{question:"Which format?",answer:"CSV"}]}
-  const details = renderToStaticMarkup(<WorkspaceReply chat="source" item={{card:completed}} />).split("</summary>")[1]
-  expect(details).toContain("Answered by your agent")
-  expect(details).toContain("Which format?")
-  expect(details).toContain("CSV")
-})
-
 test("offline, failed and manual tasks never imply success", () => {
   for (const [delivery, label] of [["offline", "Waiting to reconnect"], ["manual", "Check original task"], ["received", "Task failed"]] as const) {
     const card = { ...task, delivery, state: "failed" as const, text: "" }

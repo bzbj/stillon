@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { assertDefaultCodexEndpoint, codexApiTransportArgs } from "./codex-api-transport"
+import { codexApiTransportArgs } from "./codex-api-transport"
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
@@ -15,15 +15,6 @@ async function fixture(text = "") {
 function overrides(args: string[]) {
   return Bun.TOML.parse(args.filter((_, index) => index % 2 === 1).join("\n")) as any
 }
-
-test("isolated clarification never bypasses a configured Codex provider", async () => {
-  const custom = await fixture('model_provider = "other"')
-  const routed = await fixture('openai_base_url = "https://gateway.example/v1"')
-  const standard = await fixture('model = "gpt-5.4"')
-  expect(() => assertDefaultCodexEndpoint(custom.environment)).toThrow("Cannot isolate")
-  expect(() => assertDefaultCodexEndpoint(routed.environment)).toThrow("Cannot isolate")
-  expect(() => assertDefaultCodexEndpoint(standard.environment)).not.toThrow()
-})
 
 test("Automatic passes through without reading or overriding an invalid Codex config", async () => {
   const f = await fixture("broken config credential=secret")

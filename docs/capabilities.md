@@ -49,7 +49,6 @@ the entry has no dedicated operation. Browser columns assume owner access.
 | Track one delegated result | Via agent, or inspect the linked chat | get_task | GET /tasks/{taskId} |
 | Stop work | Cancel in the target chat | cancel_run | POST /control with runId |
 | Answer a question | Respond in the target chat | answer_question | POST /control with messageId and values |
-| Resolve a blocking task question | Source task Details on either owner entry | Original active @ session and pending question only | — |
 | List files and retrieve bytes | Files and Outputs | list_files and download_file | GET /files and /download with file access |
 | Manage schedules | Automations on Home and in chats | list_schedules, set_schedule and delete_schedule when authorized | — |
 
@@ -171,28 +170,13 @@ In an unshared source, ordinary owner turns can use the latest three successful
 replies as untrusted evidence, up to 6,000 characters each. If membership checks
 fail, the host omits that context.
 
-The owner can read replies or answer an outstanding question from loopback or
+Native blocking prompts stay in the executing conversation. The built-in
+workspace tools cannot forward or answer them. The task card accepts only
+explicitly asynchronous questions, including on reconnect with older workers.
+The owner can read replies or answer an asynchronous question from loopback or
 the authenticated owner entry. Shared visitors and external tokens receive no
-card access. Each submission uses a fresh operation ID. Recheck the question on
-its executing host. A stale answer fails closed.
-
-For new @ tasks with automatic delivery and a current session grant, the source
-host can answer a blocking clarification while the worker waits. Only the
-worker adapter can mark a live, non-secret Codex input request or Claude
-AskUserQuestion as eligible. Permission requests, MCP forms, plan approval,
-asynchronous messages, ordinary text and final results have no such marker.
-Older hosts retain manual handling. Connect uses the existing follow and control
-routes, including the shared task ID where required. No new browsing grant is issued.
-
-The source reserves each question once before making a separate, temporary
-model call with the sent task and question. Only a supplied choice, an excerpt
-of the sent task or fixed guidance on reversible defaults can go back to the
-worker. Revalidate the session ID, task, destination and outstanding question
-before submitting. A disconnect, new selection, takeover, cancellation or
-changed question invalidates the attempt. An uncertain send is never replayed.
-Confirmed answers appear in the task details. The source chat has no extra
-turn until the normal completion review.
-
+card access. Each answer requires explicit input and a fresh operation ID.
+Recheck the question on its executing host. A stale answer fails closed.
 An automatic interpretation requires an idle, unpaused Codex or Claude source
 chat outside plan mode and a completed result with no open questions. It stays
 attached to its request across intervening owner turns. A one-off `resume`

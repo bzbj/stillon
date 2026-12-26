@@ -1353,7 +1353,7 @@ describe("CodexAppServerManager", () => {
     })
   })
 
-  test.each([false, true])("requestUserInput uses the official result and respects isSecret=%s", async (isSecret) => {
+  test("answers requestUserInput requests with the official JSON-RPC result payload", async () => {
     const process = new FakeCodexProcess((message, child) => {
       if (message.method === "initialize") {
         child.writeServerMessage({ id: message.id, result: { userAgent: "codex-test" } })
@@ -1380,7 +1380,7 @@ describe("CodexAppServerManager", () => {
                 header: "Runtime",
                 question: "Which runtime?",
                 isOther: false,
-                isSecret,
+                isSecret: false,
                 options: null,
               },
             ],
@@ -1412,13 +1412,15 @@ describe("CodexAppServerManager", () => {
       model: "gpt-5.4",
       content: "ask me",
       planMode: false,
-      onToolRequest: async ({ clarification }) => {
-        expect(clarification).toBe(!isSecret)
-        return {
-          questions: [{ id: "runtime", question: "Which runtime?" }],
-          answers: { runtime: "bun" },
-        }
-      },
+      onToolRequest: async () => ({
+        questions: [{
+          id: "runtime",
+          question: "Which runtime?",
+        }],
+        answers: {
+          runtime: "bun",
+        },
+      }),
     })
 
     const events = await collectStream(turn.stream)
@@ -1717,8 +1719,7 @@ describe("CodexAppServerManager", () => {
     const requests: string[] = []
     const turn = await manager.startTurn({
       chatId: "chat-1", model: "gpt-6.2-sol", content: "run tests", planMode: false, permissionMode: "request",
-      onToolRequest: async ({ tool, clarification }) => {
-        expect(clarification).not.toBe(true)
+      onToolRequest: async ({ tool }) => {
         if (tool.toolKind !== "ask_user_question") throw new Error("expected approval question")
         requests.push(tool.input.questions[0]?.question ?? "")
         return { answers: { decision: ["Allow once"] } }

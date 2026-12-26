@@ -39,15 +39,6 @@ function userConfig(environment: NodeJS.ProcessEnv): Config {
   return { ...base, ...profile, model_providers: { ...base.model_providers, ...profile.model_providers } }
 }
 
-// Ignoring user tool configuration must never silently switch model providers.
-export function assertDefaultCodexEndpoint(environment: NodeJS.ProcessEnv) {
-  const config = userConfig(environment)
-  if ((config.model_provider && config.model_provider !== "openai") ||
-      config.openai_base_url || config.model_providers?.openai || config.chatgpt_base_url) {
-    throw Error("Cannot isolate this Codex provider")
-  }
-}
-
 /** CLI overrides for this StillOn child only. Never write Codex user files. */
 export function codexApiTransportArgs(mode: CodexApiTransport, environment: NodeJS.ProcessEnv): string[] {
   if (mode !== "https") return []
