@@ -194,7 +194,14 @@ test("owner tools delegate through two workspaces and verify a file without loca
     const [listed] = await call("A","list_conversations",{workspaceId:b.id})
     expect(listed.runId).toBeTruthy()
     const selected = {workspaceId:b.id,conversationId:listed.id}
-    expect((await call("A","read_messages",selected)).messages.length).toBeGreaterThan(0)
+    const tool = {kind:"tool" as const,toolKind:"ask_user_question" as const,toolName:"AskUserQuestion",toolId:"private-prompt",
+      input:{questions:[{question:"Private question"}]}}
+    await app.store.appendMessage(listed.id, {kind:"tool_call",tool,_id:crypto.randomUUID(),createdAt:Date.now()})
+    await app.store.appendMessage(listed.id, {kind:"tool_result",toolId:tool.toolId,content:"Private answer",_id:crypto.randomUUID(),createdAt:Date.now()})
+    const history = await call("A","read_messages",selected)
+    expect(history.messages.length).toBeGreaterThan(0)
+    expect(JSON.stringify(history)).not.toContain("Private question")
+    expect(JSON.stringify(history)).not.toContain("Private answer")
     await expect(call("A","read_messages",{...selected,workspaceId:c.id})).rejects.toThrow("user-selected")
     const {operationId} = await call("A","new_operation_id",{})
     await expect(call("A","cancel_run",{...selected,operationId,runId:"stale"})).rejects.toThrow("CONTROL_UNAVAILABLE")

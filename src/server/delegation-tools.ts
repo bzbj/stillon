@@ -1,7 +1,7 @@
 import { readUploads, resolveUploads, uploadRefs } from "./workspace-files"
 import type { Transfer } from "./workspace-packet"
 import { codexEffortSchema } from "../shared/codex-model-policy"
-import { CLAUDE_PERMISSION_OPTIONS, CODEX_PERMISSION_OPTIONS, CLAUDE_REASONING_OPTIONS } from "../shared/types"
+import { type ChatHistoryPage, CLAUDE_PERMISSION_OPTIONS, CODEX_PERMISSION_OPTIONS, CLAUDE_REASONING_OPTIONS } from "../shared/types"
 import { COLLABORATION_MS, WORKSPACE_FILE_COUNT } from "../shared/workspace-target"
 import { WorkspaceSelection, pickWorkspace, selection, scopeKey, type TargetInfo } from "./workspace-selection"
 import type {TaskFollowups} from "./task-followup"
@@ -98,6 +98,17 @@ export const delegationTools = Object.entries(schemas).map(([name, schema]) => (
   description: descriptions[name as keyof typeof schemas],
   inputSchema: z.toJSONSchema(schema),
 }))
+
+// Explicit history reads use the same task boundary as live deliveries.
+// Keep native questions and their paired responses in the worker chat.
+function conversationHistory(page: ChatHistoryPage) {
+  const prompts = new Set(page.messages.flatMap(entry =>
+    entry.kind === "tool_call" && entry.tool.toolKind === "ask_user_question" ? [entry.tool.toolId] : []))
+  if (!prompts.size) return page
+  return { ...page, messages: page.messages.filter(entry =>
+    !(entry.kind === "tool_call" && prompts.has(entry.tool.toolId)) &&
+    !(entry.kind === "tool_result" && prompts.has(entry.toolId))) }
+}
 
 async function save(
   response: Response,
@@ -450,8 +461,9 @@ export class DelegationTools {
         case "read_messages": {
           const {hostId,...args} = schemas[name].parse(raw)
           const route = name==="list_conversations" ? "conversations" : "messages"
-          if (hostId) return (await remote(route,{hostId,...args})).json()
-          return (await operation(route,args)).json()
+          const result = await (hostId ? remote(route,{hostId,...args}) : operation(route,args))
+          const page = await result.json()
+          return route === "messages" ? conversationHistory(page) : page
         }
         case "cancel_run": {
           const {hostId,...input} = schemas[name].parse(raw)
