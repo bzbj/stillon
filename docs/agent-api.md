@@ -81,10 +81,22 @@ fully authorized shared workspaces. A selection loads no messages or files.
   `olderCursor` as `before` to go back. When a single entry or tool pair
   exceeds the budget, concatenate `messagesJsonPart` values in order using
   `nextPart` as `part` on the same page until null, then parse the JSON array.
-- `list_files` returns up to 30 entries in the specified directory or
-  outputs view. Use `query` to match filenames. Only `download_file` transfers
-  contents. For both list tools pass `nextOffset` as `offset` for the next
-  page. Restart after changes to the directory or sort order.
+- `list_files` returns up to 30 entries. Omit `path` for root. The tree lists
+  one directory in `entries`. For `docs/样本/报告.v2.pdf`, use `path="docs/样本"`
+  and `query="报告.v2.pdf"`. Relative Windows separators and `./` also work.
+  Each entry has a workspace-relative `path`. The case-insensitive filename
+  filter runs before paging and does not search subdirectories. Keep the
+  same view, path and query and pass `nextOffset` as `offset` until null.
+  The outputs view lists files linked in final replies in `items`. A file
+  on disk may have no output link. Restart paging after directory changes.
+- A task result or path alone confirms no copy. In the receiving chat,
+  select the source with @ and use its host and workspace IDs for both
+  calls. Pass the exact file entry's `fileRef` to `download_file`. A
+  directory has no reference. Use a new basename and check the returned
+  `path`, `bytes` and `sha256`. Relist after an invalid or expired reference.
+  A retry with an existing name fails with `DESTINATION_EXISTS`.
+  File errors identify the authorization, listing, reference, source,
+  transfer, verification or save stage.
 - For a known task use `get_task` directly. The executor resolves its own
   result so unrelated transcript pages stay on the destination.
 
@@ -214,6 +226,9 @@ answers can continue the task. Later independent turns keep separate results. St
 cancelled with empty text. For input_required, use the conversation link. Poll running tasks until completed,
 failed or cancelled. Task and file grants are independent of the browser session.
 
+On updated hosts and gateways, either files view accepts `query` and
+`offset` for a 30-entry page. Use `offset=0` for the first unfiltered page.
+Omit both parameters to keep the original view limits.
 Files are listed under the WebUI tree and Outputs rules. Use the task response
 to identify the intended deliverable. Recent outputs can belong to other tasks.
 A fileRef identifies a current path, expires after 15 minutes or server restart,

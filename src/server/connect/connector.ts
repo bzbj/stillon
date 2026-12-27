@@ -18,6 +18,14 @@ import { createConnectRouting, networkFailure, transportEnvironment, transportFa
 import { prepareTransport, readRuntimeTransport, resolveTransport, type TransportLocation, type TransportStatus } from "./transport"
 import { FRP_VERSION, TransportError, type TransportComponent } from "./transport-component"
 
+// A selected workspace uses browse for both metadata and the attachment
+// stream. The abort signal also governs consumption after fetch resolves.
+export function workspaceRequestTimeout(payload: Record<string, unknown>, upload: boolean) {
+  const download = payload.operation === "download" ||
+    (payload.operation === "browse" && (payload.input as { kind?: unknown } | undefined)?.kind === "download")
+  return upload || download ? 120_000 : 30_000
+}
+
 type DeviceKeys = ReturnType<typeof newDeviceKeys>
 interface DeviceState {
   version: 1; origin: string; name: string; keys: DeviceKeys
@@ -481,7 +489,7 @@ export async function createConnector(options: ConnectorOptions) {
         method:"POST", redirect:"error", proxy:routing?.proxy ?? "",
         ...(trustedCa ? {tls:{ca:trustedCa}} : {}),
         headers:{"Content-Type":transfer?packetType:"application/json"}, body:transfer?pack(proof,transfer.bytes):JSON.stringify(proof),
-        signal:AbortSignal.any([abort.signal,AbortSignal.timeout(transfer || payload.operation==="download" ? 120000 : 30000)])
+        signal:AbortSignal.any([abort.signal,AbortSignal.timeout(workspaceRequestTimeout(payload, !!transfer))])
       })
       try { check() } catch (error) { await response.body?.cancel(); throw error }
       return response

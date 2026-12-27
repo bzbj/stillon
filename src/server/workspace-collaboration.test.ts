@@ -250,3 +250,29 @@ test("recent shared workspaces survive disconnect without restoring access or by
     expect(after.selection.connection(chat)).toBeUndefined()
   })
 })
+
+test("a source-only turn keeps its original host and workspace when paging or downloading", async () => {
+  const root = mkdtempSync(join(tmpdir(), "stillon-source-"))
+  const events = new WorkspaceEvents(root)
+  const context = { fileSource: target.hostId + ":" + target.workspaceId }
+  const agent = { workspaceContext: () => context }
+  const store = { requireChat: () => ({ projectId: "local" }), getProject: () => ({ localPath: root }) }
+  const sent: Record<string, unknown>[] = []
+  const tools = new DelegationTools(agent as any, store as any, events, null!, null!, () => 0, async input => {
+    sent.push(input)
+    return Response.json({ entries: [], nextOffset: null })
+  }, null!, () => true)
+  try {
+    for (const wrong of [{ hostId: binding }, { workspaceId: "different" }, { hostId: undefined }]) {
+      await expect(tools.call(chat, "list_files", { ...target, ...wrong })).rejects.toThrow("Source workspace only")
+      await expect(tools.call(chat, "download_file", { ...target, ...wrong, name: "file", fileRef: "ref" }))
+        .rejects.toThrow("Source workspace only")
+    }
+    await tools.call(chat, "list_files", { ...target, path: ".\\集\\子目录", query: "甲.1", offset: 30 })
+    expect(sent).toEqual([{ operation: "files", chat, ...target, view: "tree", path: "集/子目录", query: "甲.1", offset: 30 }])
+    expect(events.db.query("SELECT count(*) AS n FROM workspace_file_turn").get()).toEqual({ n: 0 })
+  } finally {
+    events.db.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})

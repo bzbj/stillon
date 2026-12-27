@@ -1,9 +1,10 @@
-import { test, expect } from "bun:test"
+import { test, expect, spyOn } from "bun:test"
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { startStillOnServer } from "./server"
 import { browseInput } from "./conversation-api"
+import { PreviewFiles } from "./preview-files"
 import { browseWorkspace } from "./workspace-browse"
 import type { AgentCoordinator } from "./agent"
 
@@ -20,8 +21,9 @@ test("workspace reads filter on the executor, page metadata and avoid enumeratio
     const store = app.store
     const project = await store.openProject(dir,"Home")
     const agent = {getActiveRunId:()=>null} as unknown as AgentCoordinator
-    const read = (input:unknown) => browseWorkspace(new Request("http://127.0.0.1/"),
-      browseInput.parse(input),project.id,store,agent,null!,"scope")
+    const preview = new PreviewFiles(id => store.getProject(id)?.localPath)
+    const read = (input:unknown, caller = "scope") => browseWorkspace(new Request("http://127.0.0.1/"),
+      browseInput.parse(input),project.id,store,agent,preview,caller)
     for (let n=0;n<13;n++) {
       const {id} = await store.createChat(project.id)
       await store.renameChat(id,n === 0 ? "Sales forecast" : "Report "+n)
@@ -70,7 +72,25 @@ test("workspace reads filter on the executor, page metadata and avoid enumeratio
     expect((await (await read({kind:"files",offset:30})).json()).entries).toHaveLength(5)
     const search = await (await read({kind:"files",query:"SAMPLE34"})).json()
     expect(search.entries.map((e:{name:string})=>e.name)).toEqual(["sample34.txt"])
-    expect((await read({kind:"files",path:"../"})).ok).toBe(false)
+    for (const path of ["../", "./../", "C:/dir", "/dir", "\\\\server", "./.private", ".git"])
+      expect((await read({kind:"files",path})).ok).toBe(false)
+    const { id: linked } = await store.createChat(project.id)
+    await store.appendMessage(linked, { kind: "assistant_text", finalAnswer: true,
+      text: "[linked](sample34.txt)", createdAt: Date.now(), _id: crypto.randomUUID() })
+    const outputs = await (await read({kind:"files",view:"outputs",query:"Sample"})).json()
+    expect(outputs.items.map((e:{path:string}) => e.path)).toEqual(["sample34.txt"])
+    expect(outputs.items[0]).not.toHaveProperty("sources")
+    expect(outputs.nextOffset).toBeNull()
+    const download = {kind:"download",fileRef:outputs.items[0].fileRef}
+    expect(await (await read(download)).text()).toBe("never sent")
+    expect(await (await read(download,"other")).json()).toEqual({error:"INVALID_REFERENCE"})
+    const expired = Date.now() + 16 * 60_000
+    const clock = spyOn(Date, "now").mockReturnValue(expired)
+    try {
+      expect(await (await read(download)).json()).toEqual({error:"EXPIRED_REFERENCE"})
+    } finally { clock.mockRestore() }
+    await rm(join(dir,"sample34.txt"))
+    expect(await (await read(download)).json()).toEqual({error:"FILE_UNAVAILABLE"})
     expect(browseInput.safeParse({kind:"files",offset:-1}).success).toBe(false)
     expect(browseInput.safeParse({kind:"messages",conversationId:id,workspaceId:project.id}).success).toBe(false)
   } finally {

@@ -11,11 +11,8 @@ import type { RemoteOperations } from "./connect/operations"
 import { checkDestination } from "./delegation"
 import { z } from "zod"
 import { createHash, randomUUID } from "node:crypto"
-import { link, realpath, unlink } from "node:fs/promises"
-import { createReadStream, createWriteStream } from "node:fs"
-import { pipeline } from "node:stream/promises"
-import { Readable, Transform } from "node:stream"
-import path from "node:path"
+import { treeDirectoryPath } from "./project-tree"
+import { fileReadError, FileToolError, saveWorkspaceFile } from "./workspace-download"
 import type { AgentCoordinator } from "./agent"
 import type { EventStore } from "./event-store"
 import type { WorkspaceEvents } from "./workspace-events"
@@ -64,7 +61,7 @@ const schemas = {
     .object({
       hostId: hostId.optional(),
       workspaceId,
-      fileRef: z.string().min(1),
+      fileRef: z.string().min(1).max(6144),
       name: z
         .string()
         .min(1)
@@ -89,9 +86,9 @@ const descriptions = {
     "Only use the collaborator selected by the user through @. If none is selected, ask the user to choose one. Compose a self-contained task with only relevant context. Never forward secrets, chat history, local paths or file data. For each task, optionally select only the required current uploads by attachmentIds. Omit for text only. Use a fresh requestId UUID, reuse only for identical retries. Shared tasks start a new chat by default. With full collaboration use continueTaskId only for a prior delegation from this chat. Omit provider and followUp for shared targets. Owned targets continue the latest delegation by default. Use newConversation for independent work or continueTaskId for a specific delegated thread. For async delivery, end the turn without polling. Poll get_task only for manual delivery.",
   get_task: "Check a submitted task. Use waitSeconds=10 to wait, repeat while running.",
   list_files:
-    "List up to 30 entries in one workspace directory (relative path), or recent outputs with view=outputs. Filter names with query. Pass nextOffset as offset for more. Use the reported path to identify the correct file.",
+    "List one directory in entries. Omit path for root. For a reported relative file path, use its parent directory as path and basename as query. Search is non-recursive. Use nextOffset as offset for more (30 per page). view=outputs returns only files linked in final replies in items. Use tree for other files.",
   download_file:
-    "Copy a listed file into this workspace under a new filename. The host verifies the transfer. Never overwrites.",
+    "Pass the exact fileRef from list_files for the same target and a new basename as name. Include sha256 if known. Only a successful receipt with path, bytes and sha256 confirms the copy. Never overwrites.",
 }
 export const delegationTools = Object.entries(schemas).map(([name, schema]) => ({
   name,
@@ -99,48 +96,25 @@ export const delegationTools = Object.entries(schemas).map(([name, schema]) => (
   inputSchema: z.toJSONSchema(schema),
 }))
 
-async function save(
-  response: Response,
-  root: string,
-  name: string,
-  expected: string | undefined,
-  valid: () => boolean,
-) {
-  if (!response.body || !response.headers.get("content-disposition")?.startsWith("attachment;"))
-    throw new Error("Expected attachment")
-  const directory = await realpath(root)
-  const temp = path.join(directory, ".stillon-" + randomUUID())
-  const target = path.join(directory, name)
-  const hash = createHash("sha256")
-  let bytes = 0
+type FileRead = Extract<z.infer<typeof browseInput>, { kind: "files" | "download" }>
+
+async function fileTool(input: z.infer<typeof schemas.list_files> | z.infer<typeof schemas.download_file>,
+  read: (args: FileRead) => Promise<Response>, root: string, valid: () => boolean) {
   try {
-    await pipeline(
-      Readable.fromWeb(response.body as any),
-      new Transform({
-        transform(chunk, _, done) {
-          hash.update(chunk)
-          bytes += chunk.length
-          done(null, chunk)
-        },
-      }),
-      createWriteStream(temp, { flags: "wx", mode: 0o600 }),
-    )
-    const sha256 = hash.digest("hex")
-    const check = createHash("sha256")
-    for await (const chunk of createReadStream(temp)) check.update(chunk)
-    const size = response.headers.get("x-stillon-file-size") ?? response.headers.get("content-length")
-    if (
-      size === null ||
-      bytes !== Number(size) ||
-      sha256 !== check.digest("hex") ||
-      (expected && sha256 !== expected.toLowerCase())
-    )
-      throw new Error("File verification failed")
-    if (!valid()) throw new Error("Delegation ended")
-    await link(temp, target)
-    return { path: name, bytes, sha256 }
-  } finally {
-    await unlink(temp).catch(() => {})
+    if ("fileRef" in input) {
+      const response = await read({ kind: "download", fileRef: input.fileRef })
+      return await saveWorkspaceFile(response, root, input.name, input.sha256, valid)
+    }
+    const { hostId, workspaceId, ...args } = input
+    // Normalize before sending so older executors also accept ./ and Windows paths.
+    const path = treeDirectoryPath(input.path ?? "")
+    if (path === undefined) throw new FileToolError("list", "INVALID_DIRECTORY", "Use a relative directory or omit path for root.")
+    const response = await read({ kind: "files", ...args, path })
+    const result = await response.json()
+    if (!valid()) throw new FileToolError("authorization", "ACCESS_EXPIRED")
+    return result
+  } catch (error) {
+    throw fileReadError("fileRef" in input, error)
   }
 }
 
@@ -385,11 +359,11 @@ export class DelegationTools {
       }
       const input = name === "list_files" ? schemas.list_files.parse(raw) : schemas.download_file.parse(raw)
       if (!input.hostId || input.hostId !== hostId || input.workspaceId !== workspaceId) throw new Error("Source workspace only")
-      if ("fileRef" in input) {
-        const response = await remote("download", { hostId, workspaceId, fileRef: input.fileRef })
-        return save(response, project.localPath, input.name, input.sha256, valid)
-      }
-      return (await remote("files", { hostId, workspaceId, path: input.path ?? "", view: input.view ?? "tree" })).json()
+      return fileTool(input, args => {
+        if (args.kind === "download") return remote("download", { hostId, workspaceId, fileRef: args.fileRef })
+        return remote("files", { hostId, workspaceId, path: args.path, view: args.view ?? "tree",
+          offset: args.offset, query: args.query })
+      }, project.localPath, valid)
     }
     if (!selected && !context.ownerSession) throw Error("No workspace access for this turn")
     const grant = request ? this.selection.grant(chat) : undefined
@@ -447,12 +421,23 @@ export class DelegationTools {
     const browse = async (input: z.infer<typeof browseInput>) => {
       if (!grant || !request || !valid()) throw Error("Workspace access expired")
       if (grant.hostId) {
-        if (!grant.browse) throw Error("Update Connect and the destination, then select the workspace again.")
+        if (!grant.browse) {
+          const hint = "Update Connect and the destination, then select the workspace again."
+          if (input.kind === "files" || input.kind === "download")
+            throw new FileToolError("authorization", "BROWSE_NOT_GRANTED", hint)
+          throw Error(hint)
+        }
         return remote("browse",{hostId:grant.hostId,workspaceId:grant.workspaceId,collaboration:request,input})
       }
       const result = await browseWorkspace(new Request("http://127.0.0.1/"),input,grant.workspaceId,
         this.store,this.agent,this.files,"chat:"+chat+":"+request)
-      if (!valid() || !result.ok) {
+      if (!valid()) {
+        await result.body?.cancel()
+        throw Error("Workspace access expired")
+      }
+      if (!result.ok) {
+        if (input.kind === "files" || input.kind === "download")
+          throw Error((await result.json().catch(() => null))?.error ?? "WORKSPACE_READ_UNAVAILABLE")
         await result.body?.cancel()
         throw Error("Workspace read unavailable")
       }
@@ -612,20 +597,9 @@ export class DelegationTools {
             await Bun.sleep(Math.min(id ? 3000 : 500, Math.max(0, end - Date.now())))
           }
         }
-        case "list_files": {
-          const {hostId,workspaceId,...args} = schemas.list_files.parse(raw)
-          return (await browse({kind:"files",...args})).json()
-        }
-        case "download_file": {
-          const { fileRef, name, sha256 } = schemas.download_file.parse(raw)
-          return save(
-            await browse({kind:"download",fileRef}),
-            project.localPath,
-            name,
-            sha256,
-            valid,
-          )
-        }
+        case "list_files":
+        case "download_file":
+          return fileTool(schemas[name].parse(raw), browse, project.localPath, valid)
         default:
           throw new Error("Unknown delegation tool")
       }
@@ -645,7 +619,9 @@ export class DelegationTools {
       this.events.recordActivity(chat,grant.label,name === "download_file" ? summary + " · " + result.path : summary)
       return result
     } catch (error) {
-      this.events.recordActivity(chat,grant.label,"Unconfirmed · " + name.replaceAll("_"," "))
+      this.events.recordActivity(chat, grant.label, error instanceof FileToolError
+        ? "Failed · " + name + " · " + error.stage + " · " + error.code
+        : "Unconfirmed · " + name.replaceAll("_"," "))
       throw error
     }
   }

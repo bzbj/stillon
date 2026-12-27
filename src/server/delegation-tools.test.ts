@@ -1,4 +1,5 @@
 import { test, expect, spyOn } from "bun:test"
+import { verifyWorkspaceFiles } from "../../scripts/workspace-file-fixture"
 import { persistProjectUpload } from "./uploads"
 import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from "node:fs/promises"
 import path from "node:path"
@@ -229,6 +230,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect(log.map((a:any)=>a.summary)).toEqual(expect.arrayContaining(["Listed files","Read messages","Copied file · report.md"]))
     expect(log.every((a:any)=>a.label==="This computer · B")).toBe(true)
     expect(JSON.stringify(log)).not.toContain(file.fileRef)
+    await verifyWorkspaceFiles(b.localPath, a.localPath, (name, args) =>
+      call("A", name, { workspaceId: b.id, ...args }))
     const e = await workspace("E"), other = await workspace("other")
     const independent = () => call("A","submit_task",{workspaceId:b.id,newConversation:true,text:"parallel",provider:"codex",requestId:crypto.randomUUID()})
     // A text-only request must not consume (or publish) the uploads. Select

@@ -162,7 +162,12 @@ the entry has no dedicated operation. Browser columns assume owner access.
   External API and MCP keys, guests and delegated turns cannot enable this.
 - **Source files.** Text submissions carry no source file grant. Request a
   specific output through the existing verified file-transfer tools. A
-  returned path alone does not transfer a file.
+  returned path alone does not transfer a file. The receiving owner's
+  chat needs its own selection with browsing permission. File references
+  expire after 15 minutes or a host restart and remain scoped to the
+  issuing grant and workspace. During an active transfer the transport
+  lease can renew only while the original authorization remains valid.
+  Verify size, SHA-256 and a new destination before reporting a copy.
 - **HTTP.** Use the [Agent API](agent-api.md) on one authorized host. The local
   grant covers present and future workspaces. Remote file access requires an
   explicit grant. Task lookup and continuation are caller-bound. A task UUID
