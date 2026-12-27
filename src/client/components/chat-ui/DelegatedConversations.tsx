@@ -248,10 +248,10 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
       {proposal && (
         <>
           <Source label={"Send to " + proposal.label + "?"} />
-          <p className="break-all text-xs text-muted-foreground">{proposal.scope}</p>
+          <p className="whitespace-pre-wrap break-words rounded-lg border px-3 py-2 text-sm">{proposal.scope}</p>
           <p className="whitespace-pre-wrap break-words">{proposal.text}</p>
           <Button size="sm" disabled={busy} onClick={() => void act({ proposal: proposal.id, allow: true })}>
-            Send text
+            {proposal.scope === "Shared · new text task" ? "Send text" : "Approve and send"}
           </Button>
           <Button
             size="sm"
