@@ -1,6 +1,7 @@
 export class DelegationBusyError extends Error {}
 export interface Delegation {
   ownerSession?: boolean
+  resultGrant?: string
   workspaceFiles?: { grant:string; attachments:import("../shared/types").ChatAttachment[] }
   chain: string[]
   root: string

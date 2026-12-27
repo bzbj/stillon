@@ -281,11 +281,13 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
               {card.state === "completed" && !card.questions.length && card.text && (
                 <span className="line-clamp-2 group-open:hidden">{card.text.slice(0, 180)}</span>
               )}
+              {card.resultError ? <span className="text-xs text-amber-700 dark:text-amber-400">File delivery incomplete</span>
+                : !!card.resultFiles?.length && <span className="text-xs">Saved here · {card.resultFiles.map(f=>f.name).join(", ")}</span>}
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 {!!card.files?.length && (
                   <span className="flex min-w-0 items-center gap-1">
                     <Paperclip className="size-3.5 shrink-0" aria-hidden />
-                    <span className="truncate">Sent to {recipient} · {card.files.join(", ")}</span>
+                    <span className="truncate">{card.verified?.length ? "Verified by" : "Sent to"} {recipient} · {card.files.join(", ")}</span>
                   </span>
                 )}
                 <span className="ml-auto inline-flex shrink-0 items-center gap-1">
@@ -302,8 +304,21 @@ export function WorkspaceReply({ chat, item }: { chat: string; item: Delivery })
                 </div>
               )}
               {!!card.files?.length && (
-                <p className="text-sm [overflow-wrap:anywhere]">Sent to {recipient} · {card.files.join(", ")}</p>
+                <p className="text-sm [overflow-wrap:anywhere]">{card.verified?.length ? "Verified by" : "Sent to"} {recipient} · {card.files.join(", ")}</p>
               )}
+              {!!card.resultFiles?.length && <div className="space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">Saved in this workspace · Verified</div>
+                {card.resultFiles.map(file => <div key={file.path}>
+                  <a href={file.url} download={file.name} className="underline">{file.name}</a>
+                  <span className="ml-2 text-xs text-muted-foreground">{file.bytes.toLocaleString()} bytes</span>
+                </div>)}
+              </div>}
+              {card.resultError && <div role="alert">
+                <p>File delivery incomplete · {card.resultError}</p>
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => void act({action:"retryFiles"})}>
+                  Retry files
+                </Button>
+              </div>}
               {card.text && (
                 <div>
                   <div className="text-xs font-medium text-muted-foreground">Workspace reply</div>

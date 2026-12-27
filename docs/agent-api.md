@@ -54,6 +54,15 @@ which copies each task needs. It can send text alone, or specify current
 `attachmentIds` on the built-in `submit_task` tool (up to 50 files and 10 MiB
 per task). The receipt lists the files sent. Members of a shared workspace
 may see delivered copies. Disconnecting prevents new transfers.
+For your own selected workspace, the built-in tool also accepts
+`resultPaths` for a local handoff or `returnFiles: true` to request a batch
+back. Confirm the proposed handoff in the source chat. Use relative paths
+only for local candidates. Do not mix them with `attachmentIds`. The
+receiving worker calls `publish_results` with its `paths` array once.
+The host verifies each saved file before reporting it in the task card.
+Retry files from that card without resending the task. These options are
+unavailable through external API keys and shared selections.
+
 Shared targets require separate permission
 to delegate. Within a 30-day authorization the agent can send relevant text
 without asking again. Legacy shared selections still require confirmation

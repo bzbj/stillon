@@ -1,3 +1,4 @@
+import { resultTool, type TaskResults } from "./task-results"
 import { delegationTools, type DelegationTools } from "./delegation-tools"
 import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
@@ -19,7 +20,7 @@ export class ScheduleToolBridge {
   private connections = new Set<Server>()
   private stopped = false
   private server: ReturnType<typeof Bun.serve>
-  constructor(private service: ScheduleService | undefined, private context: (chatId: string) => ScheduleToolContext | null, private delegation?: DelegationTools) {
+  constructor(private service: ScheduleService | undefined, private context: (chatId: string) => ScheduleToolContext | null, private delegation?: DelegationTools, private results?:TaskResults) {
     this.server = Bun.serve({ hostname: "127.0.0.1", port: 0, maxRequestBodySize: 128000, idleTimeout: 60,
       fetch: async (request, server) => {
         if (this.stopped || request.headers.has("origin")) return new Response("Forbidden", { status: 403 })
@@ -30,6 +31,7 @@ export class ScheduleToolBridge {
         const available = () => [
           ...(this.service && this.context(chatId) ? tools : []),
           ...(this.delegation?.available(chatId) ?? []),
+          ...(this.results?.available(chatId) ? [resultTool] : []),
         ]
         if (url.pathname === "/call" && request.method === "POST") {
           try {
@@ -40,7 +42,9 @@ export class ScheduleToolBridge {
               if (!result) throw new Error("Tool unavailable")
               return Response.json(result, { headers: { "Cache-Control": "no-store" } })
             }
-            if (input.name === "download_file" || input.name === "submit_task") server.timeout(request, 135)
+            if (input.name === "download_file" || input.name === "submit_task") server.timeout(request, input.name === "submit_task" ? 245 : 135)
+            if (this.results && input.name===resultTool.name)
+              return Response.json(await this.results.publish(chatId,input.arguments),{headers:{"Cache-Control":"no-store"}})
             if (this.delegation && delegationTools.some(t=>t.name===input.name))
               return Response.json(await this.delegation.call(chatId,input.name,input.arguments??{}),{headers:{"Cache-Control":"no-store"}})
             const context = this.context(chatId)
@@ -57,7 +61,11 @@ export class ScheduleToolBridge {
         mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: available() }))
         mcp.setRequestHandler(CallToolRequestSchema, async call => {
           try {
-            if (call.params.name === "download_file" || call.params.name === "submit_task") server.timeout(request, 135)
+            if (call.params.name === "download_file" || call.params.name === "submit_task") server.timeout(request, call.params.name === "submit_task" ? 245 : 135)
+            if (this.results && call.params.name===resultTool.name) {
+              const value = await this.results.publish(chatId,call.params.arguments)
+              return {content:[{type:"text",text:JSON.stringify(value)}]}
+            }
             if (this.delegation && delegationTools.some(t=>t.name===call.params.name)) {
               const value=await this.delegation.call(chatId,call.params.name,call.params.arguments??{})
               return {content:[{type:"text",text:JSON.stringify(value)}]}
@@ -152,11 +160,11 @@ export function bridgeInstructions() {
 export async function scheduleCli(argv: string[]) {
   const url = process.env.STILLON_SCHEDULE_URL, token = process.env.STILLON_SCHEDULE_TOKEN
   if (!url || !token) throw new Error("Schedule commands are available inside an authorized StillOn conversation")
-  if (!["help", "set_schedule", "list_schedules", "delete_schedule", ...delegationTools.map(t=>t.name)].includes(argv[0] ?? "")) throw new Error("Usage: stillon schedule <set_schedule|list_schedules|delete_schedule> with JSON arguments on stdin")
+  if (!["help", "set_schedule", "list_schedules", "delete_schedule", resultTool.name, ...delegationTools.map(t=>t.name)].includes(argv[0] ?? "")) throw new Error("Usage: stillon schedule <set_schedule|list_schedules|delete_schedule> with JSON arguments on stdin")
   const input = argv[0] === "help" ? JSON.stringify({ tool: argv[1] }) : await Bun.stdin.text()
   if (Buffer.byteLength(input) > 128000) throw new Error("Schedule input is too large")
   // A task may wait up to 45 seconds for the owner's confirmation before upload.
-  const timeout = argv[0] === "download_file" || argv[0] === "submit_task" ? 130_000 : argv[0] === "list_files" ? 35_000 : 15_000
+  const timeout = argv[0] === "submit_task" ? 240_000 : argv[0] === "download_file" ? 130_000 : argv[0] === "list_files" ? 35_000 : 15_000
   const response = await fetch(new URL("/call", url), { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ name: argv[0], arguments: input.trim() ? JSON.parse(input) : {} }), proxy: "", signal: AbortSignal.timeout(timeout) })
   const result = await response.json()
   if (!response.ok) throw new Error((result as { error?: string }).error ?? "Schedule request failed")

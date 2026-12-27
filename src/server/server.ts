@@ -77,6 +77,7 @@ import { serveStaticAsset } from "./static-assets"
 import { checkWebUI, desktopWebUI } from "./distribution/web-ui"
 import { appendHttpTiming } from "../shared/http-timing"
 import { randomToken } from "./connect/crypto"
+import { TaskResults } from "./task-results"
 import { TaskFollowups } from "./task-followup"
 import { asyncQuestionKey } from "../shared/types"
 import { createConnector, type ConnectorOptions } from "./connect/connector"
@@ -383,8 +384,10 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       if (!connector) throw new Error("Connect unavailable")
       return connector.workspaceOperation(payload,valid,transfer)
     },followups,()=>connector?.supportsTaskDelivery() ?? false,()=>connector?.status().hostId)
+  const results = new TaskResults(store,workspaceEvents,agent)
+  followups.resultAccess = {results,selection:delegation.selection}
   try {
-    scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId), delegation)
+    scheduleBridge = new ScheduleToolBridge(schedules, chatId => agent.getScheduleContext(chatId), delegation, results)
   } catch {
     console.warn("[stillon] Local tool bridge unavailable")
   }
@@ -833,6 +836,15 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               if (taskRun) {
                 const chat = url.searchParams.get("chat") ?? ""
                 if (store.getChat(chat)?.projectId !== projectId) return new Response(null,{status:404})
+                if (url.searchParams.has("resultGrant")) {
+                  const scope=url.searchParams.get("resultGrant")!
+                  const index=url.searchParams.get("attachmentId")
+                  if (ingress.kind!=="remote" || !ingress.actorId || ingress.actorId!==ingress.ownerId ||
+                      ingress.workspaceId!==projectId || !/^[0-9a-f]{64}$/.test(scope) ||
+                      (index!==null && !/^(0|[1-9][0-9]?)$/.test(index)) || req.signal.aborted || managedUpdate.paused)
+                    return new Response(null,{status:403})
+                  return results.read(projectId,chat,taskRun,scope,index===null ? undefined : Number(index))
+                }
                 if(url.searchParams.get("follow")==="1"){
                   if (ingress.kind !== "remote" || ingress.workspaceId !== projectId) return new Response(null, {status:403})
                   if (ingress.actorId === ingress.ownerId) return response(await followups.read(projectId,chat,taskRun))
@@ -854,7 +866,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
               }
               const raw = url.searchParams.get("after")
               if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) return new Response(null,{status:400})
-              return response({...workspaceEvents.page(projectId,raw === null ? null : Number(raw)),taskDelivery:1,taskUploads:1,browse:1})
+              return response({...workspaceEvents.page(projectId,raw === null ? null : Number(raw)),taskDelivery:1,taskUploads:1,taskResults:1,browse:1})
             }
             if (workspaceRead[2] === "conversations") {
               const id = url.searchParams.get("chat")
@@ -1226,6 +1238,7 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
       await backgroundStart?.catch(() => {})
       await connector?.stop()
       await followups.stop()
+      results.close()
       await previewBrowser.close()
       await previewFiles.close()
 

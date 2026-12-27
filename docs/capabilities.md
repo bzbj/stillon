@@ -160,6 +160,24 @@ the entry has no dedicated operation. Browser columns assume owner access.
   and the gateway. A modified file, expired permission or incompatible target
   fails the transfer. Identical retries reuse the task and attachment receipt.
   External API and MCP keys, guests and delegated turns cannot enable this.
+- **Same-owner file handoff.** On loopback or Connect an active owner turn
+  with the original selection can propose visible local files via
+  `resultPaths` or request `returnFiles: true`. The owner must approve
+  the target, task, outbound list and return permission in the source chat.
+  A host on another computer also requires an active file reader grant.
+  The plan cannot mix local paths with upload IDs. Denial, selection changes,
+  hidden or ignored paths, links, unsupported capabilities and oversize
+  batches fail closed. Shared accounts, scheduled runs, agents reviewing
+  replies, API clients and guests cannot authorize a handoff.
+  Only the requested worker turn can offer an immutable batch with
+  `publish_results`. It cannot choose a recipient. The worker keeps snapshots
+  locally for up to 24 hours, at most 256 batches or 100 MiB of payloads.
+  The original active selection and a completed, non-taken-over task are
+  required for each read. Across computers, the original return route is
+  also required. Both directions allow up to 50 files and 10 MiB per batch.
+  A verified receipt requires on-disk size and SHA-256 checks. A missing
+  receipt indicates an unconfirmed transfer. Retrying a return only retrieves
+  missing copies and never reruns the worker or replaces an existing file.
 - **Source files.** Text submissions carry no source file grant. Request a
   specific output through the existing verified file-transfer tools. A
   returned path alone does not transfer a file. The receiving owner's

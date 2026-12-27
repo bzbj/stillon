@@ -21,7 +21,7 @@ import { FRP_VERSION, TransportError, type TransportComponent } from "./transpor
 // A selected workspace uses browse for both metadata and the attachment
 // stream. The abort signal also governs consumption after fetch resolves.
 export function workspaceRequestTimeout(payload: Record<string, unknown>, upload: boolean) {
-  const download = payload.operation === "download" ||
+  const download = payload.operation === "download" || payload.operation === "taskFile" ||
     (payload.operation === "browse" && (payload.input as { kind?: unknown } | undefined)?.kind === "download")
   return upload || download ? 120_000 : 30_000
 }

@@ -19,7 +19,11 @@ export type TaskSnapshot = {
 }
 // A host-supplied summary works even when this client has no specialized view.
 export type WorkspaceActivity = { id: string; at: number; label: string; summary: string }
+export type ResultReceipt = {name:string; bytes:number; sha256:string; path:string; url:string}
 export type TaskCard = TaskSnapshot & {
+  verified?: {name:string;size:number;sha256:string}[]
+  resultFiles?: ResultReceipt[]
+  resultError?: string
   files?: string[]
   sentAt?: number
   receivedAt?: number

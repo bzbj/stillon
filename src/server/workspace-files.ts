@@ -39,7 +39,7 @@ export async function uploadDirectory(project:Project,create:boolean) {
 
 // Read through one descriptor, reject links and bound allocations even if the
 // source grows. Only this in-memory copy is used after owner confirmation.
-async function snapshotFile(source:string,remaining:number,expectedSize?:number) {
+export async function snapshotFile(source:string,remaining:number,expectedSize?:number) {
   const stat=await lstat(source)
   if (!stat.isFile() || stat.nlink!==1 || (expectedSize!==undefined && stat.size!==expectedSize))
     throw Error("INVALID_ATTACHMENTS")

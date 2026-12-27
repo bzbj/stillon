@@ -24,7 +24,7 @@ const TEXT_LIKE_EXTENSIONS = new Set([
   ".scss", ".sh", ".sql", ".swift", ".toml", ".ts", ".tsx", ".txt", ".vue", ".xml", ".yaml", ".yml", ".zsh",
 ])
 
-function getUploadCandidateNames(originalName: string) {
+export function getUploadCandidateNames(originalName: string, maxStemBytes = 208) {
   const base = path.win32.basename(originalName.trim())
   // Keep Unicode words, but never turn a stripped stem into a hidden ".csv".
   const clean = (value: string) => value.normalize("NFC")
@@ -36,7 +36,7 @@ function getUploadCandidateNames(originalName: string) {
   // Leave room for duplicate counters and the extension on byte-limited filesystems.
   let name = ""
   for (const char of stem) {
-    if (Buffer.byteLength(name) + Buffer.byteLength(char) > 208) break
+    if (Buffer.byteLength(name) + Buffer.byteLength(char) > maxStemBytes) break
     name += char
   }
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = "_" + name
