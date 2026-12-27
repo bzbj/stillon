@@ -100,7 +100,7 @@ export class TaskResults {
     return { offered: files.map(f=>f.name) }
   }
 
-  // Only signed owner traffic or the local task resolver can bind a request
+  // Only signed, authorized task traffic or the local task resolver can bind a request
   // to the executor's chat/run. A file identifier is an index in that batch.
   read(workspace:string, chat:string, run:string, scope:string, index?:number) {
     const deny = () => new Response(null,{status:404})

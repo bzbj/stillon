@@ -781,9 +781,9 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
                 ingress.workspaceId!==workspace || !digest || managedUpdate.paused) return new Response(null,{status:403})
             const shared=ingress.actorId!==ingress.ownerId
             return receiveWorkspaceTask(req,digest,workspace,remoteOperationOwner(ingress),shared,
-              (member,epoch,resume)=>connector?.status().hostId===host &&
+              (member,epoch,requireFull)=>connector?.status().hostId===host &&
                 Number(req.headers.get(REMOTE_EXPIRY_HEADER))>Date.now() && !managedUpdate.paused &&
-                (!shared || (!!member && team.epoch(host,workspace,member)===epoch && (!resume || team.full(host,workspace,member)))),store,agent,remoteOperations)
+                (!shared || (!!member && team.epoch(host,workspace,member)===epoch && (!requireFull || team.full(host,workspace,member)))),store,agent,remoteOperations)
           }
           const agentFile = /^\/api\/projects\/([^/]+)\/agent-(files|download)$/.exec(url.pathname)
           if (agentFile && req.method==="GET") {
@@ -839,8 +839,13 @@ export async function startStillOnServer(options: StartStillOnServerOptions = {}
                 if (url.searchParams.has("resultGrant")) {
                   const scope=url.searchParams.get("resultGrant")!
                   const index=url.searchParams.get("attachmentId")
-                  if (ingress.kind!=="remote" || !ingress.actorId || ingress.actorId!==ingress.ownerId ||
-                      ingress.workspaceId!==projectId || !/^[0-9a-f]{64}$/.test(scope) ||
+                  const host=connector?.status().hostId
+                  const member=req.headers.get(REMOTE_TASK_REPLY_MEMBER_HEADER)
+                  const epoch=url.searchParams.get("epoch")
+                  if (ingress.kind!=="remote" || !ingress.actorId || ingress.workspaceId!==projectId ||
+                      (ingress.actorId!==ingress.ownerId && (!host || !member || !epoch || !team.full(host,projectId,member) ||
+                        team.epoch(host,projectId,member)!==epoch)) ||
+                      !/^[0-9a-f]{64}$/.test(scope) ||
                       (index!==null && !/^(0|[1-9][0-9]?)$/.test(index)) || req.signal.aborted || managedUpdate.paused)
                     return new Response(null,{status:403})
                   return results.read(projectId,chat,taskRun,scope,index===null ? undefined : Number(index))

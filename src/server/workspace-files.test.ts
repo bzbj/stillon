@@ -149,6 +149,8 @@ test("file task receipts survive retries without duplicating files or granting a
       expect((await submit({chatId},true,true)).status).toBe(403)
     }
     expect((await submit({epoch:crypto.randomUUID()})).status).toBe(403)
+    expect((await submit({resultGrant:"b".repeat(64)})).status).toBe(403)
+    expect((await submit({resultHandoff:true})).status).toBe(403)
     const ack={chatId:"chat",runId:"run",verifiedFiles:1}
     expect(await (await submit()).json()).toEqual(ack)
     expect(await (await submit()).json()).toEqual(ack)
@@ -159,6 +161,7 @@ test("file task receipts survive retries without duplicating files or granting a
     receipts.finish("binding",{v:1,type:"ack",id:oldId,result:oldAck})
     expect(await (await submit({op:oldId})).json()).toEqual(oldAck)
     expect((await submit({text:"Changed"})).status).toBe(409)
+    expect((await submit({resultHandoff:true},true,true)).status).toBe(409)
     expect((await submit({},false)).status).toBe(403)
     expect(calls).toBe(1)
     expect(await readdir(getProjectUploadDir(project.localPath))).toEqual([item.name])
