@@ -54,14 +54,17 @@ which copies each task needs. It can send text alone, or specify current
 `attachmentIds` on the built-in `submit_task` tool (up to 50 files and 10 MiB
 per task). The receipt lists the files sent. Members of a shared workspace
 may see delivered copies. Disconnecting prevents new transfers.
-For your own selected workspace, the built-in tool also accepts
+For your own selected workspace or a shared workspace with **Full collaboration**, the built-in tool also accepts
 `resultPaths` for a local handoff or `returnFiles: true` to request a batch
 back. Confirm the proposed handoff in the source chat. Use relative paths
 only for local candidates. Do not mix them with `attachmentIds`. The
 receiving worker calls `publish_results` with its `paths` array once.
 The host verifies each saved file before reporting it in the task card.
-Retry files from that card without resending the task. These options are
-unavailable through external API keys and shared selections.
+Retry files from that card without resending the task. A shared handoff
+warns that members may see the task and any files you send. Shared returns
+require automatic task delivery. Both directions require the current
+selection and active file permission. External API keys, task-only access
+and legacy selections cannot use these options.
 
 Shared targets require separate permission
 to delegate. Within a 30-day authorization the agent can send relevant text
@@ -69,10 +72,12 @@ without asking again. Legacy shared selections still require confirmation
 of each draft within 45 seconds. A delegated turn cannot delegate onward.
 
 1. Use the granted target for `submit_task`. Include a fresh request UUID.
-   Ask for the relative file path and SHA-256 when a deliverable is needed.
+   To receive an agreed deliverable, use `returnFiles: true` on a supported
+   selection and ask the worker to use `publish_results`.
 2. For manual delivery, check the task ID using `get_task` with up to 10
    seconds of waiting per call. Async delivery returns to the original chat.
-3. Use `list_files` in the reported directory and pass the matching fileRef
+3. Confirm delivery from the saved-file receipt. For separate browsing requests
+   use `list_files` in the reported directory and pass the matching fileRef
    to `download_file` with a new filename and the expected hash when available.
    StillOn verifies the byte count and SHA-256 of the saved copy and checks
    the optional expected hash before publishing it in the calling workspace

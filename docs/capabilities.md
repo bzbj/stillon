@@ -160,15 +160,20 @@ the entry has no dedicated operation. Browser columns assume owner access.
   and the gateway. A modified file, expired permission or incompatible target
   fails the transfer. Identical retries reuse the task and attachment receipt.
   External API and MCP keys, guests and delegated turns cannot enable this.
-- **Same-owner file handoff.** On loopback or Connect an active owner turn
+- **Approved file handoff.** On loopback or Connect an active owner turn
   with the original selection can propose visible local files via
   `resultPaths` or request `returnFiles: true`. The owner must approve
   the target, task, outbound list and return permission in the source chat.
   A host on another computer also requires an active file reader grant.
+  For shared targets the recipient must have granted full collaboration
+  to the sending account. The confirmation warns that members can see
+  shared content. Returning files also requires automatic shared delivery.
+  The original membership and consent must still apply on every transfer.
   The plan cannot mix local paths with upload IDs. Denial, selection changes,
   hidden or ignored paths, links, unsupported capabilities and oversize
-  batches fail closed. Shared accounts, scheduled runs, agents reviewing
-  replies, API clients and guests cannot authorize a handoff.
+  batches fail closed. Legacy and task-only selections do not support file
+  handoffs. Scheduled runs, agents reviewing replies, API clients and guests
+  cannot authorize a handoff from the source.
   Only the requested worker turn can offer an immutable batch with
   `publish_results`. It cannot choose a recipient. The worker keeps snapshots
   locally for up to 24 hours, at most 256 batches or 100 MiB of payloads.

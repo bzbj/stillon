@@ -39,7 +39,12 @@ test("@ asks the source agent to compose the requested help for both owned and s
   const active = { ...target, authorizedUntil:Date.now()+60000, browse:true }
   expect(delegationInstructions(undefined,active)).toContain("resultPaths")
   expect(delegationInstructions(undefined,active)).toContain("returnFiles:true")
-  expect(delegationInstructions(undefined,{...active,shared:true})).not.toContain("resultPaths")
+  const full = delegationInstructions(undefined,{...active,shared:true})
+  expect(full).toContain("resultPaths")
+  expect(full).toContain("Shared workspace members may see")
+  expect(full).toContain("File returns require automatic delivery")
+  expect(delegationInstructions(undefined,{...active,shared:true,browse:false})).not.toContain("resultPaths")
+  expect(delegationInstructions(undefined,{...target,shared:true,browse:true})).not.toContain("returnFiles:true")
   expect(delegationInstructions(undefined,{...active,browse:false})).not.toContain("returnFiles:true")
 })
 

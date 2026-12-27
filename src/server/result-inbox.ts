@@ -3,7 +3,7 @@ import { lstat } from "node:fs/promises"
 import path from "node:path"
 import type { Database } from "bun:sqlite"
 import type { ResultReceipt } from "../shared/task-followup"
-import type { WorkspaceSelection } from "./workspace-selection"
+import { scopeKey, type WorkspaceSelection } from "./workspace-selection"
 import type { TaskResults } from "./task-results"
 import { digest, manifest } from "./workspace-packet"
 import { snapshotFile, uploadDirectory } from "./workspace-files"
@@ -18,8 +18,10 @@ type Endpoint = (index?:number)=>Promise<Response>
 export function resultAllowed(selection:WorkspaceSelection, parent:string, destination:string, request:string) {
   const choice = selection.session(parent)
   const grant = selection.grant(parent)
-  return !!grant && !grant.shared && choice?.request === request &&
-    (grant.hostId ? !!grant.browse : choice.scope==="local") &&
+  // Shared browsing is issued only for a live full-collaboration selection.
+  // The gateway and recipient also check its membership and consent on each read.
+  return !!grant && choice?.request === request &&
+    (grant.hostId ? grant.browse===true && scopeKey.safeParse(choice.scope).success : !grant.shared && choice.scope==="local") &&
     (grant.hostId ?? "")+":"+grant.workspaceId===destination
 }
 

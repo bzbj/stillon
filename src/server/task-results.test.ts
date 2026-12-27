@@ -11,14 +11,18 @@ import { resultAllowed, ResultInbox } from "./result-inbox"
 import { TaskResults } from "./task-results"
 import { digest } from "./workspace-packet"
 
-test("only a live same-owner selection from the original source can fetch results", () => {
+test("only the original live selection with file access can fetch owned or shared results", () => {
   const check=(scope:string,hostId?:string,browse?:boolean,shared?:boolean,request="original") =>
     resultAllowed({session:()=>({scope,request}),grant:()=>({hostId,browse,shared,workspaceId:"project"})} as unknown as WorkspaceSelection,
       "parent",(hostId??"")+":project","original")
   expect(check("local")).toBe(true)
-  expect(check("remote","host",true)).toBe(true)
-  expect(check("remote","host",true,false,"replacement")).toBe(false)
-  expect(check("remote","host",false)).toBe(false)
+  const remote="a".repeat(64)
+  for(const shared of [true,false]){
+    expect(check(remote,"host",true,shared)).toBe(true)
+    expect(check(remote,"host",true,shared,"replacement")).toBe(false)
+    expect(check(remote,"host",false,shared)).toBe(false)
+    expect(check("local","host",true,shared)).toBe(false)
+  }
   expect(check("remote","host",true,true)).toBe(false)
   expect(check("local",undefined,true,true)).toBe(false)
   expect(check("remote")).toBe(false)

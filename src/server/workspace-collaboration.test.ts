@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { randomUUID } from "node:crypto"
@@ -29,7 +29,7 @@ function setup(root: string) {
   const updates: string[] = []
   const open = () => new WorkspaceEvents(root, id => updates.push(id))
   let events = open()
-  const state = { binding, online:true, description:summary, collaboration:choice().collaboration, launch:true, owned:false, browse:false }
+  const state = { binding, online:true, description:summary, collaboration:choice().collaboration, launch:true, owned:false, browse:false, delivery:true }
   const source = {projectId:"local"}
   const context = {ownerSession:true,root:randomUUID(),chain:["local"]}
   const store = {requireChat:()=>source,getChat:()=>source,getProject:()=>({id:"local",localPath:root})}
@@ -48,7 +48,7 @@ function setup(root: string) {
     if (input.operation==="catalog") return Response.json({
       computers:[],textDelivery:1,sharedWorkspaces:[{
         ...target,hostName:"Machine",workspaceName:"Reports",online:true,teamAt:1,
-        teamDelivery:1,description:state.description,collaboration:state.collaboration,
+        ...(state.delivery?{teamDelivery:1}:{}),taskUploads:1,description:state.description,collaboration:state.collaboration,
       }],
     })
     if (input.operation==="collaborate") {
@@ -61,17 +61,17 @@ function setup(root: string) {
   }
   const tools = () => new DelegationTools(agent as any,store as any,events,null!,null!,()=>0,remote,
     followups as any,()=>true,()=>state.binding)
-  return { state, submits, tools, updates, requests:()=>requests, db:()=>events.db,
+  return { root, state, submits, tools, updates, requests:()=>requests, db:()=>events.db,
     restart(){events.db.close();events = open();return tools()} }
 }
 
-test("result handoffs reject shared and text-only grants, and lose approval on disconnect",async()=>{
+test("result handoffs reject task-only grants and lose approval on disconnect",async()=>{
   await fixture(async f=>{
     const d=f.tools()
     const send=(fields:object)=>d.call(chat,"submit_task",{...target,text:"Hand off",requestId:randomUUID(),...fields})
     for (const owned of [false,true]) {
       f.state.owned=owned
-      f.state.browse=!owned
+      f.state.browse=false
       const grant=choice()
       await d.authorize(chat,grant)
       for (const args of [{returnFiles:true},{resultPaths:["candidate.txt"]}])
@@ -91,6 +91,43 @@ test("result handoffs reject shared and text-only grants, and lose approval on d
     await d.authorize(chat,choice())
     expect(()=>d.selection.answer(chat,proposal.id,true)).toThrow("Confirmation expired")
     expect(f.submits).toHaveLength(0)
+  })
+})
+
+test("shared file handoffs require full current consent, a visible warning and owner approval",async()=>{
+  await fixture(async f=>{
+    const d=f.tools()
+    f.state.browse=true
+    const pick=choice()
+    await d.authorize(chat,pick)
+    writeFileSync(join(f.root,"candidate.txt"),"test")
+    const send=()=>d.call(chat,"submit_task",{...target,text:"Hand off",requestId:randomUUID(),
+      resultPaths:["candidate.txt"],returnFiles:true})
+    f.state.delivery=false
+    await expect(send()).rejects.toThrow("automatic delivery")
+    expect(d.selection.proposal(chat)).toBeNull()
+    f.state.delivery=true
+    for(const allow of [false,true]){
+      const pending=send()
+      for(let i=0;i<200 && !d.selection.proposal(chat);i++) await Bun.sleep(5)
+      const proposal=d.selection.proposal(chat)!
+      expect(proposal.label).toBe(pick.label)
+      expect(proposal.scope).toContain("Shared workspace · Members may see")
+      expect(proposal.scope).toContain("candidate.txt")
+      expect(proposal.scope).toContain("4 bytes")
+      expect(proposal.scope).toContain("return up to 10 MiB")
+      expect(f.submits).toHaveLength(0)
+      d.selection.answer(chat,proposal.id,allow)
+      if (allow) await pending
+      else await expect(pending).rejects.toThrow("Nothing was sent")
+    }
+    expect(f.submits).toHaveLength(1)
+    expect(f.submits[0]).toMatchObject({collaboration:pick.requestId,watchShared:true,returnFiles:true,textOnly:false})
+    expect(f.submits[0]).not.toHaveProperty("resultPaths")
+    f.state.collaboration="d".repeat(64)
+    await expect(send()).rejects.toThrow("Workspace authorization changed")
+    expect(d.selection.activeRequest(chat)).toBeUndefined()
+    expect(f.submits).toHaveLength(1)
   })
 })
 
