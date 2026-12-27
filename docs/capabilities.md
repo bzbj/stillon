@@ -508,11 +508,9 @@ as a one-time review using the normal quick command flow. It opens a conversatio
 and uses model quota when run. There is no recurring review setup in New
 Conversation or Automations. The retired owner endpoint (schedules?dreaming=1)
 returns HTTP 410 without reading conversation preferences or creating a chat.
-On first scheduler start, the host pauses unchanged recurring reviews identified
-by their original Dreaming creation receipts. Conversations and run history
-remain available. Edited or user-created schedules, including those named
-Dreaming, keep their settings. Owners can explicitly resume a paused plan as
-an ordinary automation. Later restarts honor that choice.
+Existing Dreaming automations remain manageable in Automations. Enabled
+schedules continue using the saved prompt, timing and conversation. Paused
+schedules stay paused. This change does not migrate plans or rewrite history.
 
 The optional owner-run stdio MCP adapter takes a private Agent API v1 grant and
 one workspace ID at startup. Both loopback and Connect use the same discovery,

@@ -25,43 +25,29 @@ async function fixture(start: (schedule: Schedule, run: ScheduleRun) => Promise<
 }
 function create(f: Awaited<ReturnType<typeof fixture>>, extra = {}) { return f.service.execute("set_schedule", { message: "Report project status", inMinutes: 1, ...extra }, f.context) as Schedule }
 
-test("scheduler startup pauses only unchanged Dreaming presets before an overdue run, once", async () => {
-  const f = await fixture()
-  const setup = { name: "Dreaming", message: "Review one changed topic.", inMinutes: undefined,
-    dailyAt: "02:00", weekdays: [0], timeZone: "Asia/Singapore" }
-  const preset = () => f.store.operation(`${f.project.id}:dreaming-ui:${crypto.randomUUID()}`,
-    "{}", () => create(f, setup)) as Schedule
-  const original = preset()
-  f.advance(7 * 86400000)
-  await f.service.tick()
-  const [previous] = f.store.runs(f.project.id)
-  f.service.setState(previous!.id, "succeeded")
-  const history = f.store.runs(f.project.id)
-  f.advance(7 * 86400000)
-  const custom = create(f, setup)
-  const edited = preset()
-  const changed = f.service.execute("set_schedule", { scheduleId: edited.id, message: "My own review" }, f.context)
-  const retimed = f.service.execute("set_schedule", { scheduleId: preset().id, dailyAt: "10:30" }, f.context) as Schedule
-  const before = f.store.get(original.id)!
+test("existing Dreaming reviews keep their schedule and run once when due", async () => {
+  const started: Schedule[] = []
+  const f = await fixture(async (schedule, run) => {
+    started.push(schedule)
+    return { status: "started", agentRunId: run.id }
+  })
+  const preset = () => f.store.operation(`${f.project.id}:dreaming-ui:${crypto.randomUUID()}`, "{}", () =>
+    create(f, { name: "Dreaming", message: "Review one changed topic.", inMinutes: undefined,
+      dailyAt: "02:00", weekdays: [0], timeZone: "Asia/Singapore" })) as Schedule
+  const active = preset()
+  const paused = f.service.execute("set_schedule", { scheduleId: preset().id, enabled: false }, f.context) as Schedule
   f.service.start()
-  await f.service.tick()
-  expect(f.store.get(original.id)).toMatchObject({ enabled: false, revision: before.revision + 1 })
-  expect(f.store.runs(f.project.id)).toEqual(history)
-  expect(f.events.getChat(original.chatId)).not.toBeNull()
-  expect(f.store.get(custom.id)).toEqual(custom)
-  expect(f.store.get(edited.id)).toEqual(changed)
-  expect(f.store.get(retimed.id)).toEqual(retimed)
+  expect(f.store.get(active.id)).toEqual(active)
+  expect(started).toHaveLength(0)
 
-  const resumed = f.service.execute("set_schedule", { scheduleId: original.id, enabled: true }, f.context)
-  await f.service.stop()
-  f.service.close()
-  cleanup.pop()
-  const next = new ScheduleService(new ScheduleStore(f.root), { events: f.events, changed: () => {},
-    now: () => 1000000 + 14 * 86400000, start: async () => ({ status: "busy" }) })
-  cleanup.push(async () => { await next.stop(); next.close() })
-  next.start()
-  expect(next.store.get(original.id)).toEqual(resumed)
-  expect(next.store.get(original.id)?.enabled).toBe(true)
+  const week = 7 * 86400000
+  f.advance(week)
+  await f.service.tick()
+  await f.service.tick()
+  expect(started).toEqual([active])
+  expect(f.store.get(active.id)).toMatchObject({ enabled: true, nextRunAt: active.nextRunAt! + week })
+  expect(f.store.get(paused.id)).toEqual(paused)
+  expect(f.store.runs(f.project.id)).toHaveLength(1)
 })
 
 test("workspace ownership is separate from target chat; scope cannot cross workspaces", async () => {

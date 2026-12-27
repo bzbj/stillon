@@ -1,7 +1,6 @@
 import { Database } from "bun:sqlite"
 import { chmodSync, mkdirSync } from "node:fs"
 import path from "node:path"
-import { isDeepStrictEqual } from "node:util"
 import type { Schedule, ScheduleRun } from "../shared/schedules"
 import { nextScheduleTime } from "./schedule-time"
 
@@ -49,25 +48,6 @@ export class ScheduleStore {
       this.db.query("INSERT INTO operation VALUES(?,?,?,?)").run(id, payload, JSON.stringify(result), Date.now())
       return result
     }).immediate()
-  }
-  pauseLegacyDreaming(now: number) {
-    // Commit the migration and its receipt together. An explicit resume must survive restarts.
-    this.operation("migration:manual-dreaming", "{}", () => {
-      const receipts = this.db.query<{ id: string; result: string }, []>(
-        "SELECT id, result FROM operation WHERE id GLOB '*:dreaming-ui:*' AND json_valid(result)"
-      ).all()
-      for (const receipt of receipts) {
-        const original: Schedule = JSON.parse(receipt.result)
-        if (!original?.id || !receipt.id.startsWith(`${original.projectId}:dreaming-ui:`)) continue
-        const current = this.get(original.id)
-        if (!current?.enabled) continue
-        // A normal run advances these three fields. Preserve any changes to the actual plan.
-        const { revision, nextRunAt, updatedAt } = original
-        if (!isDeepStrictEqual({ ...current, revision, nextRunAt, updatedAt }, original)) continue
-        this.save({ ...current, enabled: false, revision: current.revision + 1, updatedAt: now }, current.revision)
-      }
-      return true
-    })
   }
   get(id: string): Schedule | null {
     const row = this.db.query<Row, [string]>("SELECT record FROM schedule WHERE id=?").get(id)

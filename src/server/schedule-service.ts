@@ -115,7 +115,6 @@ export class ScheduleService {
   start() {
     if (!this.store.writable) return
     try {
-      this.store.pauseLegacyDreaming(this.now())
       this.stopped = false
       this.arm()
     } catch { this.disableAfterStorageError() }
