@@ -1,6 +1,6 @@
 ---
 name: stillon-dreaming
-description: Maintain workspace structure and source-backed agent notes when explicitly asked for Dreaming or a scheduled knowledge review. Do not schedule a run or move user files.
+description: Maintain workspace structure and source-backed agent notes when explicitly asked to run Dreaming. Do not schedule a run or move user files.
 ---
 
 First, read the workspace guidance and check how people and agents actually use recent task folders. Can people find and use their work without sorting through agent scratch files? Can another agent find the decisions, sources, and next steps needed to resume? The presence of .agent/ alone answers neither question.

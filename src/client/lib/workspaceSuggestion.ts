@@ -1,6 +1,5 @@
-export function workspaceSuggestion(count: number, setup: boolean, nextOrganize: number, offerDreaming: boolean) {
+export function workspaceSuggestion(count: number, setup: boolean, nextOrganize: number) {
   if (count === 0 && setup) return "setup"
-  if (count >= 20 && offerDreaming) return "dreaming"
   if (count >= Math.max(5, nextOrganize)) return "organize"
   return null
 }

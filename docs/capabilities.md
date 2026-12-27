@@ -500,17 +500,19 @@ Task interpretations, file-source grants and attachments retain their
 task-specific context.
 
 New Conversation offers one optional action at a time. Setup is for empty
-workspaces without an entry. Organize starts at five conversations and Dreaming
-at twenty. Dismissal and organize cooldown are local browser preferences.
-Dreaming is also available under Automations. Only an owner may read eligible
-conversation settings or confirm creation through the schedules endpoint with
-dreaming=1. The most recent eligible conversation supplies provider, model and permissions.
-Confirmation creates a separate Dreaming conversation for recurring reports,
-without copying session history. The suggested schedule is Sunday at 02:00
-in the browser time zone. Owners can change the schedule before confirming.
-Creation checks origin and target, rejects a second plan (including paused plans)
-and replays an identical operation ID. No model runs at setup. Runs use quota.
-Neither guests nor external API grants can configure it.
+workspaces without an entry. Organize starts at five conversations. Dismissal
+and the organize cooldown are local browser preferences.
+
+On both local and Connect owner views, Workspace Actions offers Run Dreaming
+as a one-time review using the normal quick command flow. It opens a conversation
+and uses model quota when run. There is no recurring review setup in New
+Conversation or Automations. The retired owner endpoint (schedules?dreaming=1)
+returns HTTP 410 without reading conversation preferences or creating a chat.
+On first scheduler start, the host pauses unchanged recurring reviews identified
+by their original Dreaming creation receipts. Conversations and run history
+remain available. Edited or user-created schedules, including those named
+Dreaming, keep their settings. Owners can explicitly resume a paused plan as
+an ordinary automation. Later restarts honor that choice.
 
 The optional owner-run stdio MCP adapter takes a private Agent API v1 grant and
 one workspace ID at startup. Both loopback and Connect use the same discovery,

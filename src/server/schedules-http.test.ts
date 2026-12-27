@@ -41,29 +41,19 @@ test("schedule DELETE enforces session, origin, Workspace and revision, and ackn
     const result = await first.json()
     const retry = await remove(args); expect(retry.status).toBe(200)
     expect(await retry.json()).toEqual(result)
-    const view = await (await fetch(`${origin}/api/projects/${project.id}/schedules`, { headers: { Cookie: cookie } })).json()
+    const list = `${origin}/api/projects/${project.id}/schedules`
+    const view = await (await fetch(list, { headers: { Cookie: cookie } })).json()
     expect(view.schedules).toHaveLength(0)
     expect(server.store.getChat(chat.id)).not.toBeNull()
-    const url = origin + "/api/projects/" + project.id + "/schedules?dreaming=1"
-    const [target] = await (await fetch(url, {headers:{Cookie:cookie}})).json()
-    expect(target.chatId).toBe(chat.id)
-    const {title, ...settings} = target
-    const body = {...settings, operationId:crypto.randomUUID(), day:0, dailyAt:"02:00", timeZone:"Asia/Singapore"}
-    const post = (input:object, from=origin) => fetch(url,{method:"POST",headers:{Origin:from,Cookie:cookie,"Content-Type":"application/json"},body:JSON.stringify(input)})
-    expect((await post(body,"https://invalid.example")).status).toBe(403)
-    expect((await post({...body,chatId:"wrong"})).status).toBe(409)
-    expect((await post({...body,timeZone:"Invalid/Invalid"})).status).toBe(400)
-    const dream = await (await post(body)).json()
-    expect(dream.chatId).not.toBe(chat.id)
-    const dedicated = server.store.getChat(dream.chatId)!
-    expect(dedicated.title).toBe("Dreaming")
-    expect(dedicated.sessionToken).toBeFalsy()
-    expect(dream.execution.model).toBe(target.model)
-    expect(dream.execution.permissionMode).toBe(target.permissionMode)
-    expect(dream.name).toBe("Dreaming")
-    expect(dream.trigger.weekdays).toEqual([0])
-    expect((await (await post(body)).json()).id).toBe(dream.id)
-    expect((await post({...body,operationId:crypto.randomUUID()})).status).toBe(409)
-    expect(server.store.listChatsByProject(project.id)).toHaveLength(2)
+    // Cached clients cannot request conversation preferences or create a recurring review.
+    const legacy = list + "?dreaming=1"
+    const request = { operationId: crypto.randomUUID(), chatId: chat.id, provider: "codex",
+      model: "gpt-6.2-sol", permissionMode: "request", day: 0, dailyAt: "02:00", timeZone: "Asia/Singapore" }
+    expect((await fetch(legacy, { headers: { Cookie: cookie } })).status).toBe(410)
+    expect((await fetch(legacy, { method: "POST", headers: { Origin: origin, Cookie: cookie,
+      "Content-Type": "application/json" }, body: JSON.stringify(request) })).status).toBe(410)
+    const after = await (await fetch(list, { headers: { Cookie: cookie } })).json()
+    expect(after.schedules).toEqual([])
+    expect(server.store.listChatsByProject(project.id).map(item => item.id)).toEqual([chat.id])
   } finally { await server?.stop(); await rm(root, { recursive: true, force: true }) }
 }, 20000)
