@@ -1,4 +1,5 @@
 import { test, expect, spyOn } from "bun:test"
+import { verifyWorkspaceFiles } from "../../scripts/workspace-file-fixture"
 import { persistProjectUpload } from "./uploads"
 import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from "node:fs/promises"
 import path from "node:path"
@@ -35,6 +36,16 @@ test("@ asks the source agent to compose the requested help for both owned and s
   expect(shared).not.toContain("without reconfirmation")
   expect(owned).toContain("without reconfirmation")
   expect(owned).toContain('followUp:"resume"')
+  const active = { ...target, authorizedUntil:Date.now()+60000, browse:true }
+  expect(delegationInstructions(undefined,active)).toContain("resultPaths")
+  expect(delegationInstructions(undefined,active)).toContain("returnFiles:true")
+  const full = delegationInstructions(undefined,{...active,shared:true})
+  expect(full).toContain("resultPaths")
+  expect(full).toContain("Shared workspace members may see")
+  expect(full).toContain("File handoffs require automatic delivery")
+  expect(delegationInstructions(undefined,{...active,shared:true,browse:false})).not.toContain("resultPaths")
+  expect(delegationInstructions(undefined,{...target,shared:true,browse:true})).not.toContain("returnFiles:true")
+  expect(delegationInstructions(undefined,{...active,browse:false})).not.toContain("returnFiles:true")
 })
 
 test("owner tools delegate through two workspaces and verify a file without local setup", async () => {
@@ -229,6 +240,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect(log.map((a:any)=>a.summary)).toEqual(expect.arrayContaining(["Listed files","Read messages","Copied file · report.md"]))
     expect(log.every((a:any)=>a.label==="This computer · B")).toBe(true)
     expect(JSON.stringify(log)).not.toContain(file.fileRef)
+    await verifyWorkspaceFiles(b.localPath, a.localPath, (name, args) =>
+      call("A", name, { workspaceId: b.id, ...args }))
     const e = await workspace("E"), other = await workspace("other")
     const independent = () => call("A","submit_task",{workspaceId:b.id,newConversation:true,text:"parallel",provider:"codex",requestId:crypto.randomUUID()})
     // A text-only request must not consume (or publish) the uploads. Select
@@ -243,7 +256,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
     }
     const child = await call("A","submit_task",selectedFile)
     expect(child.attachments).toEqual(["quote.csv"])
-    expect((await call("A","submit_task",selectedFile)).taskId).toBe(child.taskId)
+    expect(child.verifiedFiles).toBe(1)
+    expect(await call("A","submit_task",selectedFile)).toMatchObject({taskId:child.taskId,verifiedFiles:1})
     await expect(call("A","submit_task",{...selectedFile,attachmentIds:[memo.id]})).rejects.toThrow()
     expect(await readdir(received)).toEqual(["quote.csv"])
     expect(await readFile(path.join(received,"quote.csv"),"utf8")).toBe("quote.csv")
@@ -362,6 +376,46 @@ test("owner tools delegate through two workspaces and verify a file without loca
     })
     expect(external.status).toBe(202)
     await expect(call("other", "list_workspaces")).rejects.toThrow("workspace access")
+
+    // User-generated uploads are unrelated to locally prepared results. The
+    // owner approves the exact snapshot and optional return in one prompt.
+    const handoff={workspaceId:b.id,text:"Package handoff",provider:"codex",newConversation:true,
+      resultPaths:["release/交接.一.txt"],returnFiles:true,requestId:crypto.randomUUID()}
+    await expect(call("A","submit_task",{...handoff,attachmentIds:[quote.id]})).rejects.toThrow("Choose")
+    await expect(call("A","submit_task",handoff)).rejects.toThrow("File preparation failed")
+    await mkdir(path.join(a.localPath,"release"))
+    const sourceFile=path.join(a.localPath,handoff.resultPaths[0]!)
+    await writeFile(sourceFile,"frozen")
+    const waitProposal=async()=>{
+      for(let i=0;i<100;i++){
+        const {proposal}=await (await fetch(endpoint)).json()
+        if(proposal)return proposal
+        await Bun.sleep(10)
+      }
+      throw Error("No handoff approval")
+    }
+    const denied=call("A","submit_task",{...handoff,requestId:crypto.randomUUID()})
+    const rejected=await waitProposal()
+    expect((await choose({proposal:rejected.id,allow:false})).ok).toBe(true)
+    await expect(denied).rejects.toThrow("Nothing was sent")
+    expect(await readdir(received)).not.toContain("交接.一.txt")
+    const sending=call("A","submit_task",handoff)
+    const proposal=await waitProposal()
+    expect(proposal.label).toBe("This computer · B")
+    expect(proposal.scope).toContain("release/交接.一.txt")
+    expect(proposal.scope).toContain("6 bytes")
+    expect(proposal.scope).toContain("return up to 10 MiB")
+    expect(proposal.text).toBe(handoff.text)
+    expect((await choose({proposal:rejected.id,allow:true})).status).toBe(409)
+    await writeFile(sourceFile,"edited")
+    expect((await choose({proposal:proposal.id,allow:true})).ok).toBe(true)
+    const sentPackage=await sending
+    expect(sentPackage.attachments).toEqual(["交接.一.txt"])
+    expect(sentPackage.verifiedFiles).toBe(1)
+    expect(await readFile(path.join(received,"交接.一.txt"),"utf8")).toBe("frozen")
+    finish.at(-1)!()
+    await status(sentPackage.taskId,2)
+
     const asyncTask=async()=>await call("A","submit_task",{workspaceId:b.id,newConversation:true,text:"review",provider:"codex",requestId:crypto.randomUUID(),followUp:"resume"})
     const cancelled=await asyncTask()
     expect(cancelled.followUp).toBe("interpret")

@@ -42,3 +42,23 @@ test("history rejects ambiguous targets, invalid cursors and oversized pages", (
   }
   expect(historyQuery(new URLSearchParams("workspaceId=a"))).toEqual({workspaceId:"a",limit:5})
 })
+
+test("saved file confirmation survives restart and never applies to legacy tasks", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "task-receipts-"))
+  let events = new WorkspaceEvents(dir)
+  try {
+    events.db.query("INSERT INTO local_task VALUES(?,?,?,?,?,?,?)")
+      .run("earlier","owner","old","w","old-fingerprint","thread","run")
+    events.reserveTask("owner","current","new","w","new-fingerprint")
+    events.acceptTask("current","thread","run2",true)
+    events.close()
+    events = new WorkspaceEvents(dir)
+    expect(events.filesVerified("earlier")).toBe(false)
+    const retry=events.reserveTask("owner","other","new","w","new-fingerprint")
+    expect(retry.id).toBe("current")
+    expect(events.filesVerified(retry.id)).toBe(true)
+  } finally {
+    events.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -78,6 +78,16 @@ export function createIgnoreFilter(root: string, gitAvailable = hasCommand("git"
   }
 }
 
+// Normalize only current-directory segments. Never resolve .., drive or UNC
+// paths, or strip the leading dot from a hidden name.
+export function treeDirectoryPath(value: string) {
+  const rawPath = value.replaceAll("\\", "/")
+  if (rawPath.includes("\0") || rawPath.startsWith("/") || rawPath.split("/").some(segment => segment === ".." || /^[a-z]:/i.test(segment))) {
+    return undefined
+  }
+  return rawPath.split("/").filter(segment => segment && segment !== ".").join("/")
+}
+
 export async function handleProjectTree(req: Request, url: URL, store: EventStore, page?: {offset:number;query?:string}) {
   const match = /^\/api\/projects\/([^/]+)\/tree$/.exec(url.pathname)
   if (!match) return
@@ -98,11 +108,8 @@ export async function handleProjectTree(req: Request, url: URL, store: EventStor
   const project = store.getProject(projectId)
   if (!project || project.deletedAt) return respond({ error: "Workspace not found" }, 404)
 
-  const rawPath = (url.searchParams.get("path") ?? "").replaceAll("\\", "/")
-  if (rawPath.includes("\0") || rawPath.startsWith("/") || rawPath.split("/").some(segment => segment === ".." || /^[a-z]:/i.test(segment))) {
-    return respond({ error: "Invalid directory path" }, 400)
-  }
-  const relativePath = rawPath.split("/").filter(Boolean).join("/")
+  const relativePath = treeDirectoryPath(url.searchParams.get("path") ?? "")
+  if (relativePath === undefined) return respond({ error: "Invalid directory path" }, 400)
   const notFound = () => respond({ error: "Directory not found" }, 404)
   if (isHiddenTreePath(relativePath)) return notFound()
 

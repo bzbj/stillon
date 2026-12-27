@@ -20,9 +20,11 @@ this command. Missing or expired limits appear as unavailable.
 
 Connect lists the signed-in user's computers and accepted shares as navigation
 targets. Selecting a destination enters its own login flow. Each shared
-workspace keeps a separate origin and conversation list. Guests with no
-other destination see only the connection indicator. A failed list request
-keeps the portal reachable. Local navigation requires no Connect requests.
+workspace keeps a separate origin and conversation list. Guests use the same
+sidebar button. Connect renders their choices inside an isolated portal frame
+only while the menu is open. The Shared with me link works even if the menu
+cannot load or the gateway predates this feature. Local navigation requires
+no Connect requests.
 
 ## Choose an entry
 
@@ -65,9 +67,10 @@ the entry has no dedicated operation. Browser columns assume owner access.
 - **WebUI.** Owner access permits viewing delegation links in the source chat.
   The destination checks access again on open. A shared browser session is
   limited to its workspace and cannot inspect the owner's delegation list.
-  Guests return to Shared with me on the account portal to choose another
-  authorized workspace. Neither the sidebar nor settings load destination
-  lists in a guest session. Local and remote owners retain their switcher.
+  The guest session cannot read any destination list. The account portal
+  checks the signed-in session and current membership before displaying
+  navigation links. Only sizing and close events cross the frame boundary.
+  Choosing a destination starts its own login without forwarding chat data.
   Opening @ leaves all computers collapsed, including This computer.
   Recent workspaces offers up to five distinct shortcuts across machines
   in reverse selection order. This history lives on the source computer.
@@ -157,9 +160,37 @@ the entry has no dedicated operation. Browser columns assume owner access.
   and the gateway. A modified file, expired permission or incompatible target
   fails the transfer. Identical retries reuse the task and attachment receipt.
   External API and MCP keys, guests and delegated turns cannot enable this.
+- **Approved file handoff.** On loopback or Connect an active owner turn
+  with the original selection can propose visible local files via
+  `resultPaths` or request `returnFiles: true`. The owner must approve
+  the target, task, outbound list and return permission in the source chat.
+  A host on another computer also requires an active file reader grant.
+  For shared targets the recipient must have granted full collaboration
+  to the sending account. The confirmation warns that members can see
+  shared content. Both directions require automatic shared delivery.
+  The original membership and consent must still apply on every transfer.
+  The plan cannot mix local paths with upload IDs. Denial, selection changes,
+  hidden or ignored paths, links, unsupported capabilities and oversize
+  batches fail closed. Legacy and task-only selections do not support file
+  handoffs. Scheduled runs, agents reviewing replies, API clients and guests
+  cannot authorize a handoff from the source.
+  Only the requested worker turn can offer an immutable batch with
+  `publish_results`. It cannot choose a recipient. The worker keeps snapshots
+  locally for up to 24 hours, at most 256 batches or 100 MiB of payloads.
+  The original active selection and a completed, non-taken-over task are
+  required for each read. Across computers, the original return route is
+  also required. Both directions allow up to 50 files and 10 MiB per batch.
+  A verified receipt requires on-disk size and SHA-256 checks. A missing
+  receipt indicates an unconfirmed transfer. Retrying a return only retrieves
+  missing copies and never reruns the worker or replaces an existing file.
 - **Source files.** Text submissions carry no source file grant. Request a
   specific output through the existing verified file-transfer tools. A
-  returned path alone does not transfer a file.
+  returned path alone does not transfer a file. The receiving owner's
+  chat needs its own selection with browsing permission. File references
+  expire after 15 minutes or a host restart and remain scoped to the
+  issuing grant and workspace. During an active transfer the transport
+  lease can renew only while the original authorization remains valid.
+  Verify size, SHA-256 and a new destination before reporting a copy.
 - **HTTP.** Use the [Agent API](agent-api.md) on one authorized host. The local
   grant covers present and future workspaces. Remote file access requires an
   explicit grant. Task lookup and continuation are caller-bound. A task UUID
@@ -497,17 +528,17 @@ Task interpretations, file-source grants and attachments retain their
 task-specific context.
 
 New Conversation offers one optional action at a time. Setup is for empty
-workspaces without an entry. Organize starts at five conversations and Dreaming
-at twenty. Dismissal and organize cooldown are local browser preferences.
-Dreaming is also available under Automations. Only an owner may read eligible
-conversation settings or confirm creation through the schedules endpoint with
-dreaming=1. The most recent eligible conversation supplies provider, model and permissions.
-Confirmation creates a separate Dreaming conversation for recurring reports,
-without copying session history. The suggested schedule is Sunday at 02:00
-in the browser time zone. Owners can change the schedule before confirming.
-Creation checks origin and target, rejects a second plan (including paused plans)
-and replays an identical operation ID. No model runs at setup. Runs use quota.
-Neither guests nor external API grants can configure it.
+workspaces without an entry. Organize starts at five conversations. Dismissal
+and the organize cooldown are local browser preferences.
+
+On both local and Connect owner views, Workspace Actions offers Run Dreaming
+as a one-time review using the normal quick command flow. It opens a conversation
+and uses model quota when run. There is no recurring review setup in New
+Conversation or Automations. The retired owner endpoint (schedules?dreaming=1)
+returns HTTP 410 without reading conversation preferences or creating a chat.
+Existing Dreaming automations remain manageable in Automations. Enabled
+schedules continue using the saved prompt, timing and conversation. Paused
+schedules stay paused. This change does not migrate plans or rewrite history.
 
 The optional owner-run stdio MCP adapter takes a private Agent API v1 grant and
 one workspace ID at startup. Both loopback and Connect use the same discovery,

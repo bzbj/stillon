@@ -39,6 +39,7 @@ export class WorkspaceEvents {
     }
     this.db.exec(`CREATE INDEX IF NOT EXISTS event_run ON event(chat,runId,seq);
       CREATE TABLE IF NOT EXISTS local_task(id TEXT PRIMARY KEY, caller TEXT, request TEXT, workspace TEXT, fingerprint TEXT, chat TEXT, run TEXT, UNIQUE(caller,request));
+      CREATE TABLE IF NOT EXISTS local_verified_task(task TEXT PRIMARY KEY);
       CREATE INDEX IF NOT EXISTS local_task_history ON local_task(caller,workspace,chat);
       CREATE TABLE IF NOT EXISTS delegation_turn(
         parent TEXT NOT NULL, destination TEXT NOT NULL, request TEXT NOT NULL,
@@ -169,8 +170,17 @@ export class WorkspaceEvents {
     this.db.query("DELETE FROM local_task WHERE id=? AND run IS NULL").run(id)
   }
 
-  acceptTask(id:string,chat:string,run:string) {
-    this.db.query("UPDATE local_task SET chat=?,run=? WHERE id=?").run(chat,run,id)
+  acceptTask(id:string,chat:string,run:string,verified=false) {
+    // Keep local_task's original column order for clients using positional
+    // INSERTs. Old tasks have no read-back proof even after an upgrade.
+    this.db.transaction(()=>{
+      this.db.query("UPDATE local_task SET chat=?,run=? WHERE id=?").run(chat,run,id)
+      if (verified) this.db.query("INSERT OR IGNORE INTO local_verified_task(task) VALUES(?)").run(id)
+    })()
+  }
+
+  filesVerified(id:string) {
+    return !!this.db.query("SELECT 1 FROM local_verified_task WHERE task=?").get(id)
   }
 
   taskResult(caller:string,id:string, pending: (chat:string)=>string[]) {

@@ -3,9 +3,17 @@ import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import os from "node:os"
-import { createConnector } from "./connector"
+import { createConnector, workspaceRequestTimeout } from "./connector"
 import { proxyServer } from "../../../scripts/fixtures/connect-routing/proxy"
 import { randomToken } from "./crypto"
+
+test("both download routes keep the transfer timeout while listings use the control timeout", () => {
+  const browse = (kind: string) => workspaceRequestTimeout({ operation: "browse", input: { kind } }, false)
+  expect(browse("files")).toBe(30_000)
+  expect(browse("download")).toBe(120_000)
+  expect(workspaceRequestTimeout({ operation: "download" }, false)).toBe(120_000)
+  expect(workspaceRequestTimeout({ operation: "submit" }, true)).toBe(120_000)
+})
 
 test("a migrated user service origin works without a package default", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "stillon-origin-migration-"))

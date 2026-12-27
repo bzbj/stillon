@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import type { ConnectLocalStatus, SharedWorkspaceEntry } from "../../shared/connect"
 import { sharedChoices, SwitcherView } from "./ComputerSwitcher"
+import { DestinationList } from "./DestinationList"
+import { guestSwitcherUrl } from "./GuestDestinations"
 
 const entry: SharedWorkspaceEntry = {
   id: "a", hostId: "host-a", machineName: "Private Mac", workspaceId: "design",
@@ -15,11 +17,27 @@ function trigger(entries: SharedWorkspaceEntry[], hosts: typeof personal[] | nul
     data={{ hosts, shares: sharedChoices(entries, entry.url) }} />)
 }
 
-test("single-share guests return to the portal without listing pending invitations", () => {
-  const html = trigger([entry, { ...other, accepted: false }])
-  expect(html).not.toContain("<button")
-  expect(html).toContain("Shared with me")
-  expect(html).not.toContain("rounded-full")
+test("guests keep the same computer button even with just one share or unavailable destinations", () => {
+  for (const html of [trigger([entry]), trigger([entry, other], [personal]), trigger([], null), trigger([], [], false)]) {
+    expect(html).toContain('title="Switch computer or workspace"')
+    expect(html).toContain('lucide-monitor')
+    expect(html).not.toContain("Shared with me")
+    expect(html).not.toContain("<iframe")
+    expect(html).not.toContain("Personal")
+  }
+})
+
+test("only an isolated portal can host the guest menu", () => {
+  const share = "a".repeat(32)
+  const workspace = new URL(`https://w-${share}.example.com/chat/private`)
+  const href = "https://connect.example.com/computers"
+  const url = guestSwitcherUrl(href, workspace, "scope")
+  expect(url?.href).toBe(`https://connect.example.com/switcher?share=${share}&scope=scope`)
+  expect(guestSwitcherUrl(href, workspace, null)).toBeUndefined()
+  expect(guestSwitcherUrl("/_connect/computers", workspace, "scope")).toBeUndefined()
+  expect(guestSwitcherUrl(workspace.origin, workspace, "scope")).toBeUndefined()
+  expect(guestSwitcherUrl("http://example.com", workspace, "scope")).toBeUndefined()
+  expect(guestSwitcherUrl(href, new URL(personal.url), "scope")).toBeUndefined()
 })
 
 test("accepted shares show their computer even for unique names and offline destinations", () => {
@@ -28,17 +46,22 @@ test("accepted shares show their computer even for unique names and offline dest
     { name: "Design", machineName: "Private Mac", url: entry.url, online: true, current: true },
     { name: "Research", machineName: "Office PC", url: other.url, online: false, current: false },
   ])
-  const html = trigger(entries)
-  expect(html).toContain("Shared with me")
-  expect(html).not.toContain("Office PC")
 })
 
-test("a personal destination preserves the return path when visiting a share", () => {
-  expect(trigger([entry], [personal])).toContain("/_connect/computers#shared-workspaces")
-  const html = trigger([], [], false)
-  expect(html).toContain('title="Switch computer or workspace"')
-  expect(html).not.toContain("rounded-full")
-  expect(trigger([entry], null)).not.toContain("Switch")
+test("the portal opens only available alternatives in the top window", () => {
+  const shares = sharedChoices([entry, other, { ...other, accepted: false, workspaceName: "Pending" }], entry.url)
+  const html = renderToStaticMarkup(<DestinationList target="_top" hosts={[personal,
+    { ...personal, online: false, url: "https://offline.example.com" },
+    { ...personal, paused: true, url: "https://paused.example.com" }]} shares={shares} />)
+  expect(html).toContain("My computers")
+  expect(html).toContain("Shared workspaces")
+  expect(html).toContain('aria-current="true"')
+  expect(html).toContain("Office PC")
+  expect(html).toContain("Offline")
+  expect(html).toContain("Paused")
+  expect(html).not.toContain("Pending")
+  expect(html.match(/target="_top"/g)).toHaveLength(2)
+  expect(Array.from(html.matchAll(/href="[^"]+"/g), m => m[0])).toEqual([personal, other].map(item => `href="${item.url}/_connect/login"`))
 })
 
 test("same-name shares on different computers keep distinct labels and links", () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { randomUUID } from "node:crypto"
@@ -29,10 +29,10 @@ function setup(root: string) {
   const updates: string[] = []
   const open = () => new WorkspaceEvents(root, id => updates.push(id))
   let events = open()
-  const state = { binding, online:true, description:summary, collaboration:choice().collaboration, launch:true }
+  const state = { binding, online:true, description:summary, collaboration:choice().collaboration, launch:true, owned:false, browse:false, delivery:true }
   const source = {projectId:"local"}
   const context = {ownerSession:true,root:randomUUID(),chain:["local"]}
-  const store = {requireChat:()=>source,getChat:()=>source,getProject:()=>({})}
+  const store = {requireChat:()=>source,getChat:()=>source,getProject:()=>({id:"local",localPath:root})}
   const agent = { workspaceContext:()=>context,canContinueDelegation:()=>true,send:()=>{if(!state.launch) throw Error("launch failed")} }
   const submits: Record<string,unknown>[] = []
   const followups = {track(){},plan:()=>true,accepted(){}}
@@ -40,15 +40,20 @@ function setup(root: string) {
   const remote = async (input:Record<string,unknown>) => {
     requests++
     if (!state.online) throw Error("Offline")
+    if (input.operation==="catalog" && state.owned) return Response.json({
+      computers:[{hostId:target.hostId,hostName:"Machine",online:true,status:"available",workspaces:[
+        {workspaceId:target.workspaceId,workspaceName:"Reports",collaboration:state.collaboration,taskUploads:1},
+      ]}],textDelivery:1,sharedWorkspaces:[],
+    })
     if (input.operation==="catalog") return Response.json({
       computers:[],textDelivery:1,sharedWorkspaces:[{
         ...target,hostName:"Machine",workspaceName:"Reports",online:true,teamAt:1,
-        teamDelivery:1,description:state.description,collaboration:state.collaboration,
+        ...(state.delivery?{teamDelivery:1}:{}),taskUploads:1,description:state.description,collaboration:state.collaboration,
       }],
     })
     if (input.operation==="collaborate") {
       expect(input).not.toHaveProperty("text")
-      return Response.json({expires:Date.now()+COLLABORATION_MS})
+      return Response.json({expires:Date.now()+COLLABORATION_MS,...(state.browse?{browse:1}:{})})
     }
     if (input.operation!=="submit") throw Error("Unexpected operation")
     submits.push(input)
@@ -56,9 +61,77 @@ function setup(root: string) {
   }
   const tools = () => new DelegationTools(agent as any,store as any,events,null!,null!,()=>0,remote,
     followups as any,()=>true,()=>state.binding)
-  return { state, submits, tools, updates, requests:()=>requests, db:()=>events.db,
+  return { root, state, submits, tools, updates, requests:()=>requests, db:()=>events.db,
     restart(){events.db.close();events = open();return tools()} }
 }
+
+test("result handoffs reject task-only grants and lose approval on disconnect",async()=>{
+  await fixture(async f=>{
+    const d=f.tools()
+    const send=(fields:object)=>d.call(chat,"submit_task",{...target,text:"Hand off",requestId:randomUUID(),...fields})
+    for (const owned of [false,true]) {
+      f.state.owned=owned
+      f.state.browse=false
+      const grant=choice()
+      await d.authorize(chat,grant)
+      for (const args of [{returnFiles:true},{resultPaths:["candidate.txt"]}])
+        await expect(send(args)).rejects.toThrow("File handoff")
+      expect(d.selection.proposal(chat)).toBeNull()
+      d.disconnect(chat,{disconnect:grant.requestId})
+    }
+    f.state.browse=true
+    const grant=choice()
+    await d.authorize(chat,grant)
+    const pending=send({returnFiles:true})
+    for (let i=0;i<50 && !d.selection.proposal(chat);i++) await Bun.sleep(5)
+    const proposal=d.selection.proposal(chat)!
+    expect(proposal.scope).toContain("return up to 10 MiB")
+    d.disconnect(chat,{disconnect:grant.requestId})
+    await expect(pending).rejects.toThrow("Nothing was sent")
+    await d.authorize(chat,choice())
+    expect(()=>d.selection.answer(chat,proposal.id,true)).toThrow("Confirmation expired")
+    expect(f.submits).toHaveLength(0)
+  })
+})
+
+test("shared file handoffs require full current consent, a visible warning and owner approval",async()=>{
+  await fixture(async f=>{
+    const d=f.tools()
+    f.state.browse=true
+    const pick=choice()
+    await d.authorize(chat,pick)
+    writeFileSync(join(f.root,"candidate.txt"),"test")
+    const send=()=>d.call(chat,"submit_task",{...target,text:"Hand off",requestId:randomUUID(),
+      resultPaths:["candidate.txt"],returnFiles:true})
+    f.state.delivery=false
+    await expect(send()).rejects.toThrow("automatic delivery")
+    for(const fields of [{resultPaths:["candidate.txt"]},{returnFiles:true}])
+      await expect(d.call(chat,"submit_task",{...target,text:"Files",requestId:randomUUID(),...fields})).rejects.toThrow("automatic delivery")
+    expect(d.selection.proposal(chat)).toBeNull()
+    f.state.delivery=true
+    for(const allow of [false,true]){
+      const pending=send()
+      for(let i=0;i<200 && !d.selection.proposal(chat);i++) await Bun.sleep(5)
+      const proposal=d.selection.proposal(chat)!
+      expect(proposal.label).toBe(pick.label)
+      expect(proposal.scope).toContain("Shared workspace · Members may see")
+      expect(proposal.scope).toContain("candidate.txt")
+      expect(proposal.scope).toContain("4 bytes")
+      expect(proposal.scope).toContain("return up to 10 MiB")
+      expect(f.submits).toHaveLength(0)
+      d.selection.answer(chat,proposal.id,allow)
+      if (allow) await pending
+      else await expect(pending).rejects.toThrow("Nothing was sent")
+    }
+    expect(f.submits).toHaveLength(1)
+    expect(f.submits[0]).toMatchObject({collaboration:pick.requestId,watchShared:true,resultHandoff:true,returnFiles:true,textOnly:false})
+    expect(f.submits[0]).not.toHaveProperty("resultPaths")
+    f.state.collaboration="d".repeat(64)
+    await expect(send()).rejects.toThrow("Workspace authorization changed")
+    expect(d.selection.activeRequest(chat)).toBeUndefined()
+    expect(f.submits).toHaveLength(1)
+  })
+})
 
 test("workspace notifications reflect committed selection, confirmation and revocation, never routine reads", async () => {
   await fixture(async f => {
@@ -249,4 +322,30 @@ test("recent shared workspaces survive disconnect without restoring access or by
     expect(recent()).toEqual([])
     expect(after.selection.connection(chat)).toBeUndefined()
   })
+})
+
+test("a source-only turn keeps its original host and workspace when paging or downloading", async () => {
+  const root = mkdtempSync(join(tmpdir(), "stillon-source-"))
+  const events = new WorkspaceEvents(root)
+  const context = { fileSource: target.hostId + ":" + target.workspaceId }
+  const agent = { workspaceContext: () => context }
+  const store = { requireChat: () => ({ projectId: "local" }), getProject: () => ({ localPath: root }) }
+  const sent: Record<string, unknown>[] = []
+  const tools = new DelegationTools(agent as any, store as any, events, null!, null!, () => 0, async input => {
+    sent.push(input)
+    return Response.json({ entries: [], nextOffset: null })
+  }, null!, () => true)
+  try {
+    for (const wrong of [{ hostId: binding }, { workspaceId: "different" }, { hostId: undefined }]) {
+      await expect(tools.call(chat, "list_files", { ...target, ...wrong })).rejects.toThrow("Source workspace only")
+      await expect(tools.call(chat, "download_file", { ...target, ...wrong, name: "file", fileRef: "ref" }))
+        .rejects.toThrow("Source workspace only")
+    }
+    await tools.call(chat, "list_files", { ...target, path: ".\\集\\子目录", query: "甲.1", offset: 30 })
+    expect(sent).toEqual([{ operation: "files", chat, ...target, view: "tree", path: "集/子目录", query: "甲.1", offset: 30 }])
+    expect(events.db.query("SELECT count(*) AS n FROM workspace_file_turn").get()).toEqual({ n: 0 })
+  } finally {
+    events.db.close()
+    rmSync(root, { recursive: true, force: true })
+  }
 })

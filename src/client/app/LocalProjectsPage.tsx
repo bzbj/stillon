@@ -69,7 +69,7 @@ export function LocalProjectsPage() {
         selectedProject={selectedProject}
         composeKey={!panel ? location.key : undefined}
         setupAction={!guest && project && state.appSettings && state.sidebarReady &&
-          <WorkspaceSetup key={project.groupKey} project={project} setup={setup} organize={organize} socket={state.socket} onEnabled={() => show("schedules")} onRun={state.handleRunQuickCommand}
+          <WorkspaceSetup key={project.groupKey} project={project} setup={setup} organize={organize} onRun={state.handleRunQuickCommand}
             disabled={state.quickCommandStarting || state.isStartingNewConversation || !state.composerPreferencesReady} />}
         onDispatch={dispatchWorkspace}
         onSelectedProjectChange={(projectId) => setSearchParams({ workspace: projectId }, { replace: true })}

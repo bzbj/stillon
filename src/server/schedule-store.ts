@@ -31,7 +31,7 @@ export class ScheduleStore {
     } catch (error) { this.guard?.close(); this.db.close(); throw error }
   }
   private requireWriter() { if (!this.writable) throw new Error("Another StillOn process owns this scheduler") }
-  operationReceipt(id: string, payload: string) {
+  private operationReceipt(id: string, payload: string) {
     this.requireWriter()
     const old = this.db.query<{ payload: string; result: string }, [string]>("SELECT payload,result FROM operation WHERE id=?").get(id)
     if (old) {

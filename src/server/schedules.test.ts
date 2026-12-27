@@ -25,6 +25,31 @@ async function fixture(start: (schedule: Schedule, run: ScheduleRun) => Promise<
 }
 function create(f: Awaited<ReturnType<typeof fixture>>, extra = {}) { return f.service.execute("set_schedule", { message: "Report project status", inMinutes: 1, ...extra }, f.context) as Schedule }
 
+test("existing Dreaming reviews keep their schedule and run once when due", async () => {
+  const started: Schedule[] = []
+  const f = await fixture(async (schedule, run) => {
+    started.push(schedule)
+    return { status: "started", agentRunId: run.id }
+  })
+  const preset = () => f.store.operation(`${f.project.id}:dreaming-ui:${crypto.randomUUID()}`, "{}", () =>
+    create(f, { name: "Dreaming", message: "Review one changed topic.", inMinutes: undefined,
+      dailyAt: "02:00", weekdays: [0], timeZone: "Asia/Singapore" })) as Schedule
+  const active = preset()
+  const paused = f.service.execute("set_schedule", { scheduleId: preset().id, enabled: false }, f.context) as Schedule
+  f.service.start()
+  expect(f.store.get(active.id)).toEqual(active)
+  expect(started).toHaveLength(0)
+
+  const week = 7 * 86400000
+  f.advance(week)
+  await f.service.tick()
+  await f.service.tick()
+  expect(started).toEqual([active])
+  expect(f.store.get(active.id)).toMatchObject({ enabled: true, nextRunAt: active.nextRunAt! + week })
+  expect(f.store.get(paused.id)).toEqual(paused)
+  expect(f.store.runs(f.project.id)).toHaveLength(1)
+})
+
 test("workspace ownership is separate from target chat; scope cannot cross workspaces", async () => {
   const f = await fixture(); create(f); create(f, { name: "Second", chatId: f.secondChat.id })
   expect(f.service.snapshot(f.project.id).schedules).toHaveLength(2)

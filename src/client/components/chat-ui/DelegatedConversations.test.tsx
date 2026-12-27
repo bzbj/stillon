@@ -128,3 +128,22 @@ test("unknown workspace actions have a plain, visible summary without task contr
   const withFiles = renderToStaticMarkup(<WorkspaceReply chat="source" item={{card:{...task,files:["Quote.xlsx"]}}} />)
   expect(withFiles).toContain("Quote.xlsx")
 })
+
+test("file delivery receipts stay separate from a worker reply and an unverified send",()=>{
+  const view=(change:Partial<TaskCard>)=>renderToStaticMarkup(<WorkspaceReply chat="source" item={{card:{...task,...change}}}/>)
+  const sent=view({files:["Notes.zip"]})
+  expect(sent).toContain("Sent to")
+  expect(sent).not.toContain("Verified")
+  const sha256="b".repeat(64)
+  const verified=view({files:["Notes.zip"],verified:[{name:"Notes.zip",size:128,sha256}]})
+  expect(verified).toContain("Verified by")
+  expect(verified).not.toContain("Saved here")
+  const file={name:"Draft.v1.txt",bytes:64,sha256,path:"./.stillon/uploads/local.txt",url:"/api/projects/p/uploads/local.txt/content?download=1"}
+  const partial=view({resultFiles:[file],resultError:"verification · HASH_MISMATCH"})
+  expect(partial.split("</summary>")[0]).toContain("File delivery incomplete")
+  expect(partial).toContain("Retry files")
+  expect(partial).toContain(file.url)
+  const all=view({resultFiles:[file]})
+  expect(all).toContain("Saved here")
+  expect(all).not.toContain("Retry files")
+})
