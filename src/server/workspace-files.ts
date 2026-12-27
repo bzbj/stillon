@@ -136,6 +136,14 @@ export async function withTransferredFiles<T>(project:Project,transfer:Transfer,
       attachments.push(saved)
       offset+=file.size
     }
+    // The upload digest describes the input bytes. Confirm the actual saved
+    // files against the signed manifest before launching the task.
+    for (const [index,saved] of attachments.entries()) {
+      if (!valid()) throw Error("ACCESS_EXPIRED")
+      const expected=files[index]!
+      const stored=await snapshotFile(saved.absolutePath,expected.size,expected.size)
+      if (digest(stored)!==expected.sha256) throw Error("ATTACHMENT_VERIFICATION_FAILED")
+    }
     if (!valid()) throw Error("ACCESS_EXPIRED")
     return await send(attachments)
   } catch (error) {

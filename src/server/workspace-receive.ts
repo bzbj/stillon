@@ -9,6 +9,7 @@ const taskBody=z.object({
   op:z.string().regex(/^\d{13}-[\w-]{16,80}$/), text:z.string().trim().min(1).max(12000),
   member:z.string().regex(/^[a-f0-9]{32}$/).optional(),epoch:z.string().uuid().optional(),
   chatId:z.string().min(1).max(256).optional(),provider:z.enum(["claude","codex"]).optional(),
+  resultGrant:z.string().regex(/^[a-f0-9]{64}$/).optional(),
   files:z.union([manifest,z.tuple([])])
 }).strict()
 
@@ -20,26 +21,30 @@ export async function receiveWorkspaceTask(req:Request,expected:string,workspace
   const packet=await unpack(req,expected).catch(()=>null)
   const parsed=taskBody.safeParse(packet?.metadata)
   if(!packet || !parsed.success)return failed(400)
-  const {op:id,files,member,epoch,text,chatId,provider}=parsed.data
-  if(shared ? (!member || !epoch || provider) : (member || epoch))return failed(403)
-  // Only a signed shared continuation may use a task packet without uploads.
-  if(!files.length && (!shared || !chatId || packet.bytes.length)) return failed(403)
+  const {op:id,files,member,epoch,text,chatId,provider,resultGrant}=parsed.data
+  if(shared ? (!member || !epoch || provider || resultGrant) : (member || epoch))return failed(403)
+  // A signed owner result request also needs the packet to bind its return scope.
+  if(!files.length && ((!resultGrant && (!shared || !chatId)) || packet.bytes.length)) return failed(403)
   const project=store.getProject(workspace)
   const valid=()=>!req.signal.aborted && !!project && store.getProject(workspace)?.localPath===project.localPath &&
     (!chatId || (store.getChat(chatId)?.projectId===workspace && !store.getChat(chatId)?.archivedAt)) && allowed(member,epoch,!!chatId)
   if(!project || !valid())return failed(403)
   const command={type:"chat.send" as const,projectId:workspace,content:text,provider,chatId,requireIdle:true}
   try {
-    const receipt={...command,files,member,epoch}
+    const receipt={...command,files,member,epoch,resultGrant}
     const prior=receipts.begin(owner,id,receipt)
     if(prior)return prior.type==="ack"?Response.json(prior.result):failed(409)
   } catch {return failed(409)}
   try {
-    const access={schedules:false,sharedAgentTask:shared}
+    const access={schedules:false,sharedAgentTask:shared,...(resultGrant ? {
+      delegation:{chain:[workspace],root:id,pending:{count:0},resultGrant}
+    } : {})}
     const sent=files.length ? await withTransferredFiles(project,{files,bytes:packet.bytes},valid,attachments=>
       agent.send({...command,attachments},access)) : await agent.send(command,access)
     if(!("runId" in sent) || !sent.runId)throw Error("TASK_SUBMIT_UNCONFIRMED")
-    const result={chatId:sent.chatId,runId:sent.runId}
+    // Replay this exact receipt on identical retries, including older
+    // receipts that predate the read-back check and carry no marker.
+    const result={chatId:sent.chatId,runId:sent.runId,...(files.length ? {verifiedFiles:1} : {})}
     receipts.finish(owner,{v:1,type:"ack",id,result})
     return Response.json(result)
   } catch {

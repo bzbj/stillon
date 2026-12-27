@@ -76,7 +76,7 @@ export async function agentOperation(
   receipts: RemoteOperations,
   caller: string,
   conversations: boolean,
-  parent?: { chat: string; context: Delegation; valid: () => boolean },
+  parent?: { chat: string; resultGrant?:string; context: Delegation; valid: () => boolean },
   transfer?: Transfer,
 ) {
   const route = url.pathname.slice("/api/agent/v1/".length)
@@ -168,7 +168,7 @@ export async function agentOperation(
     if (selected && !conversations) return reply({error:"CONVERSATION_ACCESS_REQUIRED"},403)
     if (selected && continueTaskId) return reply({error:"INVALID_TASK"},400)
     const id = randomUUID()
-    const fingerprint = digest(JSON.stringify([workspaceId, text, provider, ...(transfer?[transfer.files]:[]), ...(selected ? [{conversationId:selected}] : continueTaskId ? [continueTaskId] : [])])).toString("hex")
+    const fingerprint = digest(JSON.stringify([workspaceId, text, provider, ...(transfer?[transfer.files]:[]), ...(parent?.resultGrant ? [{resultGrant:parent.resultGrant}] : []), ...(selected ? [{conversationId:selected}] : continueTaskId ? [continueTaskId] : [])])).toString("hex")
     const task = events.reserveTask(caller, id, requestId, workspaceId, fingerprint)
     if (task.fingerprint !== fingerprint) return reply({ error: "TASK_REQUEST_CONFLICT" }, 409)
     let chatId: string | undefined
@@ -196,11 +196,11 @@ export async function agentOperation(
         const sent = parent
           ? transfer ? await withTransferredFiles(store.getProject(workspaceId)!,transfer,
               ()=>parent.valid() && !!store.getProject(workspaceId),
-              attachments=>agent.delegate(parent.chat,parent.context,{...command,attachments}))
-            : await agent.delegate(parent.chat, parent.context, command)
+              attachments=>agent.delegate(parent.chat,parent.context,{...command,attachments},parent.resultGrant))
+            : await agent.delegate(parent.chat, parent.context, command,parent.resultGrant)
           : await agent.send(command)
         if (!("runId" in sent) || !sent.runId) return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
-        events.acceptTask(id, sent.chatId, sent.runId)
+        events.acceptTask(id, sent.chatId, sent.runId, !!transfer)
         if (parent) events.inboxChanged(sent.chatId)
       } catch (error) {
         if (error instanceof DelegationBusyError) {
@@ -211,7 +211,8 @@ export async function agentOperation(
       }
     } else if (!task.run) return reply({ error: "TASK_SUBMIT_UNCONFIRMED" }, 409)
     const accepted = events.taskResult(caller, task.id, () => [])
-    return reply({ taskId: task.id, ...(parent && accepted ? { conversationUrl: "/chat/" + encodeURIComponent(accepted.chat) } : {}) }, 202)
+    return reply({ taskId: task.id, ...(parent && accepted ? { conversationUrl: "/chat/" + encodeURIComponent(accepted.chat) } : {}),
+      ...(transfer && events.filesVerified(task.id) ? {verifiedFiles:1} : {}) }, 202)
   }
   if (req.method === "GET" && route.startsWith("tasks/")) {
     const taskId = route.slice(6)

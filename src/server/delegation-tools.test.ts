@@ -251,7 +251,8 @@ test("owner tools delegate through two workspaces and verify a file without loca
     }
     const child = await call("A","submit_task",selectedFile)
     expect(child.attachments).toEqual(["quote.csv"])
-    expect((await call("A","submit_task",selectedFile)).taskId).toBe(child.taskId)
+    expect(child.verifiedFiles).toBe(1)
+    expect(await call("A","submit_task",selectedFile)).toMatchObject({taskId:child.taskId,verifiedFiles:1})
     await expect(call("A","submit_task",{...selectedFile,attachmentIds:[memo.id]})).rejects.toThrow()
     expect(await readdir(received)).toEqual(["quote.csv"])
     expect(await readFile(path.join(received,"quote.csv"),"utf8")).toBe("quote.csv")
@@ -405,6 +406,7 @@ test("owner tools delegate through two workspaces and verify a file without loca
     expect((await choose({proposal:proposal.id,allow:true})).ok).toBe(true)
     const sentPackage=await sending
     expect(sentPackage.attachments).toEqual(["交接.一.txt"])
+    expect(sentPackage.verifiedFiles).toBe(1)
     expect(await readFile(path.join(received,"交接.一.txt"),"utf8")).toBe("frozen")
     finish.at(-1)!()
     await status(sentPackage.taskId,2)

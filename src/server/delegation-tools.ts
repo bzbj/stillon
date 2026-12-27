@@ -600,12 +600,15 @@ export class DelegationTools {
             if (session && !previouslySent)
               this.selection.renew(chat,session.request,data.hostId ? receipt.collaborationExpires : Date.now()+COLLABORATION_MS)
             this.events.recordDelegation(chat,data.requestId,taskId,receipt.conversationUrl ?? (localTask ? "/chat/"+encodeURIComponent(localTask.chat) : null))
+            if (transfer && receipt.verifiedFiles===1) this.followups.verified(chat,data.requestId,transfer.files)
             const enabled=!data.hostId || receipt.delivery==="async"
             this.followups.accepted(chat,data.requestId,enabled)
             this.events.inboxChanged(chat)
             if(team && !enabled) return {taskId,delivery:"manual",instruction:"This connection needs manual tracking. Poll get_task until complete or input_required."}
             if(grant || followUp || team){
-              return {taskId,...(transfer?{attachments:transfer.files.map(f=>f.name)}:{}),delivery:enabled?"async":"manual",...(enabled?{followUp:modeRequested}:{})}
+              return {taskId,...(transfer?{attachments:transfer.files.map(f=>f.name)}:{}),
+                ...(transfer && receipt.verifiedFiles===1 ? {verifiedFiles:1} : {}),
+                delivery:enabled?"async":"manual",...(enabled?{followUp:modeRequested}:{})}
             }
             return {taskId}
           } catch (error) {

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { existsSync, writeFileSync } from "node:fs"
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile, symlink, link } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -99,6 +100,26 @@ test("only matching, unchanged uploads can cross workspaces and failed launches 
   } finally {await rm(project.localPath,{recursive:true,force:true})}
 })
 
+test("a modified destination fails read-back and rolls back the whole batch before launch",async()=>{
+  const project={id:"target",localPath:await mkdtemp(join(tmpdir(),"task-readback-"))}
+  const dir=getProjectUploadDir(project.localPath)
+  const second=join(dir,"another.csv")
+  let changed=false, launched=false
+  try {
+    const batch={files:[item,{...item,name:"another.csv"}],bytes:Buffer.concat([bytes,bytes])}
+    await expect(withTransferredFiles(project,batch,()=>{
+      if (!changed && existsSync(second)) {
+        writeFileSync(second,Buffer.alloc(bytes.length))
+        changed=true
+      }
+      return true
+    },async()=>{launched=true})).rejects.toThrow("ATTACHMENT_VERIFICATION_FAILED")
+    expect(changed).toBe(true)
+    expect(launched).toBe(false)
+    expect(await readdir(dir)).toEqual([])
+  } finally {await rm(project.localPath,{recursive:true,force:true})}
+})
+
 test("file task receipts survive retries without duplicating files or granting a shared continuation",async()=>{
   const project={id:"target",localPath:await mkdtemp(join(tmpdir(),"task-retry-"))}
   const receipts=new RemoteOperations(project.localPath)
@@ -128,8 +149,15 @@ test("file task receipts survive retries without duplicating files or granting a
       expect((await submit({chatId},true,true)).status).toBe(403)
     }
     expect((await submit({epoch:crypto.randomUUID()})).status).toBe(403)
-    expect((await submit()).status).toBe(200)
-    expect((await submit()).status).toBe(200)
+    const ack={chatId:"chat",runId:"run",verifiedFiles:1}
+    expect(await (await submit()).json()).toEqual(ack)
+    expect(await (await submit()).json()).toEqual(ack)
+    const oldId=Date.now()+"-"+crypto.randomUUID()
+    const oldAck={chatId:"old",runId:"earlier"}
+    receipts.begin("binding",oldId,{type:"chat.send",projectId:project.id,content:task.text,requireIdle:true,
+      files:[item],member:task.member,epoch:task.epoch} as any)
+    receipts.finish("binding",{v:1,type:"ack",id:oldId,result:oldAck})
+    expect(await (await submit({op:oldId})).json()).toEqual(oldAck)
     expect((await submit({text:"Changed"})).status).toBe(409)
     expect((await submit({},false)).status).toBe(403)
     expect(calls).toBe(1)
