@@ -1,6 +1,6 @@
 import { z } from "zod"
-import { manifest, unpack } from "./workspace-packet"
-import { withTransferredFiles } from "./workspace-files"
+import { attachmentRejection, manifest, unpack } from "./workspace-packet"
+import { AttachmentRejection, withTransferredFiles } from "./workspace-files"
 import type { RemoteOperations } from "./connect/operations"
 import type { AgentCoordinator } from "./agent"
 import type { EventStore } from "./event-store"
@@ -33,7 +33,11 @@ export async function receiveWorkspaceTask(req:Request,expected:string,workspace
   try {
     const receipt={...command,files,member,epoch,resultGrant}
     const prior=receipts.begin(owner,id,receipt)
-    if(prior)return prior.type==="ack"?Response.json(prior.result):failed(409)
+    if(prior) {
+      if (prior.type==="ack") return Response.json(prior.result)
+      const code=attachmentRejection.safeParse(prior.type==="error" ? prior.message : undefined)
+      return code.success ? Response.json({error:code.data},{status:409}) : failed(409)
+    }
   } catch {return failed(409)}
   try {
     const access={schedules:false,sharedAgentTask:shared,...(resultGrant ? {
@@ -47,7 +51,11 @@ export async function receiveWorkspaceTask(req:Request,expected:string,workspace
     const result={chatId:sent.chatId,runId:sent.runId,...(files.length ? {verifiedFiles:1} : {})}
     receipts.finish(owner,{v:1,type:"ack",id,result})
     return Response.json(result)
-  } catch {
+  } catch (error) {
+    if (error instanceof AttachmentRejection) {
+      receipts.finish(owner,{v:1,type:"error",id,message:error.code})
+      return Response.json({error:error.code},{status:409})
+    }
     receipts.finish(owner,{v:1,type:"error",id,message:"ATTACHMENT_TASK_UNAVAILABLE"})
     return failed(409)
   }

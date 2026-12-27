@@ -1,4 +1,4 @@
-import { withTransferredFiles } from "./workspace-files"
+import { AttachmentRejection, withTransferredFiles } from "./workspace-files"
 import type { Transfer } from "./workspace-packet"
 import { workspaceCatalog } from "./workspace-description"
 import { conversationId, controlInput, controlCommand, messagesInput, listInput } from "./conversation-api"
@@ -203,6 +203,10 @@ export async function agentOperation(
         events.acceptTask(id, sent.chatId, sent.runId, !!transfer)
         if (parent) events.inboxChanged(sent.chatId)
       } catch (error) {
+        if (error instanceof AttachmentRejection) {
+          events.releaseUnstartedTask(id)
+          return reply({error:error.code},409)
+        }
         if (error instanceof DelegationBusyError) {
           events.releaseUnstartedTask(id)
           return reply({ error: error.message }, 429)

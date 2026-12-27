@@ -164,3 +164,29 @@ test("file task receipts survive retries without duplicating files or granting a
     expect(await readdir(getProjectUploadDir(project.localPath))).toEqual([item.name])
   }finally{receipts.close();await rm(project.localPath,{recursive:true,force:true})}
 })
+
+test("receiver exposes only safe pre-launch stages and keeps the original failed receipt",async()=>{
+  const project={id:"dest",localPath:await mkdtemp(join(tmpdir(),"save-fail-"))}
+  const receipts=new RemoteOperations(project.localPath)
+  let calls=0
+  const op=()=>Date.now()+"-"+crypto.randomUUID()
+  const submit=async (id:string,payload=bytes)=>{
+    const packet=pack({op:id,text:"Synthetic",files:[item]},payload)
+    const res=await receiveWorkspaceTask(request(packet),digest(packet),project.id,"owner",false,()=>true,
+      {getProject:()=>project} as any,{send:()=>{calls++;throw Error("private details")}} as any,receipts)
+    expect(res.status).toBe(409)
+    return res.json()
+  }
+  try {
+    const blocked=op()
+    await writeFile(join(project.localPath,".stillon"),"block uploads")
+    expect(await submit(blocked)).toEqual({error:"ATTACHMENT_SAVE_FAILED"})
+    await rm(join(project.localPath,".stillon"))
+    expect(await submit(blocked)).toEqual({error:"ATTACHMENT_SAVE_FAILED"})
+    expect(await submit(op(),Buffer.alloc(item.size))).toEqual({error:"ATTACHMENT_VERIFICATION_FAILED"})
+    expect(calls).toBe(0)
+    expect(await submit(op())).toEqual({error:"ATTACHMENT_TASK_UNAVAILABLE"})
+    expect(calls).toBe(1)
+    expect(await readdir(getProjectUploadDir(project.localPath))).toEqual([])
+  }finally{receipts.close();await rm(project.localPath,{recursive:true,force:true})}
+})

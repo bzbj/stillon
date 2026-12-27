@@ -8,7 +8,7 @@ import { WORKSPACE_FILE_COUNT, WORKSPACE_FILE_LIMIT } from "../shared/workspace-
 import { getProjectUploadDir } from "./paths"
 import { createIgnoreFilter, treeDirectoryPath } from "./project-tree"
 import { persistProjectUpload } from "./uploads"
-import { checkTransfer, digest, transferName, type Transfer } from "./workspace-packet"
+import { type attachmentRejection, checkTransfer, digest, transferName, type Transfer } from "./workspace-packet"
 
 type Project = {id:string;localPath:string}
 export const uploadRefs=z.array(z.object({
@@ -119,32 +119,41 @@ export async function readUploads(project:Project,attachments:ChatAttachment[]):
   return {files,bytes:Buffer.concat(chunks)}
 }
 
+export class AttachmentRejection extends Error {
+  constructor(readonly code:z.infer<typeof attachmentRejection>) { super(code) }
+}
+
 // Only the receiving computer creates attachment paths. Roll back this batch
 // if consent changes, a write fails or the agent rejects the message.
 export async function withTransferredFiles<T>(project:Project,transfer:Transfer,
   valid:()=>boolean,send:(attachments:ChatAttachment[])=>Promise<T>) {
-  const {files,bytes}=checkTransfer(transfer.files,transfer.bytes)
-  if (!valid()) throw Error("ACCESS_EXPIRED")
-  const {root}=await uploadDirectory(project,true)
+  let checked:Transfer
+  try { checked=checkTransfer(transfer.files,transfer.bytes) }
+  catch { throw new AttachmentRejection("ATTACHMENT_VERIFICATION_FAILED") }
+  const {files,bytes}=checked
+  const authorize=()=>{ if (!valid()) throw new AttachmentRejection("ATTACHMENT_ACCESS_EXPIRED") }
+  authorize()
+  const {root}=await uploadDirectory(project,true).catch(()=>{throw new AttachmentRejection("ATTACHMENT_SAVE_FAILED")})
   const attachments:ChatAttachment[]=[]
   let offset=0
   try {
     for (const file of files) {
-      if (!valid()) throw Error("ACCESS_EXPIRED")
+      authorize()
       const saved=await persistProjectUpload({localPath:root,projectId:project.id,
         fileName:file.name,bytes:bytes.subarray(offset,offset+file.size)})
+        .catch(()=>{throw new AttachmentRejection("ATTACHMENT_SAVE_FAILED")})
       attachments.push(saved)
       offset+=file.size
     }
     // The upload digest describes the input bytes. Confirm the actual saved
     // files against the signed manifest before launching the task.
     for (const [index,saved] of attachments.entries()) {
-      if (!valid()) throw Error("ACCESS_EXPIRED")
+      authorize()
       const expected=files[index]!
-      const stored=await snapshotFile(saved.absolutePath,expected.size,expected.size)
-      if (digest(stored)!==expected.sha256) throw Error("ATTACHMENT_VERIFICATION_FAILED")
+      const stored=await snapshotFile(saved.absolutePath,expected.size,expected.size).catch(()=>null)
+      if (!stored || digest(stored)!==expected.sha256) throw new AttachmentRejection("ATTACHMENT_VERIFICATION_FAILED")
     }
-    if (!valid()) throw Error("ACCESS_EXPIRED")
+    authorize()
     return await send(attachments)
   } catch (error) {
     await Promise.allSettled(attachments.map(a=>unlink(a.absolutePath)))

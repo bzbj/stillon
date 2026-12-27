@@ -1,5 +1,5 @@
 import { readResultFiles, readUploads, resolveUploads, uploadRefs } from "./workspace-files"
-import type { Transfer } from "./workspace-packet"
+import { attachmentRejection, type Transfer } from "./workspace-packet"
 import { codexEffortSchema } from "../shared/codex-model-policy"
 import { CLAUDE_PERMISSION_OPTIONS, CODEX_PERMISSION_OPTIONS, CLAUDE_REASONING_OPTIONS } from "../shared/types"
 import { COLLABORATION_MS, WORKSPACE_FILE_COUNT } from "../shared/workspace-target"
@@ -612,6 +612,12 @@ export class DelegationTools {
             }
             return {taskId}
           } catch (error) {
+            const rejected=attachmentRejection.safeParse(error instanceof Error ? error.message : undefined)
+            if (rejected.success && !this.events.db.query(
+              "SELECT 1 FROM delegation_turn WHERE parent=? AND request=? AND task IS NOT NULL"
+            ).get(chat,data.requestId)) {
+              this.events.recordActivity(chat,targetLabel,"Files rejected before task launch · "+rejected.data,data.requestId)
+            }
             if (session && error instanceof Error && error.message === "COLLABORATION_EXPIRED") {
               this.selection.retire(chat, {only: session.request})
               throw Error("Workspace authorization expired. Select the workspace again.")

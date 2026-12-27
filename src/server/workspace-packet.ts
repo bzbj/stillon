@@ -5,6 +5,8 @@ import { WORKSPACE_FILE_LIMIT, WORKSPACE_FILE_COUNT } from "../shared/workspace-
 // The signed envelope includes names, lengths and content hashes, never host
 // paths. Binary data follows the JSON line, outside the control protocol.
 export const packetType = "application/vnd.stillon.workspace-files"
+// Safe pre-launch failures. Never propagate an executor exception or a path.
+export const attachmentRejection = z.enum(["ATTACHMENT_SAVE_FAILED","ATTACHMENT_VERIFICATION_FAILED","ATTACHMENT_ACCESS_EXPIRED"])
 const metadataLimit = 256 * 1024
 export const transferName = z.string().min(1).max(255)
   .refine(name => !/[\\/\u0000-\u001f\u007f]/.test(name) && name!=="." && name!=="..")
