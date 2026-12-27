@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test"
-import { mkdtemp, readdir, readFile, rm, writeFile, symlink, link } from "node:fs/promises"
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile, symlink, link } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { WORKSPACE_FILE_LIMIT } from "../shared/workspace-target"
 import { getProjectUploadDir } from "./paths"
 import { persistProjectUpload } from "./uploads"
 import { digest, checkTransfer, manifest, pack, packetType, unpack } from "./workspace-packet"
-import { readUploads, withTransferredFiles } from "./workspace-files"
+import { readResultFiles, readUploads, withTransferredFiles } from "./workspace-files"
 import { RemoteOperations } from "./connect/operations"
 import { receiveWorkspaceTask } from "./workspace-receive"
 
@@ -14,6 +14,55 @@ const bytes=Buffer.from("quarterly report")
 const item={name:"报告.csv",size:bytes.length,sha256:digest(bytes)}
 const transfer={bytes,files:[item]}
 const request=(body:Buffer)=>new Request("http://127.0.0.1/",{method:"POST",body:new Uint8Array(body),headers:{"content-type":packetType}})
+test("workspace results freeze visible files and enforce the same batch limits in both directions",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"task-result-"))
+  const project={id:"self",localPath:join(root,"source")}
+  try {
+    const folder=join(project.localPath,"输出","二级")
+    await mkdir(folder,{recursive:true})
+    const one=Buffer.alloc(4_700_000,1), two=Buffer.alloc(4_700_000,2), zip=Buffer.alloc(6_897_176,3)
+    const paths=["./输出/二级/合成.一.bin","输出\\二级\\合成.二.bin"]
+    await writeFile(join(folder,"合成.一.bin"),one)
+    await writeFile(join(folder,"合成.二.bin"),two)
+    await writeFile(join(project.localPath,"交接.版本.zip"),zip)
+    const batch=await readResultFiles(project,paths)
+    expect(batch.files).toEqual([
+      {name:"合成.一.bin",size:one.length,sha256:digest(one)},
+      {name:"合成.二.bin",size:two.length,sha256:digest(two)},
+    ])
+    expect((await readResultFiles(project,["交接.版本.zip"])).files[0]!.sha256).toBe(digest(zip))
+    await expect(readResultFiles(project,[...paths,"交接.版本.zip"])).rejects.toThrow("ATTACHMENTS_TOO_LARGE")
+    await writeFile(join(folder,"合成.一.bin"),"edited")
+    expect(digest(batch.bytes.subarray(0,one.length))).toBe(digest(one))
+    expect(digest(batch.bytes.subarray(one.length))).toBe(digest(two))
+  } finally {await rm(root,{recursive:true,force:true})}
+})
+
+test("workspace result selection rejects hidden, ignored, linked and ambiguous paths",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"task-result-"))
+  const project={id:"self",localPath:join(root,"source")}
+  try {
+    const source=project.localPath
+    await mkdir(join(source,"drafts"),{recursive:true})
+    await mkdir(join(source,".private"))
+    await mkdir(join(source,"public"))
+    await writeFile(join(source,".gitignore"),"drafts/\n")
+    await writeFile(join(source,"public",".gitignore"),"skip.txt\n")
+    for(const path of ["public/ok.txt","public/skip.txt","drafts/file",".private/file",".hidden","../outside"])
+      await writeFile(join(source,path),bytes)
+    await link(join(root,"outside"),join(source,"linked"))
+    const bad=[".hidden",".private/file","drafts/file","public/skip.txt","linked","../outside","..\\outside",
+      "public/ok.txt/","public","missing","C:\\file","\\\\unc\\share\\file","public/ok.txt:stream",join(source,"public/ok.txt")]
+    if(process.platform!=="win32"){
+      await symlink(join(source,"public"),join(source,"alias"))
+      await symlink(join(source,"public","ok.txt"),join(source,"indirect"))
+      bad.push("alias/ok.txt","indirect")
+    }
+    for(const input of [[],["public/ok.txt","public\\ok.txt"],...bad.map(file=>[file])])
+      await expect(readResultFiles(project,input)).rejects.toThrow("RESULT_FILE_UNAVAILABLE")
+  } finally {await rm(root,{recursive:true,force:true})}
+})
+
 test("transfer manifest checks content, count, combined bytes, names and framing",async()=>{
   expect(checkTransfer([item],bytes).files).toEqual([item])
   for (const name of ["..","./x","../test","/tmp/a","c:\\file","test\n.csv"])

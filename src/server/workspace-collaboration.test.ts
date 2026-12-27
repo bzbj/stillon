@@ -29,10 +29,10 @@ function setup(root: string) {
   const updates: string[] = []
   const open = () => new WorkspaceEvents(root, id => updates.push(id))
   let events = open()
-  const state = { binding, online:true, description:summary, collaboration:choice().collaboration, launch:true }
+  const state = { binding, online:true, description:summary, collaboration:choice().collaboration, launch:true, owned:false, browse:false }
   const source = {projectId:"local"}
   const context = {ownerSession:true,root:randomUUID(),chain:["local"]}
-  const store = {requireChat:()=>source,getChat:()=>source,getProject:()=>({})}
+  const store = {requireChat:()=>source,getChat:()=>source,getProject:()=>({id:"local",localPath:root})}
   const agent = { workspaceContext:()=>context,canContinueDelegation:()=>true,send:()=>{if(!state.launch) throw Error("launch failed")} }
   const submits: Record<string,unknown>[] = []
   const followups = {track(){},plan:()=>true,accepted(){}}
@@ -40,6 +40,11 @@ function setup(root: string) {
   const remote = async (input:Record<string,unknown>) => {
     requests++
     if (!state.online) throw Error("Offline")
+    if (input.operation==="catalog" && state.owned) return Response.json({
+      computers:[{hostId:target.hostId,hostName:"Machine",online:true,status:"available",workspaces:[
+        {workspaceId:target.workspaceId,workspaceName:"Reports",collaboration:state.collaboration,taskUploads:1},
+      ]}],textDelivery:1,sharedWorkspaces:[],
+    })
     if (input.operation==="catalog") return Response.json({
       computers:[],textDelivery:1,sharedWorkspaces:[{
         ...target,hostName:"Machine",workspaceName:"Reports",online:true,teamAt:1,
@@ -48,7 +53,7 @@ function setup(root: string) {
     })
     if (input.operation==="collaborate") {
       expect(input).not.toHaveProperty("text")
-      return Response.json({expires:Date.now()+COLLABORATION_MS})
+      return Response.json({expires:Date.now()+COLLABORATION_MS,...(state.browse?{browse:1}:{})})
     }
     if (input.operation!=="submit") throw Error("Unexpected operation")
     submits.push(input)
@@ -59,6 +64,35 @@ function setup(root: string) {
   return { state, submits, tools, updates, requests:()=>requests, db:()=>events.db,
     restart(){events.db.close();events = open();return tools()} }
 }
+
+test("result handoffs reject shared and text-only grants, and lose approval on disconnect",async()=>{
+  await fixture(async f=>{
+    const d=f.tools()
+    const send=(fields:object)=>d.call(chat,"submit_task",{...target,text:"Hand off",requestId:randomUUID(),...fields})
+    for (const owned of [false,true]) {
+      f.state.owned=owned
+      f.state.browse=!owned
+      const grant=choice()
+      await d.authorize(chat,grant)
+      for (const args of [{returnFiles:true},{resultPaths:["candidate.txt"]}])
+        await expect(send(args)).rejects.toThrow("File handoff")
+      expect(d.selection.proposal(chat)).toBeNull()
+      d.disconnect(chat,{disconnect:grant.requestId})
+    }
+    f.state.browse=true
+    const grant=choice()
+    await d.authorize(chat,grant)
+    const pending=send({returnFiles:true})
+    for (let i=0;i<50 && !d.selection.proposal(chat);i++) await Bun.sleep(5)
+    const proposal=d.selection.proposal(chat)!
+    expect(proposal.scope).toContain("return up to 10 MiB")
+    d.disconnect(chat,{disconnect:grant.requestId})
+    await expect(pending).rejects.toThrow("Nothing was sent")
+    await d.authorize(chat,choice())
+    expect(()=>d.selection.answer(chat,proposal.id,true)).toThrow("Confirmation expired")
+    expect(f.submits).toHaveLength(0)
+  })
+})
 
 test("workspace notifications reflect committed selection, confirmation and revocation, never routine reads", async () => {
   await fixture(async f => {
