@@ -143,7 +143,7 @@ export function delegationInstructions(fileSource?: string, grant?: import("../s
       : 'Submit ordinary tasks without reconfirmation using followUp:"resume".',
     handoff
       ? "Only if the user asks to send local work, use resultPaths instead of attachmentIds for visible workspace-relative files (up to 50 files, 10 MiB total). If the user asks for files back, set returnFiles:true and ask the other agent to call publish_results with its selected paths. StillOn shows one approval for the handoff. On denial or error stop, never resend as text." +
-        (grant.shared ? " Shared workspace members may see the task and files. File returns require automatic delivery." : "")
+        (grant.shared ? " Shared workspace members may see the task and files. File handoffs require automatic delivery." : "")
       : "No local workspace results or return files may be requested through submit_task.",
     "Read only what the task needs. Use query to find titles or filenames. Prefer known task and conversation IDs to listing. Fetch further pages only when needed.",
     "Task completion and returned paths do not confirm a file copy. For explicit browsing requests use list_files on the parent directory, then download_file with its exact fileRef. Report the receipt or the failed stage.",

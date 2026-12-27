@@ -346,8 +346,8 @@ export class DelegationTools {
       }
       if (!result.ok) {
         const failure = await result.json().catch(() => null)
-        if (operation==="submit" && args.returnFiles && (failure?.error==="CLIENT_UPDATE_REQUIRED" || failure?.error==="INVALID_BODY"))
-          throw Error(failure.error+" · File return unavailable. Check both device and Connect versions. Do not resend as text.")
+        if (operation==="submit" && (args.returnFiles || args.resultHandoff) && (failure?.error==="CLIENT_UPDATE_REQUIRED" || failure?.error==="INVALID_BODY"))
+          throw Error(failure.error+" · File handoff unavailable. Check both device and Connect versions. Do not resend as text.")
         throw new Error(failure?.error ?? "Connected workspace unavailable")
       }
       return result
@@ -542,8 +542,8 @@ export class DelegationTools {
             throw Error("Workspace authorization changed. Nothing was sent. Ask the user to select the workspace again.")
           }
           if (grant && !!grant.shared !== team) throw Error("Select the workspace again")
-          if (team && returnFiles && !destinationInfo.teamDelivery)
-            throw Error("File returns need automatic delivery on this shared workspace. Nothing was sent. Update the devices and Connect.")
+          if (team && (resultPaths || returnFiles) && !destinationInfo.teamDelivery)
+            throw Error("File handoffs need automatic delivery on this shared workspace. Nothing was sent. Update the devices and Connect.")
           if (team && (data.conversationId || (continueTaskId && !grant?.browse) || data.provider)) throw Error("Shared @ requires the default agent and full collaboration to resume a delegated task")
           if (team) {
             if ((grant && grant.label !== targetLabel) || (selected && selected !== targetLabel)) throw Error("Workspace changed")
@@ -596,6 +596,7 @@ export class DelegationTools {
             if (!previouslySent) this.events.recordActivity(chat,label,"Task delivery unconfirmed",data.requestId)
             const response = data.hostId
               ? await remote("submit", { ...input, ...(session ? { collaboration:session.request } : {}), ...(returnFiles ? {returnFiles:true} : {}), textOnly:!transfer, ...(modeRequested && this.supportsRemote()?{watch:true}:{}),
+                  ...(team && resultPaths ? {resultHandoff:true} : {}),
                   ...(team && destinationInfo.teamDelivery ? {watchShared:true} : {}) }, transfer)
               : await operation("tasks",{},input,transfer,resultGrant)
             const receipt = await response.json()

@@ -167,7 +167,7 @@ the entry has no dedicated operation. Browser columns assume owner access.
   A host on another computer also requires an active file reader grant.
   For shared targets the recipient must have granted full collaboration
   to the sending account. The confirmation warns that members can see
-  shared content. Returning files also requires automatic shared delivery.
+  shared content. Both directions require automatic shared delivery.
   The original membership and consent must still apply on every transfer.
   The plan cannot mix local paths with upload IDs. Denial, selection changes,
   hidden or ignored paths, links, unsupported capabilities and oversize

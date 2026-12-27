@@ -61,7 +61,7 @@ only for local candidates. Do not mix them with `attachmentIds`. The
 receiving worker calls `publish_results` with its `paths` array once.
 The host verifies each saved file before reporting it in the task card.
 Retry files from that card without resending the task. A shared handoff
-warns that members may see the task and any files you send. Shared returns
+warns that members may see the task and any files you send. Shared handoffs
 require automatic task delivery. Both directions require the current
 selection and active file permission. External API keys, task-only access
 and legacy selections cannot use these options.

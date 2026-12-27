@@ -105,6 +105,8 @@ test("shared file handoffs require full current consent, a visible warning and o
       resultPaths:["candidate.txt"],returnFiles:true})
     f.state.delivery=false
     await expect(send()).rejects.toThrow("automatic delivery")
+    for(const fields of [{resultPaths:["candidate.txt"]},{returnFiles:true}])
+      await expect(d.call(chat,"submit_task",{...target,text:"Files",requestId:randomUUID(),...fields})).rejects.toThrow("automatic delivery")
     expect(d.selection.proposal(chat)).toBeNull()
     f.state.delivery=true
     for(const allow of [false,true]){
@@ -122,7 +124,7 @@ test("shared file handoffs require full current consent, a visible warning and o
       else await expect(pending).rejects.toThrow("Nothing was sent")
     }
     expect(f.submits).toHaveLength(1)
-    expect(f.submits[0]).toMatchObject({collaboration:pick.requestId,watchShared:true,returnFiles:true,textOnly:false})
+    expect(f.submits[0]).toMatchObject({collaboration:pick.requestId,watchShared:true,resultHandoff:true,returnFiles:true,textOnly:false})
     expect(f.submits[0]).not.toHaveProperty("resultPaths")
     f.state.collaboration="d".repeat(64)
     await expect(send()).rejects.toThrow("Workspace authorization changed")
